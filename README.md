@@ -43,7 +43,7 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 
 ### Integração com Jira
 - Lista issues do projeto (`active`, `done`, `all`), além de `jarvis jira list mine` e `jarvis jira list of <nome>`
-- Resumo agregado por status (`jarvis jira resumo [mine|of <nome>]`) e exportação em Markdown (`jarvis jira export [mine|of <nome>] [--out <path>] [--clip]`) com limpeza automática de arquivos antigos (> 30 dias)
+- Resumo agregado por status (`jarvis jira resumo [mine|of <nome>]`) e exportação em Markdown (`jarvis jira export [mine|of <nome>] [--out <path>]`) com limpeza automática de arquivos antigos (> 30 dias)
 - Exibe detalhes de uma issue com descrição formatada
 - Move issues entre status (To Do, In Progress, Done)
 - Cria novas tasks com suporte a IA para título e descrição, edição multilinha (clipboard, editor externo `.md` ou inline), escolha de status desejado antes da confirmação final e pré-visualização truncada
@@ -450,7 +450,7 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis jira list mine [done|all]` | Lista issues atribuídas a você |
 | `jarvis jira list of <nome> [active|done|all]` | Lista issues atribuídas a outra pessoa |
 | `jarvis jira resumo [mine|of <nome>]` | Resumo por status das tasks com total |
-| `jarvis jira export [mine|of <nome>] [--out <path>] [--clip]` | Exporta tasks em Markdown (limpa arquivos > 30 dias) |
+| `jarvis jira export [mine|of <nome>] [--out <path>]` | Exporta tasks em Markdown (limpa arquivos > 30 dias) |
 | `jarvis jira view <issue>` | Mostra os detalhes de uma issue |
 | `jarvis jira move <issue>` | Move uma issue para outro status |
 | `jarvis jira create` | Cria uma nova task, com IA, edição multilinha, status desejado e fluxo de revisão |

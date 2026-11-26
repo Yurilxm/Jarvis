@@ -84,7 +84,6 @@ export async function handleJiraCommand(sub, arg, rest = []) {
       nameArgs = effRest.slice(0, outIdx);
     }
 
-    nameArgs = nameArgs.filter((a) => a !== '--clip');
 
     let who = 'me';
     if (effArg === 'of') {
@@ -93,7 +92,7 @@ export async function handleJiraCommand(sub, arg, rest = []) {
         error('Informe o nome ou @username.');
         process.exit(1);
       }
-    } else if (effArg && effArg !== 'mine' && effArg !== '--clip') {
+    } else if (effArg && effArg !== 'mine') {
       who = [effArg, ...nameArgs].join(' ');
     }
 
