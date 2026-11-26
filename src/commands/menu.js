@@ -51,6 +51,11 @@ export const COMMAND_CATALOG = [
   { id: 'jira-delete', section: 'jira', label: 'jarvis jira delete', description: 'Exclui uma issue permanentemente.', keywords: ['excluir', 'remover'], argv: ['jira', 'delete'], needsArg: { message: 'Chave da issue (ex: SDG-71):', validate: (v) => (v.trim() ? true : 'Informe a chave') } },
   { id: 'jira-report', section: 'jira', label: 'jarvis report', description: 'Gera relatório de uma issue (Jira + commits).', keywords: ['relatorio', 'report', 'issue'], argv: ['report'], needsArg: { message: 'Chave da issue (ex: SDG-71):', validate: (v) => (v.trim() ? true : 'Informe a chave') } },
 
+  { id: 'jira-list-mine', section: 'jira', label: 'jarvis jira list mine', description: 'Lista minhas issues atribuidas a mim.', keywords: ['minhas', 'tasks', 'mim'], argv: ['jira', 'list', 'mine'] },
+  { id: 'jira-list-of', section: 'jira', label: 'jarvis jira list of', description: 'Lista issues de outra pessoa.', keywords: ['outra', 'pessoa', 'atribuidas'], argv: ['jira', 'list', 'of'], needsArg: { message: 'Nome ou @username da pessoa:', validate: (v) => (v.trim() ? true : 'Informe o nome') } },
+  { id: 'jira-resumo', section: 'jira', label: 'jarvis jira resumo', description: 'Resumo por status das minhas tasks.', keywords: ['resumo', 'estatisticas', 'quantas'], argv: ['jira', 'resumo'] },
+  { id: 'jira-export', section: 'jira', label: 'jarvis jira export', description: 'Exporta minhas tasks em Markdown (salvar/copiar).', keywords: ['export', 'markdown', 'resumo', 'ia'], argv: ['jira', 'export'] },
+
   { id: 'profile-setup', section: 'perfil', label: 'jarvis profile setup', description: 'Configura perfil do desenvolvedor.', keywords: ['usuario'], argv: ['profile', 'setup'] },
   { id: 'profile-show', section: 'perfil', label: 'jarvis profile show', description: 'Mostra perfil atual.', keywords: ['usuario'], argv: ['profile', 'show'] },
   { id: 'profile-edit', section: 'perfil', label: 'jarvis profile edit', description: 'Edita perfil manualmente.', keywords: ['usuario'], argv: ['profile', 'edit'] },
@@ -60,6 +65,10 @@ export const COMMAND_CATALOG = [
   { id: 'history-sync', section: 'outros', label: 'jarvis history sync', description: 'Sincroniza commits manuais para o histórico do Jarvis.', keywords: ['sincronizar', 'manual', 'git'], argv: ['history', 'sync'] },
   { id: 'transcrever', section: 'outros', label: 'jarvis transcrever', description: 'Extrai texto de uma imagem via OCR local.', keywords: ['ocr', 'imagem', 'texto', 'transcrever'], argv: ['transcrever'], needsArg: { message: 'Caminho da imagem:', validate: (v) => (v.trim() ? true : 'Informe o caminho') } },
   { id: 'voz', section: 'outros', label: 'jarvis voz', description: 'Simula reconhecimento de voz com uma frase digitada.', keywords: ['voice', 'fala', 'audio'], argv: ['voz'], needsArg: { message: 'Frase para simular (ex: lista do jira):', validate: (v) => (v.trim() ? true : 'Informe uma frase') } },
+
+  { id: 'voz-pausar', section: 'outros', label: 'jarvis voz --pausar', description: 'Pausa o listener de voz.', keywords: ['pause', 'silencio', 'quieto'], argv: ['voz', '--pausar'] },
+  { id: 'voz-voltar', section: 'outros', label: 'jarvis voz --voltar', description: 'Retoma o listener de voz.', keywords: ['resume', 'volta', 'acorda'], argv: ['voz', '--voltar'] },
+  { id: 'voz-status', section: 'outros', label: 'jarvis voz --status', description: 'Mostra estado do listener (ativo/pausado).', keywords: ['estado', 'status', 'voz'], argv: ['voz', '--status'] },
 ];
 
 /** Textos curtos para as caixas / hints. */
@@ -102,6 +111,10 @@ const SUMMARIES = {
   'jira-edit': 'Edita título, descrição ou responsável de uma issue',
   'jira-delete': 'Exclui uma issue permanentemente',
   'jira-report': 'Gera relatório de uma issue (Jira + commits)',
+  'jira-list-mine': 'Lista minhas issues atribuidas a mim',
+  'jira-list-of': 'Lista issues de outra pessoa',
+  'jira-resumo': 'Resumo por status das minhas tasks',
+  'jira-export': 'Exporta minhas tasks em Markdown (salvar/copiar)',
   'profile-setup': 'Configura perfil do desenvolvedor',
   'profile-show': 'Mostra perfil atual',
   'profile-edit': 'Edita perfil manualmente',
@@ -110,6 +123,9 @@ const SUMMARIES = {
   'history-sync': 'Sincroniza commits manuais para o histórico',
   transcrever: 'Extrai texto de uma imagem via OCR local',
   voz: 'Simula reconhecimento de voz (fase 3a)',
+  'voz-pausar': 'Pausa o listener de voz',
+  'voz-voltar': 'Retoma o listener de voz',
+  'voz-status': 'Mostra estado do listener',
 };
 
 const DISPLAY_LABELS = {
@@ -129,10 +145,17 @@ const DISPLAY_LABELS = {
   'jira-edit': 'jarvis jira edit <issue>',
   'jira-delete': 'jarvis jira delete <issue>',
   'jira-report': 'jarvis report <issue>',
+  'jira-list-mine': 'jarvis jira list mine',
+  'jira-list-of': 'jarvis jira list of <nome>',
+  'jira-resumo': 'jarvis jira resumo',
+  'jira-export': 'jarvis jira export',
   scan: 'jarvis scan [profundidade]',
   add: 'jarvis add [caminho]',
   transcrever: 'jarvis transcrever <imagem>',
   voz: 'jarvis voz "frase"',
+  'voz-pausar': 'jarvis voz --pausar [30m|2h]',
+  'voz-voltar': 'jarvis voz --voltar',
+  'voz-status': 'jarvis voz --status',
   'history-sync': 'jarvis history sync',
 };
 

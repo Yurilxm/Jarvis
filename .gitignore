@@ -18,3 +18,5 @@ Thumbs.db
 # Jarvis — gerado automaticamente
 transcricoes/
 reports/
+jira-exports/
+jarvis-export-*.md

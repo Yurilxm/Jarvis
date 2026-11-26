@@ -405,6 +405,15 @@ export function summarizeForSpeech(intent, argv, lines, cfg = {}) {
   switch (intent) {
     case 'status': return summarizeStatus(clean);
     case 'jira-list': return summarizeJiraList(clean, 'ativas');
+    case 'jira-list-mine': return summarizeJiraList(clean, 'ativas suas');
+    case 'jira-resumo': {
+      const m = clean.find((l) => /tasks no projeto/i.test(l));
+      if (m) {
+        const numMatch = m.match(/(\d+)\s+tasks/i);
+        if (numMatch) return 'Voce tem ' + numMatch[1] + ' tasks no total.';
+      }
+      return 'Resumo gerado. Veja os detalhes no terminal.';
+    }
     case 'jira-list-done': return summarizeJiraList(clean, 'concluidas');
     case 'jira-list-all': return summarizeJiraList(clean, 'no total');
     case 'pr-list': return summarizePrList(clean);

@@ -147,7 +147,10 @@ async function main() {
   }
   else if (command === 'pr') await handlePrCommand(subcommand, arg);
   else if (command === 'profile') await handleProfileCommand(subcommand);
-  else if (command === 'jira') await handleJiraCommand(subcommand, arg);
+  else if (command === 'jira') {
+    const jiraArgs = process.argv.slice(3);
+    await handleJiraCommand(jiraArgs[0], jiraArgs[1], jiraArgs.slice(2));
+  }
   else if (command === 'report') {
     const allArgs = process.argv.slice(3);
     const sinceIdx = allArgs.indexOf('--since');
@@ -331,6 +334,14 @@ function showHelpText() {
       ['jarvis jira create', 'Cria nova task (com IA opcional)'],
       ['jarvis jira edit <issue>', 'Edita título, descrição ou responsável'],
       ['jarvis jira delete <issue>', 'Exclui uma issue permanentemente'],
+
+      ['jarvis jira list mine [done|all]', 'Minhas issues atribuidas a mim'],
+
+      ['jarvis jira list of <nome>', 'Issues de outra pessoa'],
+
+      ['jarvis jira resumo [mine|of <nome>]', 'Resumo por status das tasks'],
+
+      ['jarvis jira export [mine|of <nome>] [--out <path>]', 'Exporta em Markdown pra colar em IA'],
       ['jarvis report <issue>', 'Relatório de uma issue (Jira + commits)'],
       ['jarvis report --since 7d', 'Relatório de commits dos últimos 7 dias'],
     ]},
@@ -356,6 +367,12 @@ function showHelpText() {
       ['jarvis voz --wake', 'Escuta contínua da wake word (Jarvis)'],
       ['jarvis voz --instalar-startup', 'Instala wake word no startup do Windows'],
       ['jarvis voz --remover-startup', 'Remove wake word do startup'],
+
+      ['jarvis voz --pausar [30m|2h|...]', 'Pausa o listener (duracao opcional)'],
+
+      ['jarvis voz --voltar', 'Retoma o listener'],
+
+      ['jarvis voz --status', 'Estado do listener (ativo/pausado)'],
     ]},
   ];
   for (const section of sections) {

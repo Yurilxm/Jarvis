@@ -160,8 +160,18 @@ export async function dispatchIntent(argv) {
   // ─── Jira ────────────────────────────────────────────────────────────
   if (cmd === 'jira') {
     if (sub === 'list') {
+      if (arg === 'mine') {
+        const { jiraListMine } = await import('../jira/assignee.js');
+        await jiraListMine('active');
+        return true;
+      }
       const { jiraList } = await import('../jira/flow.js');
       await jiraList(arg || 'active');
+      return true;
+    }
+    if (sub === 'resumo') {
+      const { jiraResumo } = await import('../jira/assignee.js');
+      await jiraResumo('me');
       return true;
     }
     if (sub === 'view') {

@@ -260,6 +260,22 @@ export async function jiraMove(issueKey) {
 
 // ─── create ────────────────────────────────────────────────
 
+/**
+ * Trunca descricao pra preview no terminal. Markdown multilinha quebra o
+ * boxen; mostra as primeiras N linhas e sinaliza o resto.
+ */
+function truncateForPreview(text, maxLines = 6, maxLineLen = 120) {
+  if (!text) return '';
+  const lines = String(text).split('\n');
+  const preview = lines.slice(0, maxLines).map((l) =>
+    l.length > maxLineLen ? l.slice(0, maxLineLen) + '...' : l
+  );
+  if (lines.length > maxLines) {
+    preview.push('... (' + (lines.length - maxLines) + ' linhas ocultas; no Jira fica completo)');
+  }
+  return preview.join('\n');
+}
+
 export async function jiraCreate() {
   const { projectKey, projectId } = requireProjectConfig();
   requireConfig();
@@ -315,11 +331,11 @@ DESCRIÇÃO: <descrição aqui>`;
     await generateWithAI();
   }
 
-  // Loop de revisão e edição
   while (true) {
+    const previewDesc = truncateForPreview(description);
     printBox(
       `${chalk.bold('Título')}      ${summary || muted('não definido')}\n` +
-      `${chalk.bold('Descrição')}  ${description || muted('não definida')}`,
+      `${chalk.bold('Descrição')}  ${previewDesc || muted('não definida')}`,
       { title: 'revisar task' }
     );
 
@@ -334,9 +350,7 @@ DESCRIÇÃO: <descrição aqui>`;
       ],
     });
 
-    if (action === 'approve') {
-      break;
-    }
+    if (action === 'approve') break;
 
     if (action === 'edit-title') {
       summary = await input({
@@ -348,9 +362,9 @@ DESCRIÇÃO: <descrição aqui>`;
 
     if (action === 'edit-description') {
       const mode = await select({
-        message: 'Como editar a descricao?',
+        message: 'Como editar a descrição?',
         choices: [
-          { name: 'Colar da area de transferencia', value: 'clipboard' },
+          { name: 'Colar da área de transferência', value: 'clipboard' },
           { name: 'Editar no editor externo (Notepad)', value: 'editor' },
           { name: 'Digitar em uma linha (simples)', value: 'inline' },
         ],
@@ -361,31 +375,31 @@ DESCRIÇÃO: <descrição aqui>`;
           const text = await readClipboard();
           const trimmed = String(text || '').trim();
           if (!trimmed) {
-            warn('Area de transferencia vazia. Descricao mantida.');
+            warn('Área de transferência vazia. Descrição mantida.');
           } else {
             description = trimmed;
-            const lines = description.split('\n').length;
-            success('Descricao colada (' + description.length + ' chars, ' + lines + ' linha' + (lines > 1 ? 's' : '') + ').');
+            const nLines = description.split('\n').length;
+            success(`Descrição colada (${description.length} chars, ${nLines} linha${nLines > 1 ? 's' : ''}).`);
           }
         } catch (err) {
-          error('Falha ao ler a area de transferencia: ' + err.message);
-          dim('  Verifique se o pacote clipboardy esta instalado.');
+          error('Falha ao ler a área de transferência: ' + err.message);
+          dim('  Verifique se o pacote clipboardy está instalado.');
         }
       } else if (mode === 'editor') {
         try {
           const { editor } = await import('@inquirer/prompts');
           description = await editor({
-            message: 'Descricao (salve e feche o editor):',
+            message: 'Descrição (salve e feche o editor):',
             default: description,
             postfix: '.md',
           });
         } catch (err) {
           error('Falha no editor externo: ' + err.message);
-          dim('  Fallback: use a opcao Colar da area de transferencia.');
+          dim('  Fallback: use "Colar da área de transferência".');
         }
       } else {
         description = await input({
-          message: 'Descricao:',
+          message: 'Descrição:',
           default: description,
         });
       }
@@ -401,7 +415,6 @@ DESCRIÇÃO: <descrição aqui>`;
     }
   }
 
-  // Designar responsável
   const assignToMe = await confirm({
     message: 'Atribuir a você?',
     default: true,
@@ -440,8 +453,41 @@ DESCRIÇÃO: <descrição aqui>`;
     }
   }
 
-  // Status inicial: removido. A issue e criada em To Do e depois
-  // oferecemos as transicoes reais do workflow (inclui colunas customizadas).
+  // Status desejado (ANTES do confirm final)
+  let desiredStatus = null;
+  try {
+    const statusesResp = await fetch(
+      `${getJiraBaseUrl()}/rest/api/3/project/${projectId}/statuses`,
+      { headers: { 'Authorization': getJiraAuthHeader(), 'Accept': 'application/json' } }
+    );
+    if (statusesResp.ok) {
+      const statusesData = await statusesResp.json();
+      const seen = new Set();
+      const available = [];
+      for (const tipo of statusesData) {
+        for (const s of tipo.statuses || []) {
+          if (!seen.has(s.id)) {
+            seen.add(s.id);
+            available.push({ id: s.id, name: s.name });
+          }
+        }
+      }
+      if (available.length > 1) {
+        const escolha = await select({
+          message: 'Status desejado (aplicado após criar):',
+          choices: [
+            { name: 'Deixar no status inicial do workflow', value: '__default__' },
+            ...available.map(s => ({ name: s.name, value: s.id })),
+          ],
+        });
+        if (escolha !== '__default__') {
+          desiredStatus = available.find(s => s.id === escolha) || null;
+        }
+      }
+    }
+  } catch (err) {
+    dim('  (não foi possível listar status do projeto: ' + err.message + ')');
+  }
 
   const confirmed = await confirm({
     message: 'Criar task?',
@@ -478,39 +524,28 @@ DESCRIÇÃO: <descrição aqui>`;
       { title: 'task criada' }
     );
 
-    // Consulta as transicoes reais do workflow (inclui colunas
-    // customizadas: Testes, Em revisao, etc.)
+    // Aplica status desejado
     let movedTo = null;
-    try {
-      const transitions = await getTransitions(issue.key);
-      const available = transitions.transitions || [];
-
-      if (available.length > 0) {
-        const choices = [
-          { name: 'Manter no status atual', value: '__keep__' },
-          ...available.map(t => ({
-            name: 'Mover para ' + t.to.name,
-            value: t.id,
-          })),
-        ];
-
-        const chosen = await select({
-          message: 'Mover a task para algum status agora?',
-          choices,
-        });
-
-        if (chosen !== '__keep__') {
-          const target = available.find(t => t.id === chosen);
-          await transitionIssue(issue.key, chosen);
-          movedTo = target && target.to ? target.to.name : null;
-          if (movedTo) {
-            success('Task ' + issue.key + ' movida para ' + movedTo);
-          }
+    if (desiredStatus) {
+      try {
+        const transitions = await getTransitions(issue.key);
+        const available = transitions.transitions || [];
+        const match = available.find(t => t.to.id === desiredStatus.id || t.to.name === desiredStatus.name);
+        if (match) {
+          await transitionIssue(issue.key, match.id);
+          movedTo = match.to.name;
+          success(`Task ${issue.key} movida para "${movedTo}"!`);
+        } else {
+          warn(`Status "${desiredStatus.name}" não acessível direto de To Do.`);
+          dim(`  Task ficou em To Do. Use: jarvis jira move ${issue.key}`);
         }
+      } catch (err) {
+        warn('Erro ao mover: ' + err.message);
+        dim(`  Task ficou em To Do. Use: jarvis jira move ${issue.key}`);
       }
-    } catch (err) {
-      dim('  (nao foi possivel listar transicoes: ' + err.message + ')');
     }
+
+    // Branch (se moveu pra in progress)
     if (movedTo && /andamento|in progress|doing/i.test(movedTo)) {
       const shouldBranch = await confirm({
         message: `Criar branch feature/${issue.key}-descricao?`,
