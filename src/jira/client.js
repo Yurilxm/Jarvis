@@ -9,13 +9,20 @@ function getAuth() {
 }
 
 async function jiraRequest(endpoint, options = {}) {
+  const headers = {
+    'Authorization': getAuth(),
+    'Accept': 'application/json',
+    ...(options.headers || {}),
+  };
+
+  if (options.body && typeof options.body === 'object') {
+    headers['Content-Type'] = 'application/json';
+    options = { ...options, body: JSON.stringify(options.body) };
+  }
+
   const response = await fetch(`${getBaseUrl()}${endpoint}`, {
-    headers: {
-      'Authorization': getAuth(),
-      'Accept': 'application/json',
-      ...options.headers,
-    },
     ...options,
+    headers,
   });
 
   if (!response.ok) {
@@ -26,9 +33,43 @@ async function jiraRequest(endpoint, options = {}) {
   return response.json();
 }
 
+const SEARCH_FIELDS = [
+  'summary', 'status', 'priority', 'issuetype',
+  'assignee', 'reporter', 'created', 'updated',
+];
+
+/**
+ * Executa JQL via POST /rest/api/3/search/jql (endpoint novo do Atlassian,
+ * que substituiu o GET antigo, removido em 2025) e pagina ate o fim.
+ *
+ * @param {string} jql
+ * @param {string[]} [fields]
+ * @param {number} [maxResults=100]
+ * @returns {Promise<{ issues: object[], total: number }>}
+ */
+async function searchJql(jql, fields = SEARCH_FIELDS, maxResults = 100) {
+  const issues = [];
+  let nextPageToken;
+
+  do {
+    const body = { jql, maxResults, fields, expand: 'key' };
+    if (nextPageToken) body.nextPageToken = nextPageToken;
+
+    const data = await jiraRequest('/rest/api/3/search/jql', {
+      method: 'POST',
+      body,
+    });
+
+    for (const issue of data.issues || []) issues.push(issue);
+    nextPageToken = data.isLast ? null : data.nextPageToken;
+  } while (nextPageToken);
+
+  return { issues, total: issues.length };
+}
+
 export async function listIssues(projectKey, jql = null) {
   const query = jql || `project=${projectKey} ORDER BY updated DESC`;
-  return jiraRequest(`/rest/api/3/search/jql?jql=${encodeURIComponent(query)}&fields=summary,status,priority,issuetype,assignee,reporter,created,updated`);
+  return searchJql(query);
 }
 
 export async function getIssue(issueKey) {
@@ -36,7 +77,7 @@ export async function getIssue(issueKey) {
 }
 
 export async function searchIssues(jql) {
-  return jiraRequest(`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=summary,status,priority,issuetype,assignee`);
+  return searchJql(jql);
 }
 
 export async function getTransitions(issueKey) {
