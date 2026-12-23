@@ -1,0 +1,29 @@
+services:
+  jarvis:
+    build: .
+    container_name: jarvis-cli
+    # CLI tool - run and exit
+    entrypoint: ["jarvis"]
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+      - ./package.json:/app/package.json:ro
+      - ./.env:/app/.env:ro
+    environment:
+      - NODE_ENV=production
+    # Run with: docker compose run --rm jarvis <command>
+
+  jarvis-dev:
+    build: .
+    container_name: jarvis-dev
+    profiles:
+      - dev
+    volumes:
+      - ./src:/app/src
+      - ./scripts:/app/scripts
+      - ./package.json:/app/package.json
+      - ./jest.config.js:/app/jest.config.js
+      - ./.env:/app/.env
+    command: sh -c "npm link && tail -f /dev/null"
+    # Then: docker compose exec jarvis-dev jarvis <command>
+    # Or: docker compose exec jarvis-dev npm test
