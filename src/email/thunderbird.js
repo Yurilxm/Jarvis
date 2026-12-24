@@ -147,6 +147,8 @@ function toMessage(uid, fields, base = {}) {
     date: base.date ?? (Number.isNaN(parsed.getTime()) ? null : parsed),
     listUnsubscribe: fields.has('list-unsubscribe'),
     bulk: /^(bulk|list|junk)/i.test(fields.get('precedence') ?? ''),
+    // Vale o primeiro campo, que é o do Yahoo; os de baixo o remetente pode forjar
+    authFailed: /\bdmarc=fail\b/i.test(fields.get('authentication-results') ?? ''),
   };
 }
 

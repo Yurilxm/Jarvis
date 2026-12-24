@@ -3,7 +3,7 @@ import { getCurrentBranch, listBranches } from '../git/branch.js';
 import { getProtectedBranch } from '../config/branches.js';
 import { getProjectConfig } from '../config/project.js';
 import { getRepoInfo, listPullRequests } from '../github/pr.js';
-import { listIssues, checkProjectAccess } from '../jira/client.js';
+import { fetchMyActiveIssues } from '../jira/mine.js';
 import { GITHUB_TOKEN } from '../config/env.js';
 import { select } from '@inquirer/prompts';
 import {
@@ -62,20 +62,14 @@ export async function runToday() {
   try {
     const projectKey = getProjectConfig('jira.projectKey');
     if (projectKey) {
-      const data = await listIssues(projectKey, `project=${projectKey} AND assignee = currentUser() AND status not in (Done,Closed,Cancelled,Concluído) ORDER BY updated DESC`);
-      const issues = data.issues || [];
+      const issues = await fetchMyActiveIssues(projectKey);
 
       if (issues.length === 0) {
-        await checkProjectAccess(projectKey);
         printBox('Nenhuma issue ativa atribuída a você.', { title: 'jira · minhas issues' });
       } else {
         const lines = [];
         for (const issue of issues.slice(0, 10)) {
-          const key = issue.key;
-          const summary = issue.fields.summary;
-          const statusName = issue.fields.status.name;
-          const priority = issue.fields.priority?.name || '-';
-          const type = issue.fields.issuetype.name;
+          const { key, summary, status: statusName, priority, type } = issue;
           
           const isInProgress = statusName === 'In Progress' || statusName === 'Em andamento';
           const statusColor = isInProgress ? chalk.yellow : (statusName === 'Tarefas pendentes' ? chalk.blue : muted);

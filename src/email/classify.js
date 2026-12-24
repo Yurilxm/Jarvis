@@ -1,0 +1,114 @@
+import { DEFAULT_RULES } from './rules.js';
+
+/**
+ * Classificador local de e-mails. Só lê os campos já extraídos dos
+ * cabeçalhos: nada é enviado para fora e nada é alterado.
+ *
+ * Ordem: regras da pessoa → aviso de segurança ou financeiro → sinais de
+ * envio em massa. Na dúvida fica "normal", nunca "lixo".
+ */
+
+export const CATEGORIES = ['importante', 'normal', 'lixo'];
+export const CATEGORY_LABELS = { importante: 'importantes', normal: 'normais', lixo: 'lixo / envio em massa' };
+
+/** Minúsculas e sem acento, para comparar "Fatura" com "fatura". */
+export const simplify = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+
+const SECURITY = new RegExp([
+  'codigo de (verificacao|seguranca|acesso|confirmacao)', 'verification code', 'security (alert|code|notice)', 'alerta de seguranca',
+  '(redefin|alter|troc|recuper)\\w* (a |de |sua )*senha', 'password (reset|changed)', 'reset your password', 'senha (foi )?(alterada|redefinida)',
+  'nov[oa] (login|acesso|dispositivo)', 'new (login|sign-?in|device)', 'tentativa de (login|acesso)', 'atividade (suspeita|incomum)', 'unusual activity',
+  'access token', 'api key', 'chave de api', 'secret (detected|exposed|leaked)', 'exposed', 'incidents? (detected|found)', 'vulnerabilit',
+  'verifi(que|car) (seu|o) e-?mail', 'verify your (email|account)', 'dados da sua conta', 'files were .{0,20}deleted',
+].join('|'));
+
+const MONEY = new RegExp([
+  '\\bfatura', '\\bboleto', '\\bvenc(e|imento|ida|eu)\\b', 'comprovante', 'nota fiscal', '\\bnf-?e\\b', 'cobranca', 'invoice', '\\breceipt', 'recibo',
+  'pagamento (recebido|aprovado|recusado|confirmado|pendente|nao)', 'payment (failed|received|due)', 'pix (recebido|enviado)', 'transferencia (recebida|enviada)',
+  'assinatura .{0,40}(cancelad|suspens|expir|renovad)', 'subscription .{0,40}(cancel|expir|renew|end)', 'estorno', 'reembolso', 'refund',
+].join('|'));
+
+const LIFE = new RegExp([
+  'entrevista', 'interview', 'processo seletivo', 'proposta de (emprego|estagio|trabalho)', '\\bcontrato\\b', 'matricula', '\\bprova\\b', 'consulta (medica|marcada|confirmada)',
+  'intimacao', 'imposto', 'convite para (a )?reuniao', 'prazo (final|termina|encerra)',
+].join('|'));
+
+const PROMO = new RegExp([
+  '\\d+ ?% ?(off|de desconto)', '\\boff\\b', 'desconto', 'cupom', 'oferta', 'promoc', 'frete gratis', 'imperdivel', 'ultim[ao]s? (chance|dias?|horas?|unidades)',
+  'black friday', 'cyber monday', '\\bsale\\b', 'liquida', 'cashback', 'ganhe\\b', 'gratis\\b', 'aproveite', 'so hoje', 'exclusiv[oa]', 'sorteio', 'premios?\\b', 'limite de credito', 'pre-?aprovado', '\\bbonus\\b',
+].join('|'));
+
+/** Subdomínio ou domínio próprio de campanha: "mkt.loja.com", "email-loja.com.br". */
+const MARKETING_HOST = /(^|\.)(mkt|marketing|market|news|newsletter|edm|e|em|email|emails|campanhas?|promo|ofertas?|novidades|info|contato|contatos|updates|learn|t|mc)\.[^.]+\.|^(email-|campanhas|contatovoude|news-)|email\.com(\.br)?$/;
+/** Avisos de ferramentas de trabalho trazem link de descadastro, mas não são propaganda. */
+const WORK_HOST = /(^|\.)(github\.com|gitlab\.com|atlassian\.net|sentry\.io|codacy\.com|render\.com|supabase\.com)$/;
+const PERSONAL_HOST = /^(gmail|hotmail|outlook|live|icloud|yahoo|bol|uol|terra|proton|protonmail)\.(com|com\.br|me)$/;
+const ROBOT = /^(no-?reply|nao-?responda|noreply|notifications?|notificacoes|mailer|newsletter|marketing|news|info|contato)\b/;
+
+/** "loja.com" vale também para "mkt.loja.com"; "a@b.com" só para o endereço exato. */
+function senderMatches(from, rule) {
+  const r = simplify(rule).trim().replace(/^\*?@/, '');
+  if (!r) return false;
+  if (r.includes('@')) return from === r;
+  const host = from.split('@')[1] ?? '';
+  return host === r || host.endsWith('.' + r);
+}
+
+function fromRules(from, subject, rules) {
+  for (const category of CATEGORIES) { // "importante" vence se houver conflito
+    const rule = rules[category];
+    const sender = rule?.remetentes?.find((r) => senderMatches(from, r));
+    if (sender) return { category, reason: `sua regra: remetente ${sender}` };
+    const text = rule?.assuntos?.find((s) => simplify(s).trim() && subject.includes(simplify(s).trim()));
+    if (text) return { category, reason: `sua regra: assunto "${text}"` };
+  }
+  return null;
+}
+
+/**
+ * @param {{ from: string, subject: string, listUnsubscribe?: boolean, bulk?: boolean, authFailed?: boolean }} message
+ * @param {object} [rules] - ver rules.js
+ * @returns {{ category: 'importante'|'normal'|'lixo', reason: string }}
+ */
+export function classify(message, rules = DEFAULT_RULES) {
+  const from = simplify(message.from);
+  const subject = simplify(message.subject);
+  const [user, host = ''] = from.split('@');
+  const massive = Boolean(message.listUnsubscribe || message.bulk);
+
+  // Remetente que não passou na verificação do Yahoo pode ser falso: nem a
+  // regra da pessoa o torna importante.
+  const ruled = fromRules(from, subject, rules);
+  if (message.authFailed && (!ruled || ruled.category === 'importante')) {
+    return { category: 'normal', reason: 'remetente não confirmado, confira antes de clicar' };
+  }
+  if (ruled) return ruled;
+
+  const promo = PROMO.test(subject);
+  const campaign = MARKETING_HOST.test(host);
+  if (SECURITY.test(subject) && !promo) return { category: 'importante', reason: 'segurança da conta' };
+  if (MONEY.test(subject) && !promo && !(massive && campaign)) return { category: 'importante', reason: 'pagamento ou assinatura' };
+  if (LIFE.test(subject) && !promo && !massive) return { category: 'importante', reason: 'compromisso ou prazo' };
+  if (PERSONAL_HOST.test(host) && !massive && !ROBOT.test(user)) return { category: 'importante', reason: 'pessoa' };
+
+  if (WORK_HOST.test(host) && !promo) return { category: 'normal', reason: 'ferramenta de trabalho' };
+  if (massive) return { category: 'lixo', reason: promo ? 'promoção' : 'envio em massa' };
+  if (promo && (campaign || ROBOT.test(user))) return { category: 'lixo', reason: 'promoção' };
+  if (campaign) return { category: 'lixo', reason: 'endereço de campanha' };
+  return { category: 'normal', reason: 'sem sinal especial' };
+}
+
+/**
+ * @param {object[]} messages
+ * @param {object} [rules]
+ * @returns {{ items: object[], counts: Record<string, number> }} mensagens com `category` e `reason`
+ */
+export function classifyAll(messages, rules = DEFAULT_RULES) {
+  const counts = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
+  const items = messages.map((m) => {
+    const result = classify(m, rules);
+    counts[result.category] += 1;
+    return { ...m, ...result };
+  });
+  return { items, counts };
+}
