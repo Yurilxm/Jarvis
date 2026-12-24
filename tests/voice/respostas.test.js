@@ -29,10 +29,12 @@ async function say(text, { res = result(), ...opts } = {}) {
   const spoken = [];
   const run = jest.fn(async () => res);
   const openWindow = jest.fn(() => ({ ok: true, message: 'aberta' }));
-  const out = await handlers.handleText(text, {
-    execute: true, hasTerminal: false, cwd: home,
+  const options = {
+    execute: true, hasTerminal: false, cwd: home, interpret: async () => null,
     speak: async (t) => { spoken.push(t); }, run, openWindow, ...opts,
-  });
+  };
+  let out = await handlers.handleText(text, options);
+  if (out.action === 'confirm') out = await handlers.handleText(text, { ...options, confirmed: out.match });
   return { out, spoken, run, openWindow };
 }
 

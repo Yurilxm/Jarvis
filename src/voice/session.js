@@ -28,6 +28,19 @@ export function parseYesNo(text) {
 }
 
 /**
+ * Resposta a "Posso fazer?". Mais rígida que parseYesNo, porque o "sim" altera
+ * algo: qualquer "não" na frase nega, e o que não for claro não confirma.
+ * @param {string} text
+ * @returns {boolean|null}
+ */
+export function parseConfirmation(text) {
+  const t = normalize(text);
+  if (t.split(" ").length > 5) return null;
+  if (/\b(nao|cancela|cancelar|deixa|espera|para|nunca)\b/.test(t)) return false;
+  return /^(sim|pode|confirmo|confirma|confirmado|claro|ok|isso|quero|faz|faca|vai|manda)\b/.test(t) ? true : null;
+}
+
+/**
  * Escuta contínua: espera a wake word, conversa por turnos e volta a esperar.
  *
  * A cada momento há no máximo uma atividade (aguardando, escutando,
@@ -53,12 +66,13 @@ export class VoiceSession {
    *   state: { read: Function, pause: Function, resume: Function, setActivity: Function, touch: Function, takeControl: Function },
    *   window?: { open: Function, close: Function },
    *   log?: (message: string) => void,
+   *   onMessage?: (from: "user"|"jarvis", text: string) => void,
    *   pollMs?: number,
    *   tailMs?: number,
    * }} deps
    */
   constructor(deps) {
-    this.deps = { window: { open() {}, close() {} }, chime() {}, log() {}, pollMs: POLL_MS, tailMs: SPEECH_TAIL_MS, ...deps };
+    this.deps = { window: { open() {}, close() {} }, chime() {}, log() {}, onMessage() {}, pollMs: POLL_MS, tailMs: SPEECH_TAIL_MS, ...deps };
     this.running = false;
     this.endReason = null;
     this.noise = new NoiseMeter();
@@ -168,6 +182,7 @@ export class VoiceSession {
    */
   async say(text, opts) {
     if (!text) return false;
+    this.deps.onMessage("jarvis", text);
     const turn = (this.speaking || Promise.resolve()).then(() =>
       this._step("falando", "", async (signal) => {
         const speech = this.deps.speak(text, opts);
@@ -264,6 +279,7 @@ export class VoiceSession {
     let emptyTurns = 0;
     let lastWasUnknown = false;
     let pendingItems = null;
+    let pendingAction = null;
 
     while (this.running) {
       if (deps.state.read().paused) break;
@@ -295,8 +311,19 @@ export class VoiceSession {
         }
       }
 
+      let confirmed = null;
+      if (pendingAction) {
+        const answer = parseConfirmation(heard.text);
+        if (answer === true) confirmed = pendingAction;
+        pendingAction = null; // sem um "sim" claro, a ação é esquecida
+        if (answer === false) {
+          await this.say("Tudo bem, não fiz nada.");
+          continue;
+        }
+      }
+
       this.interrupted = false;
-      const result = await this._execute(heard.text);
+      const result = await this._execute(heard.text, confirmed);
       if (!this.running) break;
       // "Jarvis, para" no meio da resposta: volta a ouvir sem perguntar nada.
       if (this.interrupted && (result.action === "done" || result.action === "error")) continue;
@@ -322,6 +349,11 @@ export class VoiceSession {
       emptyTurns = 0;
       lastWasUnknown = false;
 
+      if (result.action === "confirm") {
+        // "Jarvis, para" durante a pergunta também desiste da ação
+        if ((await this.say(result.question)) || !this.interrupted) pendingAction = result.match;
+        continue;
+      }
       if (result.action === "pause") {
         const durationMs = parseVoicePauseDuration(heard.text);
         const paused = deps.state.pause({ until: durationMs ? Date.now() + durationMs : null });
@@ -392,7 +424,10 @@ export class VoiceSession {
     try {
       const text = await this._step("transcrevendo", "", (signal) =>
         deps.transcribe(capture.path, { signal }));
-      if (text) deps.log(`Você disse: ${text}`);
+      if (text) {
+        deps.log(`Você disse: ${text}`);
+        deps.onMessage("user", text);
+      }
       return { text };
     } catch (err) {
       if (err.code !== "aborted") {
@@ -406,10 +441,10 @@ export class VoiceSession {
     }
   }
 
-  async _execute(text) {
+  async _execute(text, confirmed) {
     try {
       return await this._step("processando", "", (signal) =>
-        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o) }));
+        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o), ...(confirmed ? { confirmed } : {}) }));
     } catch (err) {
       this.deps.log(`Erro ao executar: ${err.message}`);
       await this.say("Aconteceu um erro ao executar o comando.");

@@ -16,6 +16,7 @@ import { describeResult, extractListItems } from "./tts-summaries.js";
 import { getProjectConfig } from "../config/project.js";
 import { copyToClipboard } from "../transcribe/clipboard.js";
 import { openUrl } from "./open-url.js";
+import { interpretWithAI, isAssistantEnabled, needsConfirmation } from "./assistant.js";
 import {
   printBox,
   info,
@@ -67,10 +68,14 @@ async function speakAndWait(text) {
 
 /**
  * @typedef {{
- *   action: "none"|"unknown"|"cancel"|"pause"|"done"|"error"|"cancelled",
+ *   action: "none"|"unknown"|"cancel"|"pause"|"done"|"error"|"cancelled"|"confirm",
  *   intent?: string,
  *   items?: string[],
+ *   match?: object,
+ *   question?: string,
  * }} HandleResult
+ * "confirm": nada foi feito ainda. Pergunte `question` e, se a pessoa aceitar,
+ * chame handleText de novo com `confirmed: match`.
  * `items` vem preenchido quando há uma lista longa que não foi lida.
  */
 
@@ -208,6 +213,7 @@ export async function executeIntent(match, opts = {}) {
     clearTimeout(noticeTimer);
   }
   await notice;
+  opts.onOutput?.(command, result.lines);
 
   if (outputMode === "session-window") {
     appendToTerminal(["__TITLE__ " + command, "", "> " + command, "", ...result.lines]);
@@ -260,12 +266,33 @@ export function buildListSpeech(items) {
  *   slowNoticeMs?: number,
  *   run?: Function,
  *   openWindow?: Function,
- * }} [opts]
+ *   onOutput?: (command: string, lines: string[]) => void,
+ *   confirmed?: object,
+ *   interpret?: typeof interpretWithAI,
+ * }} [opts] - `confirmed`: ação já aceita pela pessoa, vinda de um "confirm"
  * @returns {Promise<HandleResult>}
  */
 export async function handleText(text, opts = {}) {
-  const match = matchIntent(text, { projectKey: getProjectConfig("jira.projectKey") || undefined });
+  if (opts.confirmed) return executeIntent(opts.confirmed, opts);
+
+  const projectKey = getProjectConfig("jira.projectKey") || undefined;
   const speak = opts.speak || speakAndWait;
+  let match = matchIntent(text, { projectKey });
+
+  // Palavra-chave solta é palpite, não frase pronta: a IA decide, e o palpite
+  // fica de reserva para quando ela não estiver disponível.
+  const guessed = !match.intent || match.matchedBy === "keyword";
+  if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(readVoiceConfig())) {
+    dim("[voz] Frase fora da lista: enviando só o texto ao Gemini...");
+    const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal });
+    if (opts.signal?.aborted) return { action: "cancelled" };
+    if (reply?.answer) {
+      info("Jarvis (IA): " + reply.answer);
+      await speak(reply.answer, { maxChars: 500 });
+      return { action: "done", intent: "ai-answer" };
+    }
+    if (reply?.match) match = reply.match;
+  }
 
   if (!match.intent) {
     dim("[voz] Nenhum comando reconhecido.");
@@ -277,7 +304,7 @@ export async function handleText(text, opts = {}) {
     chalk.bold("Intent") + "       " + match.intent + "\n" +
     chalk.bold("Comando") + "      jarvis " + match.argv.join(" ") + "\n" +
     chalk.bold("Confianca") + "    " + confidenceLabel(match.confidence) +
-      (match.matchedBy ? " " + muted("(" + match.matchedBy + ")") : "") + "\n" +
+      (match.matchedBy ? " " + muted("(" + (match.matchedBy === "ai" ? "IA" : match.matchedBy) + ")") : "") + "\n" +
     chalk.bold("Descricao") + "    " + (match.description || "-"),
     { title: "reconhecimento", borderColor: "green" }
   );
@@ -296,6 +323,15 @@ export async function handleText(text, opts = {}) {
   } else if (!opts.execute) {
     dim("  (modo simulacao - use --run para executar o comando de verdade)");
     return { action: "none", intent: match.intent };
+  } else if (needsConfirmation(match)) {
+    const what = (match.description || match.argv.join(" ")).replace(/\s*\(.*\)\s*$/, "") + (match.arg ? `, ${match.arg}` : "");
+    const question = `Entendi: ${what}. Posso fazer?`;
+    const hasTerminal = opts.hasTerminal ?? Boolean(process.stdin.isTTY);
+    if (!hasTerminal) return { action: "confirm", intent: match.intent, match, question };
+    if (!(await confirm({ message: question, default: false }))) {
+      dim("Nao executado.");
+      return { action: "cancelled", intent: match.intent };
+    }
   }
 
   return executeIntent(match, opts);

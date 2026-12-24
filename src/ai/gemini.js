@@ -42,9 +42,12 @@ function formatErrorMessage(status, bodyText) {
  *   [{ text: "..." }, { inlineData: { mimeType, data } }]
  *
  * @param {Array<object>} parts
+ * @param {{ generationConfig?: object, signal?: AbortSignal, timeoutMs?: number, retries?: number }} [opts]
  * @returns {Promise<string>}
  */
-export async function generateWithGeminiParts(parts) {
+export async function generateWithGeminiParts(parts, opts = {}) {
+  const { generationConfig, signal, timeoutMs = REQUEST_TIMEOUT_MS, retries = MAX_RETRIES } = opts;
+  const timeoutAttempts = Math.min(retries, MAX_TIMEOUT_ATTEMPTS);
   const before = await checkUsage();
   if (before.warning) {
     warn(before.warning);
@@ -52,9 +55,9 @@ export async function generateWithGeminiParts(parts) {
 
   let lastError;
 
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(GEMINI_URL, {
@@ -63,8 +66,9 @@ export async function generateWithGeminiParts(parts) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
         body: JSON.stringify({
           contents: [{ parts }],
+          ...(generationConfig ? { generationConfig } : {}),
         }),
-        signal: controller.signal,
+        signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
       });
 
       if (response.ok) {
@@ -88,11 +92,11 @@ export async function generateWithGeminiParts(parts) {
       const { message: friendlyMessage, retrySeconds } = formatErrorMessage(status, errorText);
 
       if (status === QUOTA_EXCEEDED_STATUS) {
-        lastError = new Error(friendlyMessage);
+        lastError = Object.assign(new Error(friendlyMessage), { status });
         break;
       }
 
-      if (RETRYABLE_STATUSES.has(status) && attempt < MAX_RETRIES) {
+      if (RETRYABLE_STATUSES.has(status) && attempt < retries) {
         const delay = retrySeconds
           ? retrySeconds * 1000
           : INITIAL_BACKOFF_MS * 2 ** (attempt - 1);
@@ -105,7 +109,8 @@ export async function generateWithGeminiParts(parts) {
       lastError = new Error(friendlyMessage);
       break;
     } catch (fetchErr) {
-      if (fetchErr.name === 'AbortError' && attempt < MAX_TIMEOUT_ATTEMPTS) {
+      if (signal?.aborted) throw fetchErr;
+      if (fetchErr.name === 'AbortError' && attempt < timeoutAttempts) {
         const delay = INITIAL_BACKOFF_MS * 2 ** (attempt - 1);
         warn(`Tempo limite excedido. Tentando novamente em ${delay / 1000}s...`);
         await sleep(delay);
