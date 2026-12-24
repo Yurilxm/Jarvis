@@ -5,6 +5,21 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  ['agenda:ler', 'o que eu tenho amanhã?', 'o que eu tenho na sexta', 'qual é meu próximo compromisso?', 'tenho reunião dia 28?', 'o que tem na minha agenda essa semana', 'o que eu tenho marcado para semana que vem'],
+  ['base:abrir', 'abre a minha base de contexto'],
+  ['agenda:ligar', 'liga a minha agenda', 'conecta o meu Google Agenda'],
+  ['agenda:desligar', 'desconecta a minha agenda'],
+  ['rotina:listar', 'quais são minhas rotinas'],
+  ['rotina:criar', 'cria a rotina estudo com abre o Chrome, coloca o volume em 20 e abre o Spotify'],
+  ['rotina:apagar', 'apaga a rotina de estudo'],
+  ['ditado:comecar', 'digita o que eu falar', 'modo ditado'],
+  ['ditado:digitar', 'digita: bom dia, tudo bem?'],
+  ['janelas:organizar', 'Chrome na esquerda, VS Code na direita', 'coloca o Chrome na esquerda e o VS Code na direita', 'maximiza o Chrome'],
+  ['disco:info', 'o que está ocupando mais espaço no disco?', 'o que dá para apagar para liberar espaço no PC'],
+  ['web:canal', 'abre a Kick no canal do TCK', 'abre o canal do Gaules na Twitch'],
+  ['base:colar', 'cola esse texto na minha base de contexto'],
+  ['projeto-novo:clonar', 'cria um projeto com https://github.com/octocat/Hello-World.git'],
+  ['ia', 'tem jogo do Flamengo amanhã?', 'o que é um ditado popular', 'qual é a melhor rotina de treino', 'como funciona a janela de transferências'],
   ['sistema:info:disco', 'quanto de espaço eu tenho no total e quanto está em uso no meu computador?', 'quanto espaço livre eu tenho', 'como está o disco', 'meu HD está cheio?', 'ver o espaço do meu PC', 'quanto de armazenamento sobrou no computador', 'Jarvis, quanto tem de espaço no SSD?', 'quanto espaço tem no disco'],
   ['sistema:info:memoria', 'quanta memória está em uso', 'quanto de memória RAM o computador está usando', 'como está a memória do PC'],
   ['sistema:info:processador', 'como está o processador', 'qual é o meu processador', 'quanto está o uso de CPU'],

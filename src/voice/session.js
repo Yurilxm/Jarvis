@@ -404,6 +404,10 @@ export class VoiceSession {
         continue;
       }
 
+      if (result.silent) { // ditado: a próxima fala continua o texto
+        emptyTurns = 0;
+        continue;
+      }
       if (result.action === "none") {
         if (++emptyTurns >= MAX_EMPTY_TURNS) {
           await this._farewell();
@@ -463,6 +467,7 @@ export class VoiceSession {
     }
 
     this._dropBarge();
+    deps.onEnd?.();
     deps.window.close();
   }
 

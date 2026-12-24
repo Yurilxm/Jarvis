@@ -9,7 +9,7 @@ O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird 
 1. No celular: **Configurações > Sobre o telefone**, toque 7 vezes em **Número da versão**. Depois, em **Opções do desenvolvedor**, ligue **Depuração USB**.
 2. Conecte o cabo e toque em **Permitir** no celular.
 3. No computador: `jarvis celular instalar`. Ele gera o aplicativo, instala, abre e conecta sozinho, sem digitar código.
-4. Se não conectar, ele mostra um código: no aplicativo, toque em **Usar cabo USB** e digite. Também dá para dizer "Jarvis, conecta meu celular".
+4. Se não conectar, ele mostra um código: digite-o no aplicativo. Também dá para dizer "Jarvis, conecta meu celular".
 
 É preciso ter o JDK 17 e o Android SDK no computador, os mesmos do Veto. Depois, com o cabo conectado e o painel aberto, a ligação volta sozinha. Para parar: `jarvis celular sem-cabo`.
 
@@ -19,8 +19,10 @@ A Depuração USB dá bastante controle a quem conecta o celular em um computado
 
 1. Instale o [Tailscale](https://tailscale.com) no computador e no celular e entre com a mesma conta.
 2. No computador: `jarvis celular tailscale`. Na primeira vez ele abre uma página do Tailscale: clique em **Enable** e rode de novo.
-3. No aplicativo, digite o endereço mostrado (termina em `.ts.net`) e toque em **Conectar sem cabo**.
+3. Gere e envie o aplicativo: `jarvis celular instalar --gerar` (cabo) ou `jarvis celular enviar --gerar` (sem cabo). Ele já sai com o endereço dentro e abre direto. Em um aplicativo gerado antes, use **Mudar o endereço**.
 4. Se pedir o código: `jarvis celular parear`, ou diga "Jarvis, conecta meu celular".
+
+Ao abrir, o aplicativo tenta a rede e o cabo ao mesmo tempo e usa o que responder. O celular pareado pelo cabo entra pela rede sem outro código. Se o computador estiver desligado, ele continua tentando.
 
 O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que publica na internet.
 
@@ -29,6 +31,10 @@ O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que p
 Peça no computador: "abre o YouTube no meu celular", "cadê o meu celular?" (toca mesmo no silencioso), "bateria do celular", "coloca o volume do celular em 30", "liga a lanterna do celular".
 
 O Android só deixa abrir outro aplicativo se o Jarvis estiver na tela do celular. Com o cabo, o computador o traz para a frente sozinho; sem cabo, ele avisa.
+
+## Avisos com o aplicativo fechado
+
+Toque em **Ligar avisos** no topo. Chegam lembretes e e-mails importantes, direto do seu computador, sem outro serviço no meio. O Android mostra um aviso fixo enquanto isso está ligado. Na tela bloqueada, conforme a configuração do celular, o conteúdo fica escondido. Com o computador desligado não há avisos.
 
 ## Ligar e desligar o computador
 
@@ -56,7 +62,7 @@ O Android só deixa abrir outro aplicativo se o Jarvis estiver na tela do celula
 
 ## O que ainda não faz
 
-Avisos com o aplicativo fechado, controlar o mouse e ligar o computador de fora de casa.
+Controlar o mouse e ligar o computador de fora de casa.
 
 ## PhoneBox
 

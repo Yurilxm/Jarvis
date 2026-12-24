@@ -13,8 +13,9 @@ import { PROJECT_ACTIONS, resolveAction } from '../workspace/actions.js';
 import { fullReadme, projectDetails } from '../workspace/details.js';
 import { listCommands, resolveCommand } from '../painel/commands.js';
 import { codeStamp } from '../painel/version.js';
+import { addText } from '../workspace/personal-context.js';
 import { listWorkspace } from '../workspace/projects.js';
-import { cached, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
+import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { openTogether } from '../painel/together.js';
 import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launch.js';
@@ -36,6 +37,7 @@ const DEFAULT_PORT = 4747;
 const ROUTINE_MS = 60 * 1000;
 const CABLE_MS = 15 * 1000;
 const REMINDER_MS = 3 * 1000;
+const MAIL_MS = 2 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
 function enterProject() {
@@ -52,8 +54,9 @@ function enterProject() {
  */
 function startRoutine(hub, notifySystem, cards) {
   const checkMail = createMailWatcher();
-  const tell = async (title, text) => {
+  const tell = async (title, text, toPhone = false) => {
     hub.add('jarvis', `${title}: ${text}`);
+    if (toPhone) hub.notice(title, text);
     if (notifySystem) await notify(title, text);
   };
   const tick = async () => {
@@ -61,7 +64,7 @@ function startRoutine(hub, notifySystem, cards) {
       const fresh = checkMail();
       if (fresh.length) {
         const { titulo, texto } = describeNew(fresh);
-        await tell(titulo, texto);
+        await tell(titulo, texto, true);
         if (isPhoneboxEnabled()) await pushMailAlert(fresh.length).catch(() => {});
       }
     } catch { /* o cartão de e-mail já mostra o motivo */ }
@@ -82,8 +85,12 @@ function startRoutine(hub, notifySystem, cards) {
 }
 
 function panelInfo() {
+  return { computador: wakeInfo(), comandos: listCommands(), projeto: path.basename(process.cwd()), acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
+}
+
+function voiceProviders() {
   const cfg = readVoiceConfig();
-  return { computador: wakeInfo(), comandos: listCommands(), projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
+  return isAssistantEnabled(cfg) ? listProviders(cfg) : null;
 }
 
 async function show(url, open) {
@@ -140,7 +147,7 @@ export async function runPainel(args) {
   const awake = createKeepAwake();
   const stamp = codeStamp();
   const voice = new VoiceLink();
-  const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 5000) };
+  const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),
@@ -153,6 +160,7 @@ export async function runPainel(args) {
     remoteHost: () => readVoiceConfig().celularHost ?? null,
     hear,
     onPhones: (count) => awake.phones(count),
+    saveText: addText,
     screen: process.platform === 'win32' ? () => screenshot() : null,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
@@ -178,6 +186,8 @@ export async function runPainel(args) {
   if (readVoiceConfig().fccAutoStart && usesFcc()) {
     startFcc().then((r) => r === 'iniciado' && success('fcc-server iniciado.'), (err) => warn(err.message));
   }
+  const pulse = createMailPulse();
+  const mailTimer = setInterval(() => { if (pulse()) hub.emit('emails', {}); }, MAIL_MS);
   const routine = startRoutine(hub, Boolean(values.avisos), cards);
   // Tirou e pôs o cabo: a ligação volta sozinha
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
@@ -186,6 +196,7 @@ export async function runPainel(args) {
   const reminders = setInterval(() => {
     for (const text of dueReminders()) {
       hub.add('jarvis', text, { aviso: true });
+      hub.notice(text.startsWith('Lembrete: ') ? 'Lembrete' : 'Jarvis', text.replace(/^Lembrete: /, ''));
       notify('Jarvis', text).catch(() => {});
       Promise.resolve(speakTextControllable(text)).catch(() => {});
     }
@@ -213,6 +224,7 @@ export async function runPainel(args) {
   clearInterval(routine);
   clearInterval(cableTimer);
   clearInterval(reminders);
+  clearInterval(mailTimer);
   awake.stop();
   stopHearing();
   clearPanelLink();

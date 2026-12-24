@@ -1,3 +1,4 @@
+import { stopDictation } from "../../pc/dictation.js";
 import path from "node:path";
 import process from "node:process";
 import { startAudioStream } from "../audioCapture.js";
@@ -187,6 +188,7 @@ export async function runVoskWakeLoop(opts = {}) {
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     retarget,
+    onEnd: stopDictation, // conversa nova não começa digitando
     onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),
     speak: speakTextControllable,
     chime: () => playWakeSound(),

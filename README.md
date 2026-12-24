@@ -455,6 +455,10 @@ A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do q
 | `jarvis analyze` | Analisa arquitetura do projeto (somente leitura) |
 | `jarvis ux` | Analisa usabilidade do frontend (somente leitura) |
 | `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
+| `jarvis agenda [amanha\|semana\|conectar\|desconectar]` | Compromissos do Google Agenda |
+| `jarvis rotina [nome\|criar\|apagar]` | Vários pedidos com um nome |
+| `jarvis disco` | O que mais ocupa o disco, sem apagar nada |
+| `jarvis celular enviar` | Atualiza o aplicativo no celular sem cabo, pelo Tailscale |
 | `jarvis celular instalar` | Gera o aplicativo Android, instala pelo cabo e mostra o código para parear |
 | `jarvis celular [parear\|cabo\|tailscale\|lista\|remover]` | Conexões do celular. Veja `docs/celular.md` |
 
@@ -701,6 +705,23 @@ Os nomes dos projetos da pasta entram na dica do Whisper e são corrigidos pelo 
 
 Para interromper, **fale por cima**: a fala para e o começo da sua frase é aproveitado. A pergunta "Posso fazer?" só para com "Jarvis, para". Se a caixa de som muito alta atrapalhar, use `"bargeIn": false` em `~/.jarvis-dev/voice.json`.
 
+### Agenda, rotinas, ditado, janelas e disco
+
+| Frase | O que faz |
+| :--- | :--- |
+| "O que eu tenho amanhã?", "Qual é meu próximo compromisso?" | Lê o Google Agenda e os lembretes do Jarvis |
+| "Modo trabalho" | Faz os passos da rotina, em ordem |
+| "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 8 passos |
+| "Modo ditado" … "fim do ditado" | Escreve o que você fala onde o cursor estiver |
+| "Digita: bom dia, tudo bem?" | Escreve só essa frase |
+| "Chrome na esquerda, VS Code na direita" | Divide a tela entre programas abertos |
+| "O que está ocupando mais espaço no disco?" | Mede as pastas maiores; nada é apagado |
+| "Abre a Kick no canal do TCK" | Procura o canal na Kick e abre |
+
+Para ligar a agenda, no computador: Google Agenda → Configurações → sua agenda → **Endereço secreto no formato iCal** → copiar. Depois diga "liga a minha agenda". Quem tem esse endereço lê a agenda: ele fica só em `~/.jarvis-dev/agenda.json`. Os compromissos não vão para a IA.
+
+O ditado não aperta Enter, não vai para a IA e para sozinho após 90 segundos em silêncio. Passo de rotina que pede confirmação continua pedindo.
+
 ### Base de contexto e projeto novo
 
 A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa) e vai junto em toda tarefa do agente de código. Ela fica em `~/.jarvis-dev/base`, fora do repositório.
@@ -708,7 +729,10 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 | Comando ou frase | O que faz |
 | :--- | :--- |
 | `jarvis base adicionar <arquivo.md>` | Copia um `.md` ou `.txt` para a base |
+| `jarvis base colar [nome]` | Guarda o texto copiado como um arquivo da base |
 | `jarvis base` | Lista os arquivos |
+| "Cola esse texto na minha base" | Guarda o texto copiado, depois do seu "sim" |
+| "Cria um projeto com https://github.com/..." | Clona, lê a base e abre o agente planejando |
 | "Abre a minha base de contexto" | Abre a pasta, para arrastar arquivos |
 | "Anota na minha base que eu uso Next.js" | Acrescenta uma linha às anotações |
 | "Quero criar um projeto que controla os meus gastos" | Com o seu "sim", cria a pasta com Git e abre o agente planejando |

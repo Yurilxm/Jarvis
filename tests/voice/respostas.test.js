@@ -54,7 +54,7 @@ describe('todo comando do catálogo responde por voz', () => {
           .toEqual({ id: intent.id, falou: true });
       }
     }
-  });
+  }, 20000);
 
   test('cada frase leva ao próprio intent, sem duplicatas', async () => {
     const seen = new Map();

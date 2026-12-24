@@ -38,7 +38,10 @@ class MainActivity : Activity() {
     private lateinit var aviso: TextView
     private var voz: TextToSpeech? = null
     private var vozPronta = false
-    private var origem: String? = null
+    private val ligacao by lazy { Conexao(this) }
+    @Volatile private var origem: String? = null
+    private var procurando = false
+    private var aberta = false
     private var falhou = false
     private var recemPareado = false
     @Volatile private var naFrente = false
@@ -60,19 +63,22 @@ class MainActivity : Activity() {
         }
 
         val campo = findViewById<EditText>(R.id.endereco)
-        findViewById<Button>(R.id.cabo).setOnClickListener { conectar(Endereco.CABO) }
+        campo.setText(ligacao.rede?.removePrefix("https://"))
+        findViewById<Button>(R.id.tentar).setOnClickListener { procurar() }
+        findViewById<Button>(R.id.tailscale).setOnClickListener { packageManager.getLaunchIntentForPackage(TAILSCALE)?.let { startActivity(it) } }
+        findViewById<Button>(R.id.outras).setOnClickListener { findViewById<View>(R.id.manual).visibility = View.VISIBLE }
         findViewById<Button>(R.id.rede).setOnClickListener {
             val rede = Endereco.daRede(campo.text.toString())
             if (rede == null) aviso.text = "Esse não é um endereço do Tailscale. Ele termina em .ts.net e aparece no computador com: jarvis celular tailscale"
-            else conectar(rede)
+            else {
+                ligacao.rede = rede
+                procurar()
+            }
         }
         findViewById<Button>(R.id.ligar).setOnClickListener { ligarComputador() }
         mostrarLigar()
-        if (parearPeloCabo(intent)) return
-        preferencias.getString("origem", null)?.let {
-            if (it != Endereco.CABO) campo.setText(it.removePrefix("https://"))
-            conectar(it)
-        }
+        if (Avisos.ligado(this)) Avisos.iniciar(this)
+        if (!parearPeloCabo(intent)) procurar()
     }
 
     override fun onNewIntent(novo: Intent) {
@@ -123,6 +129,8 @@ class MainActivity : Activity() {
                 CookieManager.getInstance().flush() // senão, fechar logo depois perderia o pareamento
                 preferencias.edit().putString("origem", origem).apply()
                 tentativas = 0
+                aberta = true
+                recemPareado = false
                 conexao.visibility = View.GONE
                 pagina.visibility = View.VISIBLE
             }
@@ -139,15 +147,45 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<out String>, respostas: IntArray) {
+        if (codigo == NOTIFICACAO) {
+            if (respostas.firstOrNull() == PackageManager.PERMISSION_GRANTED) Avisos.ligar(this)
+            return pagina.evaluateJavascript("window.avisosMudaram?.()", null)
+        }
         val pedido = pedidoMicrofone ?: return
         pedidoMicrofone = null
         if (codigo == MICROFONE && respostas.firstOrNull() == PackageManager.PERMISSION_GRANTED) pedido.grant(pedido.resources) else pedido.deny()
     }
 
+    /** Rede ou cabo, o que responder. Com a página aberta, só troca se o caminho mudou. */
+    private fun procurar() {
+        if (procurando || recemPareado) return
+        procurando = true
+        if (!aberta && !falhou) dizer("Procurando o computador", "Um instante…", false)
+        thread {
+            val achado = ligacao.procurar()
+            if (achado != null) ligacao.levarChave()
+            runOnUiThread {
+                procurando = false
+                if (isDestroyed) return@runOnUiThread
+                if (achado == null) desconectado()
+                else if (!aberta || achado != origem) conectar(achado)
+            }
+        }
+    }
+
+    private fun dizer(titulo: String, texto: String, opcoes: Boolean) {
+        findViewById<TextView>(R.id.titulo).text = titulo
+        aviso.text = texto
+        val ver = if (opcoes) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.tentar).visibility = ver
+        findViewById<View>(R.id.outras).visibility = ver
+        findViewById<View>(R.id.tailscale).visibility = if (opcoes && !ligacao.tailscaleLigado() && packageManager.getLaunchIntentForPackage(TAILSCALE) != null) View.VISIBLE else View.GONE
+    }
+
     private fun conectar(destino: String, dados: String = "") {
         origem = destino
         falhou = false
-        aviso.text = "Conectando…"
+        if (!aberta) dizer("Conectando", if (destino == Endereco.CABO) "Achei o computador pelo cabo." else "Achei o computador pela rede.", false)
         pagina.loadUrl("$destino/celular$dados") // já pareado, o painel abre direto
     }
 
@@ -166,32 +204,37 @@ class MainActivity : Activity() {
                 if (!enviado) aviso.text = "Não consegui enviar o sinal. O celular precisa estar no Wi-Fi de casa."
                 else {
                     tentativas = 12
-                    pagina.postDelayed({ tentarDeNovo() }, 10000)
+                    falhou = true
+                    pagina.removeCallbacks(outraVez)
+                    pagina.postDelayed(outraVez, 10000)
                 }
             }
         }
     }
 
     private fun tentarDeNovo() {
-        if (tentativas <= 0 || !falhou || !naFrente) return
-        tentativas--
-        origem?.let { conectar(it) }
+        if (!falhou || !naFrente) return
+        if (tentativas > 0) tentativas--
+        procurar()
     }
 
     private fun desconectado() {
         falhou = true
-        if (tentativas > 0) {
-            pagina.visibility = View.GONE
-            conexao.visibility = View.VISIBLE
-            aviso.text = "Esperando o computador ligar. Se ele pedir senha, entre nele uma vez."
-            pagina.postDelayed({ tentarDeNovo() }, 10000)
-            return
-        }
+        aberta = false
         pagina.visibility = View.GONE
         conexao.visibility = View.VISIBLE
-        aviso.text = if (origem == Endereco.CABO) "Não alcancei o computador. Confira o cabo, abra o painel e rode no computador: jarvis celular cabo"
-        else "Não alcancei o computador. Confira se ele está ligado, com o painel aberto, e se o Tailscale está ativo nos dois."
+        mostrarLigar()
+        when {
+            tentativas > 0 -> dizer("Esperando o computador ligar", "Se ele pedir senha, entre nele uma vez.", true)
+            ligacao.rede == null -> { dizer("Falta o endereço do computador", "É uma vez só. Depois o aplicativo abre direto, sem cabo.", true); findViewById<View>(R.id.manual).visibility = View.VISIBLE }
+            !ligacao.tailscaleLigado() -> dizer("Não achei o computador", "O Tailscale está desligado neste celular. Ligue-o e eu conecto sozinho.", true)
+            else -> dizer("Não achei o computador", "Ele precisa estar ligado, acordado e com o Jarvis aberto. Continuo tentando.", true)
+        }
+        // Enquanto a tela estiver aberta, tenta sozinho
+        pagina.removeCallbacks(outraVez)
+        pagina.postDelayed(outraVez, 6000)
     }
+    private val outraVez = Runnable { tentarDeNovo() }
 
     private fun abrirFora(url: Uri) {
         if (url.scheme != "https" && url.scheme != "http") return
@@ -207,7 +250,8 @@ class MainActivity : Activity() {
         super.onRestart()
         // onNewIntent vem logo depois e pode trazer um código; recarregar em seguida o cancelaria
         pagina.post {
-            if (!recemPareado) origem?.let { conectar(it) }
+            aberta = false // recarrega mesmo no mesmo endereço
+            if (!recemPareado) procurar()
             recemPareado = false
         }
     }
@@ -215,6 +259,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         naFrente = true
+        if (falhou) procurar()
     }
 
     override fun onPause() {
@@ -250,6 +295,29 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun fazer(acao: String, alvo: String): String = aparelho.fazer(acao, alvo, naFrente)
 
+        /** O endereço do computador na rede privada: é o que dispensa o cabo da próxima vez. */
+        @JavascriptInterface
+        fun guardarRede(nome: String) {
+            val endereco = Endereco.daRede(nome) ?: return
+            ligacao.rede = endereco
+            ligacao.levarChave()
+        }
+
+        /** A página ficou sem resposta: o cabo saiu ou a rede mudou. */
+        @JavascriptInterface
+        fun perdeuContato() = runOnUiThread { if (naFrente) procurar() }
+
+        @JavascriptInterface
+        fun avisosLigados(): Boolean = Avisos.ligado(this@MainActivity)
+
+        @JavascriptInterface
+        fun mudarAvisos(ligar: Boolean) = runOnUiThread {
+            if (!ligar) Avisos.desligar(this@MainActivity)
+            else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICACAO)
+            else Avisos.ligar(this@MainActivity)
+            Unit
+        }
+
         /** Para poder ligar o computador depois, com ele desligado. */
         @JavascriptInterface
         fun guardarComputador(mac: String, difusao: String) {
@@ -261,5 +329,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val MICROFONE = 1
+        const val NOTIFICACAO = 2
+        const val TAILSCALE = "com.tailscale.ipn"
     }
 }

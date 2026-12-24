@@ -137,7 +137,6 @@ const MEDIA = { proxima: 0xb0, anterior: 0xb1, tocar: 0xb3 };
 
 /** Teclas de música. O volume fica em volume.js. */
 export const mediaKey = (name, { run = powershell } = {}) => run(KEY(MEDIA[name]));
-export const setVolume = (percent, { run = powershell } = {}) => run(`${KEY(VOL.menos, 50)}${percent >= 2 ? `; 1..${Math.min(50, Math.round(percent / 2))} | ForEach-Object { $k::keybd_event(${VOL.mais},0,1,[UIntPtr]::Zero); $k::keybd_event(${VOL.mais},0,3,[UIntPtr]::Zero) }` : ''}`);
 export const lockScreen = ({ run = start } = {}) => run('rundll32.exe', ['user32.dll,LockWorkStation']);
 export const showDesktop = ({ run = powershell } = {}) => run('(New-Object -ComObject Shell.Application).MinimizeAll()');
 /** Com um minuto para desistir: "cancela o desligamento". */

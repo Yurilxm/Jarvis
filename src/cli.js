@@ -206,7 +206,19 @@ async function main() {
   }
   else if (command === 'base') {
     const { runBase } = await import('./commands/base.js');
-    runBase(process.argv[2] === 'base' ? process.argv.slice(3) : []);
+    await runBase(process.argv[2] === 'base' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'agenda') {
+    const { runAgenda } = await import('./commands/agenda.js');
+    await runAgenda(process.argv[2] === 'agenda' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'rotina') {
+    const { runRotina } = await import('./commands/rotina.js');
+    await runRotina(process.argv[2] === 'rotina' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'disco') {
+    const { runDisco } = await import('./commands/disco.js');
+    await runDisco();
   }
   else if (command === 'atalho') {
     const { runAtalho } = await import('./commands/atalho.js');
@@ -424,14 +436,17 @@ function showHelpText() {
       ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
       ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],
       ['jarvis projeto <nome> <ação>', 'detalhes, situacao, contexto, checagem, auditoria ou agente'],
-      ['jarvis celular [instalar|parear]', 'Usa o Jarvis pelo celular (cabo USB ou Tailscale)'],
+      ['jarvis celular [instalar|enviar|parear]', 'Usa o Jarvis pelo celular (enviar: atualiza sem cabo)'],
+      ['jarvis agenda [amanha|semana|conectar]', 'Lê o seu Google Agenda (conectar uma vez só)'],
+      ['jarvis rotina [listar|<nome>|criar|apagar]', 'Vários pedidos com um nome: "modo trabalho"'],
+      ['jarvis disco', 'Mostra o que mais ocupa o disco, sem apagar nada'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
       ['jarvis painel --encerrar', 'Encerra de vez, sem ficar em segundo plano para o celular'],
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],
       ['jarvis ia configurar', 'Define um servidor de IA local, usado antes do Gemini'],
       ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],
-      ['jarvis base [adicionar <arquivo>|anotar "texto"|abrir]', 'Seus textos sobre você, que vão junto para o agente'],
+      ['jarvis base [adicionar <arquivo>|colar [nome]|anotar "texto"|abrir]', 'Seus textos sobre você, que vão junto para o agente'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],

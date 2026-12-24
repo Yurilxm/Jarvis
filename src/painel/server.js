@@ -21,7 +21,10 @@ const PHONE_AGE_S = 365 * 24 * 3600;
 const MAX_AUDIO = 4 * 1024 * 1024;
 const TAILNET = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/;
 const MAX_BODY = 16 * 1024;
+const MAX_BASE = 900 * 1024; // 200 KB de texto, com folga para os acentos do JSON
 const HEARTBEAT_MS = 20000;
+const NOTICE_BEAT_MS = 60000;
+const NOTICE_OLD_MS = 12 * 3600 * 1000;
 const PHONE_ANSWER_MS = 6000;
 const FOCUS_MS = 15 * 60 * 1000;
 const SCREENS = new Set(['comandos', 'projeto', 'readme', 'email']);
@@ -75,9 +78,9 @@ async function readBody(req, max) {
   return Buffer.concat(chunks);
 }
 
-async function readJson(req) {
+async function readJson(req, max = MAX_BODY) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Esperava JSON.');
-  const raw = await readBody(req, MAX_BODY);
+  const raw = await readBody(req, max);
   try {
     const data = JSON.parse(raw.toString('utf-8'));
     if (data && typeof data === 'object') return data;
@@ -100,7 +103,7 @@ async function readJson(req) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, saveText = null, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -135,6 +138,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       target.write(`event: celular\ndata: ${JSON.stringify({ id, acao, alvo: String(alvo ?? '').slice(0, 60) })}\n\n`);
     });
   };
+  const listening = new Map(); // celulares esperando avisos com o aplicativo fechado: não mantêm o computador acordado
+  const sendNotice = (res, a) => res.write(`data: ${JSON.stringify(a)}\n\n`);
+  hub.on('aviso', (a) => { for (const res of listening.keys()) sendNotice(res, a); });
+  const pulse = setInterval(() => {
+    for (const [res, key] of listening) if (findPhone(key)) res.write(': vivo\n\n'); else res.end();
+  }, NOTICE_BEAT_MS);
+  pulse.unref();
   const countPhones = () => onPhones(streams.size - windows());
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
@@ -230,10 +240,21 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/eventos') {
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
-        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: { ...info(), ...(phone ? { celular: phone.nome } : {}) } })}\n\n`);
+        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: { ...info(), ...(phone ? { celular: phone.nome, rede: remoteHost() } : {}) } })}\n\n`);
         streams.set(res, phone && { ...phone, key: cookies[PHONE_COOKIE] });
         countPhones();
         res.on('close', () => { streams.delete(res); countPhones(); });
+        return undefined;
+      }
+      if (url.pathname === '/api/avisos') {
+        if (!phone) throw new HttpError(403, 'Só o celular recebe avisos aqui.');
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.write(': ligado\n\n');
+        // O que venceu enquanto o celular estava sem rede. Na primeira vez, nada antigo
+        const since = Number(url.searchParams.get('desde')) || Date.now();
+        for (const a of hub.notices ?? []) if (a.id > since && Date.now() - a.id < NOTICE_OLD_MS) sendNotice(res, a);
+        listening.set(res, cookies[PHONE_COOKIE]);
+        res.on('close', () => listening.delete(res));
         return undefined;
       }
       const mail = url.pathname.match(/^\/api\/email\/(\d{1,10})$/)?.[1];
@@ -274,6 +295,14 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         if (!texto) throw new HttpError(422, 'Não ouvi nada. Fale mais perto do celular.');
         if (!hub.say(texto.slice(0, 500), { fromPhone: Boolean(phone) })) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true, texto });
+      }
+      if (url.pathname === '/api/base' && saveText) {
+        const { texto, nome } = await readJson(req, MAX_BASE);
+        if (typeof texto !== 'string') throw new HttpError(400, 'Faltou o texto.');
+        let saved;
+        try { saved = saveText(texto, typeof nome === 'string' && nome.trim() ? nome.slice(0, 60) : undefined); } catch (err) { throw new HttpError(400, err.message); }
+        hub.add('jarvis', `Guardei na sua base de contexto: ${saved.nome}. O agente de código passa a ler em todo projeto.`);
+        return json(res, 200, saved);
       }
       const body = await readJson(req);
       if (url.pathname === '/api/falar') {
@@ -365,7 +394,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     },
     async close() {
       clearInterval(heartbeat);
-      for (const res of streams.keys()) res.end();
+      clearInterval(pulse);
+      for (const res of [...streams.keys(), ...listening.keys()]) res.end();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },

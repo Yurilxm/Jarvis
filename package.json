@@ -24,6 +24,7 @@
     "boxen": "^8.0.1",
     "chalk": "^6.0.0",
     "dotenv": "^17.4.2",
+    "ical.js": "^2.2.1",
     "ignore": "^7.0.6",
     "imapflow": "^2.15.2",
     "log-symbols": "^7.0.1",

@@ -32,7 +32,7 @@ export function buildBrief({ project, goal, scope, mode, data, about }) {
   const base = about ? `
 # Base de contexto
 
-Escrita pela pessoa: quem ela é, o que já fez e as tecnologias que usa. Siga essas preferências ao propor soluções. O objetivo e as regras acima valem mais.
+Escrita pela pessoa: quem ela é, o que já fez e as tecnologias que usa. Leia inteira antes de propor qualquer coisa e siga essas preferências. O objetivo e as regras acima valem mais. Na primeira resposta, diga em uma linha quais preferências daqui você levou em conta.
 
 ${about}
 ` : '';
@@ -67,7 +67,7 @@ export function prepareTask(task, { model = process.env.JARVIS_AGENT_MODEL } = {
   const id = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`;
   const brief = path.join(dir, `${id}.md`);
   const settings = path.join(dir, 'permissoes.json');
-  fs.writeFileSync(brief, buildBrief({ about: personalContext(`${task.goal} ${task.project.name}`), ...task }), { encoding: 'utf-8', mode: 0o600 });
+  fs.writeFileSync(brief, buildBrief({ ...task, about: personalContext(`${task.goal} ${task.project.name}`, task.project.path) }), { encoding: 'utf-8', mode: 0o600 });
   fs.writeFileSync(settings, JSON.stringify(buildSettings(), null, 2), 'utf-8');
   const args = [
     'Comece a tarefa enviada pelo Jarvis.',

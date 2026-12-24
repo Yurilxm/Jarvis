@@ -16,7 +16,7 @@ const ANDROID = fileURLToPath(new URL('../../android/', import.meta.url));
 const APK = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 const DEFAULT_PORT = 4747;
 const port = () => readPanelLink()?.port ?? DEFAULT_PORT;
-const USAGE = 'Use: jarvis celular [instalar|parear|cabo|sem-cabo|tailscale|lista|remover <nome>]';
+const USAGE = 'Use: jarvis celular [instalar|enviar|parear|cabo|sem-cabo|tailscale|lista|remover <nome>]';
 
 const SEM_CABO = 'Nenhum celular pronto no cabo. No celular: Configurações > Opções do desenvolvedor > Depuração USB, conecte o cabo e toque em Permitir.';
 
@@ -46,10 +46,13 @@ async function pair() {
 function build() {
   const windows = process.platform === 'win32';
   info('Gerando o aplicativo. A primeira vez leva alguns minutos...');
+  // Com o endereço dentro, o aplicativo novo já abre sem cabo
+  const host = readVoiceConfig().celularHost;
+  const rede = /^[a-z0-9.-]+\.ts\.net$/.test(host ?? '') ? [`-PjarvisRede=${host}`] : [];
   return new Promise((resolve, reject) => {
     const child = windows
-      ? spawn('cmd.exe', ['/d', '/c', 'gradlew.bat', ':app:assembleRelease', '-q'], { cwd: ANDROID, stdio: 'inherit' })
-      : spawn('sh', ['gradlew', ':app:assembleRelease', '-q'], { cwd: ANDROID, stdio: 'inherit' });
+      ? spawn('cmd.exe', ['/d', '/c', 'gradlew.bat', ':app:assembleRelease', '-q', ...rede], { cwd: ANDROID, stdio: 'inherit' })
+      : spawn('sh', ['gradlew', ':app:assembleRelease', '-q', ...rede], { cwd: ANDROID, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error('O aplicativo não foi gerado. É preciso ter o JDK 17 e o Android SDK (veja docs/celular.md).'))));
   });
@@ -68,13 +71,32 @@ async function install(argv) {
   await pair();
 }
 
+const findTailscale = () => ['C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale', '/usr/local/bin/tailscale'].find((f) => fs.existsSync(f));
+
+/** Manda o aplicativo ao celular pela rede privada, sem cabo. Quem instala é a pessoa, tocando no arquivo. */
+async function send(argv) {
+  const exe = findTailscale();
+  if (!exe) throw new Error('Sem cabo, o envio usa o Tailscale, que não está instalado neste computador.');
+  let phones;
+  try {
+    const { Peer } = JSON.parse(spawnSync(exe, ['status', '--json'], { encoding: 'utf-8', windowsHide: true, timeout: 10000 }).stdout);
+    phones = Object.values(Peer ?? {}).filter((p) => p.OS === 'android').map((p) => p.HostName);
+  } catch { throw new Error('O Tailscale não respondeu. Abra o programa e tente de novo.'); }
+  if (phones.length !== 1) throw new Error(phones.length ? 'Há mais de um Android no seu Tailscale. Envie o arquivo pelo próprio Tailscale.' : 'Não achei um celular Android no seu Tailscale.');
+  if (argv.includes('--gerar') || !fs.existsSync(APK)) await build();
+  info(`Enviando para ${phones[0]}...`);
+  const sent = spawnSync(exe, ['file', 'cp', APK, `${phones[0]}:`], { encoding: 'utf-8', windowsHide: true, timeout: 120000 });
+  if (sent.status !== 0) throw new Error(`O Tailscale não conseguiu enviar: ${String(sent.stderr || 'sem resposta').trim().slice(0, 200)}. Abra o Tailscale no celular e tente de novo.`);
+  success('Enviado. No celular, toque no aviso do Tailscale e depois em Instalar. O Android pode pedir para permitir a instalação uma vez.');
+}
+
 /** Fora de casa ou sem cabo: a rede privada da pessoa. O painel continua só em 127.0.0.1. */
 function tailscale(argv) {
   if (argv.includes('desligar')) {
     updateVoiceConfig({ celularHost: undefined });
     return success('O endereço da rede privada deixou de valer. Para parar também o Tailscale: tailscale serve reset');
   }
-  const exe = ['C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale', '/usr/local/bin/tailscale'].find((f) => fs.existsSync(f));
+  const exe = findTailscale();
   if (!exe) throw new Error('O Tailscale não está instalado neste computador. Instale pelo site tailscale.com no computador e no celular, entre com a mesma conta nos dois e rode de novo.');
   const res = spawnSync(exe, ['status', '--json'], { encoding: 'utf-8', windowsHide: true, timeout: 10000 });
   let host;
@@ -90,7 +112,7 @@ function tailscale(argv) {
   updateVoiceConfig({ celularHost: host });
   success('Pronto. Só os aparelhos da sua conta do Tailscale alcançam este endereço:');
   console.log(`  https://${host}`);
-  info('No aplicativo, escolha "Sem cabo" e digite esse endereço.');
+  info('O aplicativo acha esse endereço sozinho depois de conectar uma vez, ou já vem com ele se for gerado agora: jarvis celular instalar --gerar');
 }
 
 /** jarvis celular [ação] */
@@ -100,6 +122,7 @@ export async function runCelular(argv) {
   switch (action) {
     case undefined: break;
     case 'instalar': return install(argv);
+    case 'enviar': return send(argv);
     case 'parear': return pair();
     case 'cabo': return cable();
     case 'sem-cabo':

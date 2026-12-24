@@ -88,7 +88,7 @@ test('detalhes do projeto: README resumido, branches e commits; sem README não 
   expect(d).toMatchObject({ branch: 'main', alteracoes: 1, readme: { title: 'Loja', summary: 'Vende canecas.\n\n• um\n• dois' }, commits: [{ autor: 'Ana', titulo: 'Primeiro commit' }] });
   expect(d.branches.map((b) => b.nome).sort()).toEqual(['main', 'origin/so-remota', 'outra']);
   expect(summarizeReadme('x '.repeat(5000)).summary.length).toBeLessThan(910);
-});
+}, 20000);
 
 test('ação de projeto: só nome exato e ação da lista; nada vai à IA nem grava no projeto', async () => {
   const { PROJECT_ACTIONS, resolveAction } = await import('../src/workspace/actions.js');

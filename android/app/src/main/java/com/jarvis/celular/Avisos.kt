@@ -1,0 +1,135 @@
+package com.jarvis.celular
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/**
+ * Lembretes e e-mails importantes com o aplicativo fechado. O celular fica
+ * ligado ao próprio computador, sem servidor de terceiros no meio, e só recebe.
+ */
+class Avisos : Service() {
+    @Volatile private var vivo = false
+    @Volatile private var linha: HttpURLConnection? = null
+    private val guardado by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
+
+    override fun onBind(pedido: Intent?): IBinder? = null
+
+    override fun onStartCommand(pedido: Intent?, opcoes: Int, id: Int): Int {
+        val fixa = Notification.Builder(this, LIGACAO).setSmallIcon(R.drawable.icone_aviso).setContentTitle("Avisos do Jarvis ligados")
+            .setContentText("Esperando lembretes e e-mails importantes do computador.").setContentIntent(abrirApp()).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(FIXA, fixa, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(FIXA, fixa)
+        if (!vivo) {
+            vivo = true
+            thread(name = "avisos") { escutar() }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        vivo = false
+        linha?.disconnect()
+        super.onDestroy()
+    }
+
+    private fun abrirApp(): PendingIntent =
+        PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun escutar() {
+        val conexao = Conexao(this)
+        var espera = MINIMO
+        while (vivo) {
+            val origem = conexao.procurar()
+            val chave = origem?.let { conexao.levarChave(); conexao.chave(it) }
+            if (origem != null && chave != null && receber(origem, chave)) espera = MINIMO
+            var falta = espera
+            while (vivo && falta > 0) { Thread.sleep(1000); falta -= 1000 }
+            espera = minOf(espera * 2, MAXIMO) // computador desligado: tenta cada vez menos, para poupar bateria
+        }
+    }
+
+    /** @return true se chegou a ficar ligado */
+    private fun receber(origem: String, chave: String): Boolean {
+        var ligou = false
+        try {
+            val pedido = URL("$origem/api/avisos?desde=${guardado.getLong("ultimoAviso", 0)}").openConnection() as HttpURLConnection
+            linha = pedido
+            pedido.setRequestProperty("Cookie", chave)
+            pedido.connectTimeout = 10000
+            pedido.readTimeout = 150000 // o computador dá sinal de vida a cada minuto
+            if (pedido.responseCode != 200) return false
+            ligou = true
+            pedido.inputStream.bufferedReader().use { entrada ->
+                while (vivo) {
+                    val texto = entrada.readLine() ?: break
+                    if (texto.startsWith("data: ")) mostrar(JSONObject(texto.removePrefix("data: ")))
+                }
+            }
+        } catch (e: Exception) {
+            // computador desligou ou a rede caiu: tenta de novo mais tarde
+        } finally {
+            linha?.disconnect()
+            linha = null
+        }
+        return ligou
+    }
+
+    private fun mostrar(aviso: JSONObject) {
+        val numero = aviso.optLong("id")
+        val titulo = aviso.optString("titulo").take(100)
+        val texto = aviso.optString("texto").take(300)
+        guardado.edit().putLong("ultimoAviso", numero).apply()
+        // Na tela bloqueada aparece só que há um aviso, sem o conteúdo
+        val publico = Notification.Builder(this, RECADOS).setSmallIcon(R.drawable.icone_aviso).setContentTitle("Aviso do Jarvis").build()
+        val recado = Notification.Builder(this, RECADOS).setSmallIcon(R.drawable.icone_aviso).setContentTitle(titulo).setContentText(texto)
+            .setStyle(Notification.BigTextStyle().bigText(texto)).setContentIntent(abrirApp()).setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publico).build()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify((numero % 100000).toInt() + 10, recado)
+    }
+
+    companion object {
+        private const val LIGACAO = "ligacao"
+        private const val RECADOS = "recados"
+        private const val FIXA = 1
+        private const val MINIMO = 10000L
+        private const val MAXIMO = 300000L
+
+        fun ligado(contexto: Context) = contexto.getSharedPreferences("conexao", Context.MODE_PRIVATE).getBoolean("avisos", false)
+
+        fun ligar(contexto: Context) {
+            contexto.getSharedPreferences("conexao", Context.MODE_PRIVATE).edit().putBoolean("avisos", true).apply()
+            iniciar(contexto)
+        }
+
+        fun desligar(contexto: Context) {
+            contexto.getSharedPreferences("conexao", Context.MODE_PRIVATE).edit().putBoolean("avisos", false).apply()
+            contexto.stopService(Intent(contexto, Avisos::class.java))
+        }
+
+        fun iniciar(contexto: Context) {
+            val canais = contexto.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            canais.createNotificationChannel(NotificationChannel(LIGACAO, "Ligação com o computador", NotificationManager.IMPORTANCE_MIN))
+            canais.createNotificationChannel(NotificationChannel(RECADOS, "Lembretes e e-mails importantes", NotificationManager.IMPORTANCE_HIGH))
+            contexto.startForegroundService(Intent(contexto, Avisos::class.java))
+        }
+    }
+}
+
+/** Celular reiniciado: volta a escutar, se a pessoa tinha ligado. */
+class AoLigar : BroadcastReceiver() {
+    override fun onReceive(contexto: Context, pedido: Intent) {
+        if (pedido.action == Intent.ACTION_BOOT_COMPLETED && Avisos.ligado(contexto)) Avisos.iniciar(contexto)
+    }
+}

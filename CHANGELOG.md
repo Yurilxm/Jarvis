@@ -10,11 +10,16 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- Voz: ler o Google Agenda, rotinas ("modo trabalho"), ditado, organizar janelas, o que ocupa o disco e canais da Kick.
+- Celular: o aplicativo 1.3.0 acha o computador sozinho, pela rede ou pelo cabo, e recebe avisos fechado. `jarvis celular enviar` atualiza sem cabo.
+- Painel: a IA em uso, com serviço e reserva, e o contador de e-mails se atualiza sozinho.
+- Projeto novo a partir de um endereço do GitHub, e base de contexto lida em toda tarefa do agente.
 - Painel: filtro de e-mails por grupo, lixeirinha em cada um e "Excluir todos" no lixo, sempre com confirmação.
 - Base de contexto pessoal (`jarvis base`), que vai junto para o agente de código, e "quero criar um projeto que faça X".
 - Voz: ler o volume, somar ou tirar um valor exato, preencher o Google Agenda, lembrete com data ("dia 25", "sexta") e print pronto para colar no WhatsApp.
 
 ### Corrigido
+- Painel: o Lixo não dizia que a lista é só uma parte, e o total continuava igual depois de excluir.
 - Voz: "aumenta só 5" punha o volume em 5, e perguntar o volume mudava o volume.
 - Voz: "abre o WhatsApp" abria no celular sem ninguém ter pedido.
 - Voz: uma frase longa sobre arquivos listava tarefas do Jira.

@@ -1,18 +1,22 @@
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
+import { dictationRequest, runDictation } from '../pc/dictation.js';
+import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
 import { pcRequest } from '../pc/requests.js';
 import { reminderRequest, runReminder } from '../pc/reminders.js';
 import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
 import { webRequest } from '../pc/web.js';
+import { runWindows, windowsRequest } from '../pc/windows.js';
 import { phoneAction, phoneRequest } from '../phone/requests.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
 import { matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
+import { routineRequest, runRoutineRequest } from './routines.js';
 
 /** Pedidos resolvidos aqui mesmo, sem IA: computador, celular, arquivos, lembretes e testes do GitHub. */
 
@@ -26,24 +30,47 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   const topic = mailTopic();
   return make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
     ?? make('base', contextRequest(said), 'Sua base de contexto')
+    ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
+    ?? make('rotina', routineRequest(said), 'Suas rotinas')
     ?? make('agenda', calendarRequest(said), 'Google Agenda')
     ?? make('lembrete', reminderRequest(said), 'Lembrete')
     ?? make('celular', phoneRequest(said, { fromPhone }), 'Faz algo no celular')
     ?? make('testes', ciRequest(said, { project: project ?? findAnywhere(stripWakeWord(said), projects), failure: topic?.falha }), 'Situação dos testes no GitHub')
+    ?? make('disco', diskRequest(said), 'Mostra o que mais ocupa o disco')
+    ?? make('janelas', windowsRequest(said), 'Organiza as janelas')
     ?? (project ? null : make('sistema', systemRequest(said), 'Informações e ajustes do computador'))
     ?? (project ? null : make('arquivo', fileRequest(said), 'Procura um arquivo'));
 }
 
-const INFO = new Set(['info', 'listar']);
+const INFO = new Set(['info', 'listar', 'ler']);
 
 /** @returns {Promise<{ action: string, aside?: boolean, question?: string, match?: object }>} `aside`: só consultou, uma pergunta em aberto continua valendo */
-export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, project, projects = [], toPhone, openWindow, deps = {} }) {
-  if (tipo === 'sistema' || tipo === 'projeto-novo') {
-    const { fala, pergunta } = tipo === 'sistema' ? await runSystem(pedido, { confirmed, ...deps.sistema }) : await runNewProject(pedido, { confirmed, openWindow, ...deps.projeto });
-    if (pergunta) return { action: 'confirm', question: pergunta, match: { argv: ['__local__'], local: { tipo, pedido, descricao }, description: descricao } };
+export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
+  const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], local: { tipo, pedido: novo, descricao }, description: descricao } });
+  if (tipo === 'rotina') {
+    const { fala, pergunta } = runRoutineRequest(pedido, { confirmed, known: (s) => isKnown(s) });
+    if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });
-  } else if (tipo === 'agenda') await speak(await runCalendar(pedido, deps.agenda));
-  else if (tipo === 'base') await speak(await runContextRequest(pedido, { open: openFolder, ...deps.base }));
+  } else if (tipo === 'ditado') {
+    const { fala } = await runDictation(pedido, { fromKeyboard, ...deps.ditado });
+    if (fala) await speak(fala);
+    return { action: 'done', ...(fala ? {} : { silent: true }) };
+  } else if (tipo === 'disco') {
+    await speak('Vou medir as pastas. Leva alguns segundos.', { bargeIn: false });
+    const { fala, linhas } = await diskReport(deps.disco);
+    onOutput?.('Espaço em disco', linhas);
+    await speak(fala, { maxChars: 900 });
+  } else if (tipo === 'janelas') await speak(await runWindows(pedido, deps.janelas));
+  else if (tipo === 'sistema' || tipo === 'projeto-novo') {
+    const { fala, pergunta, pedido: novo } = tipo === 'sistema' ? await runSystem(pedido, { confirmed, ...deps.sistema }) : await runNewProject(pedido, { confirmed, openWindow, ...deps.projeto });
+    if (pergunta) return ask(pergunta, novo);
+    await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'agenda') await speak(await runCalendar(pedido, deps.agenda), { maxChars: 1200 });
+  else if (tipo === 'base') {
+    const result = await runContextRequest(pedido, { open: openFolder, confirmed, ...deps.base });
+    if (result.pergunta) return ask(result.pergunta, result.pedido);
+    await speak(result);
+  }
   else if (tipo === 'lembrete') await speak(runReminder(pedido));
   else if (tipo === 'celular') await speak(await phoneAction(pedido, { ...(toPhone ? { send: toPhone } : {}), ...deps.celular }));
   else if (tipo === 'testes') await speak(await ciStatus(pedido.atual ? { projeto: project } : pedido, deps.testes), { maxChars: 700 });
@@ -66,7 +93,7 @@ export function isKnown(text, opts) {
 export function splitSteps(text, opts) {
   const said = stripWakeWord(String(text)).trim();
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
-  if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
+  if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);
   return parts.length > 1 && parts.length <= MAX_STEPS && parts.every((p) => isKnown(p, opts)) ? parts : [];
 }

@@ -161,7 +161,8 @@ form .erro:not(:empty) { margin-top: 6px; }
   .coluna { gap: 8px; }
   .barra { padding: 10px 14px; flex-wrap: wrap; gap: 4px 20px; }
   .barra dl { order: 3; flex-basis: 100%; }
-  .barra h1 { flex: 1; }
+  .barra h1 { flex: 1 0 100%; }
+  .celular .barra .contorno { flex: 1; white-space: nowrap; }
   .nucleo { gap: 16px; padding: 16px; }
   .voz { width: 104px; height: 104px; }
   #conversa, .atalhos, form { padding-left: 16px; padding-right: 16px; }
@@ -270,3 +271,17 @@ form .erro:not(:empty) { margin-top: 6px; }
 .celular .barra button { padding: 0 12px; }
 .celular .relogio { display: none; }
 @media (max-width: 680px) { .celular .nucleo { padding: 14px 16px; } .celular .voz { width: 76px; height: 76px; } .celular .nucleo > div { flex: 1; } }
+
+/* IA em uso, no topo */
+.barra button.ia { display: block; min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--tinta); font-weight: 400; font-size: 14px; text-align: left; line-height: 1.35; }
+.ia span, .ia small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ia span { text-decoration: underline; text-decoration-color: #4d6675; text-underline-offset: 3px; }
+.ia small { color: var(--suave); font-size: 12px; }
+.ia.reserva span, .ia.fora span { color: var(--alerta, #ff7a66); }
+.fila { margin: 8px 0 16px; padding-left: 24px; }
+.fila li { padding: 6px 0; }
+.fila b, .fila span { display: block; font-weight: 600; }
+.fila span { font-weight: 400; }
+#importantes > .nota { margin-bottom: 8px; }
+#nome-base { display: block; width: 100%; margin: 6px 0 12px; }
+.acoes-base { margin-bottom: 14px; }

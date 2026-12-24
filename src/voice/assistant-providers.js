@@ -2,6 +2,7 @@ import { GEMINI_API_KEY, GEMINI_MODEL } from '../config/env.js';
 import { FAST_MODELS, usesFcc } from '../ai/fcc.js';
 import { generateWithGeminiParts } from '../ai/gemini.js';
 import { generateWithLocal, getLocalAIConfig } from '../ai/local.js';
+import { noteAnswer, notePause } from '../ai/status.js';
 
 /** Responde em cerca de 1 s e tem cota própria. O modelo configurado fica de reserva. */
 const FAST_MODEL = 'gemini-flash-lite-latest';
@@ -19,7 +20,7 @@ const paused = new Map();
  * um deles, por exemplo ["local"] para nunca usar o Gemini.
  *
  * @param {{ aiProviders?: string[], aiModel?: string }} cfg
- * @returns {{ id: string, label: string, generate: (prompt: string, opts: { schema: object, signal?: AbortSignal }) => Promise<string> }[]}
+ * @returns {{ id: string, label: string, modelo: string, local: boolean, generate: (prompt: string, opts: { schema: object, signal?: AbortSignal }) => Promise<string> }[]}
  */
 export function listProviders(cfg = {}) {
   let local = null;
@@ -31,11 +32,15 @@ export function listProviders(cfg = {}) {
     // Um provedor por modelo: a cota de um acaba e o próximo assume
     local: local ? [...new Set([local.model, ...(usesFcc() ? FAST_MODELS : [])])].filter((m) => m || !usesFcc()).map((model, i) => ({
       id: i ? `local:${model}` : 'local',
+      modelo: model,
+      local: true,
       label: `servidor local (${model.split('/').pop() || 'modelo rápido'})`,
       generate: (prompt, { signal }) => generateWithLocal(prompt, { config: { ...local, model }, json: true, signal, timeoutMs: LOCAL_TIMEOUT_MS }),
     })) : [],
     gemini: GEMINI_API_KEY ? [...new Set([cfg.aiModel || FAST_MODEL, GEMINI_MODEL])].map((model) => ({
       id: `gemini:${model}`,
+      modelo: model,
+      local: false,
       label: `Gemini (${model})`,
       generate: (prompt, { schema, signal }) => generateWithGeminiParts([{ text: prompt }], {
         model,
@@ -66,7 +71,9 @@ export async function askProviders(providers, prompt, { schema, signal, now = Da
   });
   const rest = (provider, error, quota) => {
     lastError = Object.assign(new Error(error.message), { quota });
-    paused.set(provider.id, { until: now() + (quota ? PAUSE_QUOTA_MS : PAUSE_DOWN_MS), error: lastError });
+    const until = now() + (quota ? PAUSE_QUOTA_MS : PAUSE_DOWN_MS);
+    paused.set(provider.id, { until, error: lastError });
+    notePause(provider.id, until, quota);
   };
   const running = new Map(); // provedor → { answer, stop }
   try {
@@ -91,6 +98,7 @@ export async function askProviders(providers, prompt, { schema, signal, now = Da
         continue;
       }
       paused.delete(first.provider.id);
+      noteAnswer(first.provider.id, now());
       // Quem perdeu a corrida estava lento: as próximas frases não esperam por ele
       for (const slower of running.keys()) if (providers.indexOf(slower) < providers.indexOf(first.provider)) rest(slower, new Error('demorou a responder'), false);
       return { text: first.text, provider: first.provider.label };

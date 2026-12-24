@@ -7,17 +7,21 @@ import { fetchMyActiveIssues } from '../jira/mine.js';
 import { getJiraBaseUrl } from '../config/jira.js';
 import { fccStatus } from '../ai/fcc.js';
 import { CONTACT_MS } from '../email/extension-status.js';
-import { extensionSeenAt } from '../email/quarantine.js';
+import { bareId, extensionSeenAt, justMoved, MAX_ORDER, ordersStamp } from '../email/quarantine.js';
+import { aiStatus } from '../ai/status.js';
 import { listWorkspace, projectState } from '../workspace/projects.js';
 import { brandOf } from './brands.js';
 import { getProjectConfig } from '../config/project.js';
+import fs from 'node:fs';
 
 const SHOWN = 40;
 
 /** Cartão de e-mail: só leitura da cópia local do Thunderbird. */
-export async function emailCard() {
-  const { messages, totalUnread, updatedAt, indexError } = readUnread(findInbox());
-  const { items, counts } = classifyAll(messages, loadRules());
+export async function emailCard({ load = () => readUnread(findInbox()), rules = loadRules, moved = justMoved } = {}) {
+  const { messages: all, totalUnread, updatedAt, indexError } = load();
+  const gone = moved();
+  const messages = gone.size ? all.filter((m) => !gone.has(bareId(m.messageId))) : all;
+  const { items, counts } = classifyAll(messages, rules());
   const list = (category) => groupRepeated(items.filter((m) => m.category === category)).slice(0, SHOWN).map((m) => ({
     id: m.uid,
     de: safeText(m.fromName || m.from, 40),
@@ -31,12 +35,32 @@ export async function emailCard() {
   }));
   const grupos = { importante: list('importante'), normal: list('normal'), lixo: list('lixo') };
   return {
-    total: totalUnread,
+    total: totalUnread - (all.length - messages.length),
     contagem: counts,
+    // O mesmo critério do "Excluir todos" em voice/mail.js
+    excluiveis: Math.min(MAX_ORDER, items.filter((m) => m.category === 'lixo' && m.messageId && !m.starred).length),
     importantes: grupos.importante,
     grupos,
     atualizadoEm: updatedAt.getTime(),
     aviso: indexError ? 'Não consegui ler o índice do Thunderbird. A contagem pode estar errada.' : null,
+  };
+}
+
+const SYNC_MS = 15 * 1000;
+/**
+ * Diz quando vale reler os e-mails: na hora em que uma ordem termina, e sem
+ * exagero enquanto o Thunderbird sincroniza.
+ */
+export function createMailPulse({ index = () => fs.statSync(findInbox().index).mtimeMs, orders = ordersStamp, now = Date.now } = {}) {
+  const look = (f) => { try { return f(); } catch { return 0; } };
+  let seen = { index: look(index), orders: look(orders) };
+  let told = 0;
+  return () => {
+    const next = { index: look(index), orders: look(orders) };
+    if (next.orders === seen.orders && (next.index === seen.index || now() - told < SYNC_MS)) return false;
+    seen = next;
+    told = now();
+    return true;
   };
 }
 
@@ -92,11 +116,13 @@ export async function projectsCard({ list = listWorkspace, state = projectState 
 }
 
 /** Luzes da barra do topo. `estado`: ok, atencao ou desligado. */
-export async function systemsCard({ fcc = fccStatus, seen = extensionSeenAt, now = Date.now() } = {}) {
+export async function systemsCard({ fcc = fccStatus, seen = extensionSeenAt, providers = () => null, now = Date.now() } = {}) {
   const server = await fcc();
   const contact = seen();
+  const voice = providers(); // null: IA da voz desligada
   const linked = Boolean(contact) && now - contact < CONTACT_MS;
   return {
+    ia: voice?.length ? aiStatus({ providers: voice, server, now }) : null,
     itens: [
       { id: 'ia', nome: 'Servidor de IA', estado: !server.online ? 'desligado' : server.open ? 'atencao' : 'ok', detalhe: !server.online ? 'parado' : server.open ? 'aberto na rede, sem senha' : 'no ar' },
       { id: 'quarentena', nome: 'Quarentena', estado: linked ? 'ok' : 'desligado', detalhe: linked ? 'extensão conectada' : 'extensão sem contato' },

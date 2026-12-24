@@ -217,15 +217,37 @@
     $('restam').textContent = sobra ? `Restam ${sobra} caracteres.` : 'Chegou ao limite de 500 caracteres. Divida o pedido em dois.';
   }
   $('texto').oninput = contarTexto;
+  // Prompt comprido não cabe no pedido, que é de uma linha: oferece guardar na base
+  $('texto').onpaste = (evento) => {
+    const texto = evento.clipboardData?.getData('text') ?? '';
+    if (texto.length <= $('texto').maxLength) return;
+    evento.preventDefault();
+    const nome = el('input', { id: 'nome-base', maxLength: 50, placeholder: 'Ex.: contexto pessoal' });
+    const problema = el('p', { classe: 'erro', role: 'alert' });
+    const guardar = el('button', { type: 'button', texto: 'Guardar na minha base de contexto' });
+    guardar.onclick = async () => {
+      guardar.disabled = true;
+      try { await pedir('/api/base', { texto, nome: nome.value }); gaveta.close(); } catch (err) { problema.textContent = err.message; guardar.disabled = false; }
+    };
+    abrirGaveta('Texto colado',
+      el('p', { texto: `São ${numero.format(texto.length)} caracteres. Um pedido aceita até 500, mas posso guardar este texto na sua base de contexto. O agente de código lê a base em todo projeto.` }),
+      el('label', { htmlFor: 'nome-base', texto: 'Nome (opcional)' }), nome,
+      el('p', { classe: 'acoes-base' }, guardar), problema,
+      el('pre', { texto: texto.slice(0, 3000) + (texto.length > 3000 ? '\n…' : '') }));
+    nome.focus();
+  };
 
+  let semContato = null;
   const eventos = new EventSource('/api/eventos');
   eventos.addEventListener('inicio', (e) => {
     const { mensagens, status, info } = JSON.parse(e.data);
     $('projeto').textContent = info.projeto;
-    $('ia').textContent = info.ia;
     acoes = info.acoes ?? [];
     comandos = info.comandos ?? [];
     if (info.celular) modoCelular();
+    if (info.rede) window.JarvisApp?.guardarRede?.(info.rede);
+    clearTimeout(semContato);
+    semContato = null;
     if (info.computador) window.JarvisApp?.guardarComputador?.(info.computador.mac, info.computador.difusao);
     if (!info.comandos) avisarVersao(); // servidor anterior ao quadro de comandos
     itens.clear();
@@ -239,6 +261,7 @@
     const m = JSON.parse(e.data);
     if ((falouAqui || m.aviso) && m.de === 'jarvis' && !itens.has(m.id)) window.JarvisApp?.falar(m.texto);
     mostrarMensagem(m);
+    if (m.de === 'jarvis') conferirIA();
   });
   eventos.addEventListener('mostrar', (e) => {
     const { tela, nome } = JSON.parse(e.data);
@@ -246,13 +269,9 @@
     else if (tela === 'email') abrirEmail(Number(nome));
     else abrirProjeto(nome);
   });
-  // Saíram da entrada: some da lista já, sem esperar o Thunderbird gravar
-  eventos.addEventListener('emails', (e) => {
-    const { uids, desfeito } = JSON.parse(e.data);
-    if (desfeito) retirados.clear();
-    uids.forEach((id) => retirados.add(id));
-    desenharEmails();
-    setTimeout(() => recarregar?.('email', true), 8000);
+  // Entrou, saiu ou foi lido algum e-mail: o servidor já desconta os que acabaram de sair
+  eventos.addEventListener('emails', () => {
+    recarregar?.('email', true);
   });
   // Pedido do computador: o aplicativo faz e conta o que aconteceu
   eventos.addEventListener('celular', (e) => {
@@ -263,6 +282,8 @@
   eventos.addEventListener('fechar', () => window.close());
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
+    // O aplicativo procura o computador pelo outro caminho: rede ou cabo
+    semContato ??= setTimeout(() => { semContato = null; window.JarvisApp?.perdeuContato?.(); }, 5000);
     $('voz').setAttribute('class', 'voz problema');
     $('estado').textContent = noCelular ? 'Sem contato com o computador' : 'Painel encerrado';
     $('dica').textContent = noCelular ? 'Veja se o computador está ligado e com internet. Volto sozinho quando ele responder.' : 'Para voltar, use o atalho do Jarvis ou rode: jarvis painel';
@@ -283,7 +304,22 @@
     $('encerrar').hidden = true;
     $('tela').hidden = false;
     $('falar').hidden = false;
+    mostrarAvisos();
   }
+
+  /** Lembretes e e-mails importantes com o aplicativo fechado. */
+  function mostrarAvisos() {
+    if (!window.JarvisApp?.mudarAvisos) return;
+    const ligados = window.JarvisApp.avisosLigados();
+    $('avisos').hidden = false;
+    $('avisos').textContent = ligados ? 'Avisos ligados' : 'Ligar avisos';
+    $('avisos').ariaPressed = String(ligados);
+  }
+  window.avisosMudaram = mostrarAvisos; // o Android respondeu ao pedido de permissão
+  $('avisos').onclick = () => {
+    window.JarvisApp.mudarAvisos(!window.JarvisApp.avisosLigados());
+    setTimeout(mostrarAvisos, 400);
+  };
 
   $('falar').onclick = async () => {
     const botao = $('falar');
@@ -499,7 +535,6 @@
   const FILTROS = { importante: ['importantes', 'Importantes sem ler', 'Nenhum e-mail importante sem ler.'], normal: ['normais', 'Normais sem ler', 'Nenhum e-mail normal sem ler.'], lixo: ['lixo', 'Lixo sem ler', 'Nada no lixo.'] };
   let filtro = 'importante';
   let caixaEmail = null; // a última resposta do servidor
-  const retirados = new Set();
 
   function desenharEmails() {
     if (!caixaEmail) return;
@@ -554,13 +589,18 @@
     const caixa = $('importantes')?.parentNode;
     if (caixa) { caixa.ariaLabel = titulo; caixa.querySelector('h2').textContent = titulo; }
     const todos = (d.grupos ?? { importante: d.importantes })[filtro] ?? [];
-    const visiveis = todos.filter((m) => !retirados.has(m.id));
-    if (!visiveis.length) return [el('p', { texto: vazio })];
-    const mostrados = visiveis.reduce((s, m) => s + m.iguais, 0);
+    if (!todos.length) return [el('p', { texto: vazio })];
+    const existem = d.contagem[filtro];
+    const mostrados = todos.reduce((s, m) => s + m.iguais, 0);
+    const quantos = mostrados < existem ? `A lista mostra os ${numero.format(mostrados)} mais recentes de ${numero.format(existem)}.` : `A lista mostra todos: ${numero.format(existem)}.`;
+    const ficam = existem - d.excluiveis;
     return [
-      ...(filtro === 'lixo' ? [el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => excluirEmail({ grupo: 'lixo' }) }, lixeirinha(), 'Excluir todos')] : []),
-      el('ul', {}, ...visiveis.map(itemEmail)),
-      ...(d.contagem[filtro] > mostrados && todos.length === visiveis.length ? [el('p', { classe: 'nota', texto: `Aqui estão os mais recentes: ${mostrados} de ${d.contagem[filtro]}.${filtro === 'lixo' ? ' “Excluir todos” vale para todos eles.' : ''}` })] : []),
+      el('p', { classe: 'nota', texto: quantos }),
+      ...(filtro === 'lixo' && d.excluiveis ? [
+        el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => excluirEmail({ grupo: 'lixo' }) }, lixeirinha(), d.excluiveis === 1 ? 'Excluir o único que pode sair' : `Excluir todos os ${numero.format(d.excluiveis)}`),
+        el('p', { classe: 'nota', texto: `${mostrados < existem ? 'Vale também para os que não aparecem na lista. ' : ''}Eles vão para a lixeira do Yahoo, e eu pergunto antes.${ficam ? ` Com estrela ou acima do limite por vez: ${numero.format(ficam)} ${ficam === 1 ? 'fica' : 'ficam'}.` : ''}` }),
+      ] : []),
+      el('ul', {}, ...todos.map(itemEmail)),
     ];
   }
 
@@ -595,9 +635,44 @@
     try { await pedir('/api/servidor-ia', {}); } catch (err) { mostrarErro(err); }
     setTimeout(sistemas, 5000); // o servidor guarda o estado por 5 s
   }
-  async function sistemas() {
+  /** Quem está respondendo agora, a reserva e, no clique, a fila inteira. */
+  let ia = null;
+  const quemE = (p) => `${p.nome}, ${p.por}`;
+  function mostrarIA() {
+    const botao = $('ia');
+    botao.className = `ia ${ia?.estado ?? ''}`;
+    botao.disabled = !ia;
+    if (!ia) { botao.replaceChildren('desligada'); return; }
+    botao.replaceChildren(
+      el('span', { texto: ia.atual ? quemE(ia.atual) : 'nenhuma disponível agora' }),
+      el('small', { texto: ia.reserva ? `reserva: ${quemE(ia.reserva)}` : 'sem reserva agora' }));
+  }
+  $('ia').onclick = () => {
+    if (!ia) return;
+    const par = (nome, valor) => [el('dt', { texto: nome }), el('dd', { texto: valor })];
+    abrirGaveta('IA em uso',
+      el('dl', { classe: 'ficha' },
+        ...par('Conversa', ia.atual ? quemE(ia.atual) : 'nenhuma disponível agora'),
+        ...par('Última resposta', ia.ultima ? `${quemE(ia.ultima)}, em ${hora.format(ia.ultima.em)}` : 'nenhuma desde a atualização'),
+        ...(ia.proxy ? par('fcc-server', ia.proxy) : []),
+        ...(ia.agente ? par('Agente de código', ia.agente) : []),
+        ...(ia.textos ? par('Textos longos', ia.textos) : [])),
+      el('h3', { texto: 'Ordem de uso na conversa' }),
+      el('ol', { classe: 'fila' }, ...ia.ordem.map((p) => el('li', {}, el('b', { texto: p.nome }), el('span', { classe: 'nota', texto: `${p.por}${p.servico ? ` · ${p.servico}` : ''} · ${p.situacao ?? (p.id === ia.atual?.id ? 'em uso' : 'pronta')}` })))),
+      el('p', { classe: 'nota rodape', texto: 'Se uma falha ou passa de 3,5 segundos, a próxima entra sozinha. Quem falhou descansa 1 minuto; sem cota, 10 minutos.' }));
+  };
+  let ultimaConsulta = 0;
+  /** Depois de cada resposta, quem respondeu pode ter mudado. */
+  function conferirIA() {
+    if (Date.now() - ultimaConsulta < 3000) return;
+    sistemas(true);
+  }
+  async function sistemas(forcar) {
+    ultimaConsulta = Date.now();
     try {
-      const { itens, desatualizado } = await pedir('/api/cartao/sistemas');
+      const { itens, desatualizado, ia: agora } = await pedir(`/api/cartao/sistemas${forcar === true ? '?forcar=1' : ''}`);
+      ia = agora ?? null;
+      mostrarIA();
       if (desatualizado) avisarVersao();
       $('sistemas').replaceChildren(...itens.map((i) => el('li', { classe: i.estado, title: LUZES[i.estado] }, el('span', { texto: i.nome }), el('b', { texto: i.detalhe }),
         ...(i.id === 'ia' && i.estado === 'desligado' ? [el('button', { type: 'button', classe: 'quieto', texto: 'Iniciar', onclick: iniciarIA })] : []))));

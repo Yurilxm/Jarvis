@@ -8,6 +8,7 @@ import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/st
 
 const MAX_MESSAGES = 100;
 const MAX_TEXT = 4000;
+const MAX_NOTICES = 20;
 const MAX_OUTPUT_LINES = 200;
 
 /**
@@ -27,6 +28,7 @@ export class PanelHub extends EventEmitter {
     this.screen = { show, focus };
     this.toPhone = toPhone;
     this.messages = [];
+    this.notices = [];
     this.nextId = 1;
     this.busy = false;
     this.pending = null;
@@ -39,6 +41,14 @@ export class PanelHub extends EventEmitter {
     if (this.messages.length > MAX_MESSAGES) this.messages.shift();
     this.emit('mensagem', message);
     return message;
+  }
+
+  /** Aviso para o celular, mesmo com o aplicativo fechado. Só na memória. */
+  notice(titulo, texto) {
+    const last = this.notices.at(-1)?.id ?? 0;
+    const aviso = { id: Math.max(Date.now(), last + 1), titulo: String(titulo).slice(0, 100), texto: String(texto).slice(0, 300) };
+    this.notices = [...this.notices, aviso].slice(-MAX_NOTICES);
+    this.emit('aviso', aviso);
   }
 
   /** Documento para ler na conversa. */
@@ -161,9 +171,11 @@ export class PanelHub extends EventEmitter {
         onOutput: (command, lines) => this.addOutput(command, lines),
         ...(this.toPhone ? { toPhone: this.toPhone } : {}),
         fromPhone,
+        fromKeyboard: !fromPhone, // o cursor está no próprio painel
         ...(confirmed ? { confirmed } : {}),
         ...(mailRequest ? { mailRequest } : {}),
       });
+      if (result.silent) { this.add('jarvis', 'Digitei no computador.'); spoke = true; }
       if (result.emails) this.emit('emails', result.emails);
       if (result.action === 'confirm') {
         this.pending = { match: result.match, message: this.add('jarvis', result.question, { confirmar: true }) };

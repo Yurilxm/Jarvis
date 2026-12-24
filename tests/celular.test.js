@@ -29,6 +29,7 @@ beforeEach(async () => {
   const voice = Object.assign(new EventEmitter(), { status: () => ({ voz: 'desligado' }), command: () => ({}) });
   server = createPanelServer({ hub, voice, cards: {}, onQuit: quit, remoteHost: () => REMOTE, hear: async (b) => (b.length > 3 ? 'abre a Steam' : ''), screen });
   link = await server.listen(0);
+  server.hubDeTeste = hub;
 });
 afterEach(() => server.close());
 
@@ -55,6 +56,22 @@ test('pareia com o código, e só o hash fica no computador', async () => {
   expect(saved).not.toContain(cookie.split('=')[1]);
   phones.removePhone('moto');
   expect((await call('GET', '/', { cookie })).status).toBe(403); // removido vale na hora
+});
+
+test('avisos: só celular pareado, sem conteúdo guardado antigo e sem contar como aberto', async () => {
+  expect((await call('GET', '/api/avisos')).status).toBe(403);
+  const { cookie } = await pair();
+  server.hubDeTeste.notices = [{ id: 5, titulo: 'velho', texto: 'x' }, { id: Date.now() - 1000, titulo: 'Lembrete', texto: 'bolo' }];
+  const got = await new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port: link.port, path: `/api/avisos?desde=${Date.now() - 60000}`, headers: { cookie } }, (res) => {
+      let text = ''; res.on('data', (c) => { text += c; if (text.includes('agora')) { req.destroy(); resolve(text); } });
+      setTimeout(() => server.hubDeTeste.emit('aviso', { id: Date.now(), titulo: 'Jarvis', texto: 'agora' }), 50);
+    });
+    req.on('error', reject);
+  });
+  expect(got).toContain('bolo');
+  expect(got).not.toContain('velho');
+  expect(await server.toPhone({ acao: 'bateria' })).toBeNull(); // o painel não está aberto no celular
 });
 
 test('código vale uma vez, vence e trava depois de cinco erros', async () => {

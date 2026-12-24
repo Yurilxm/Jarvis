@@ -27,7 +27,7 @@ const fileOf = (id) => {
   if (!ID.test(id)) throw new Error('Identificador de ordem inválido.');
   return path.join(dir(), `${id}.json`);
 };
-const bareId = (id) => String(id ?? '').replace(/[<>\s]/g, '');
+export const bareId = (id) => String(id ?? '').replace(/[<>\s]/g, '');
 
 /**
  * E-mails que podem ir para a quarentena: só "lixo", sem estrela e com alguns
@@ -93,6 +93,23 @@ function whereabouts() {
   for (const o of listOrders().reverse()) for (const id of o.movidos ?? []) place.set(id, routeOf(o).para);
   return place;
 }
+
+const JUST_MS = 15 * 60 * 1000;
+/**
+ * Os que acabaram de sair da entrada. O Thunderbird demora a gravar a mudança;
+ * passado esse tempo, vale o que ele diz (a pessoa pode ter trazido de volta).
+ * @returns {Set<string>} identificadores, para conferir com `bareId`
+ */
+export function justMoved(now = Date.now()) {
+  const gone = new Set();
+  for (const o of listOrders().filter((x) => now - (x.concluidaEm ?? 0) < JUST_MS).reverse()) {
+    for (const id of o.movidos ?? []) if (routeOf(o).para === 'entrada') gone.delete(id); else gone.add(id);
+  }
+  return gone;
+}
+
+/** Muda quando uma ordem é criada ou concluída. */
+export const ordersStamp = () => { try { return fs.statSync(dir()).mtimeMs; } catch { return 0; } };
 
 /** @returns {string[]} identificadores dos que estão na quarentena */
 export const quarantined = () => [...whereabouts()].filter(([, where]) => where === 'quarentena').map(([id]) => id);

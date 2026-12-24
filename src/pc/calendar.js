@@ -1,5 +1,6 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { dateOf, without } from './dates.js';
+import { connectCalendar, disconnectCalendar, hasCalendar, HOW_TO, tellAgenda } from './calendar-read.js';
 import { timeOf } from './reminders.js';
 import { openWeb } from './web.js';
 
@@ -11,16 +12,46 @@ const PLACE = /\b(calendario|agenda)\b/;
 const CREATE = /\b(acrescent\w+|adicion\w+|coloc\w+|bot[ae]\w*|marc\w+|cri[ae]\w*|agend(a|ar|e)|po[er]\w*|anot\w+|inclu\w+|registr\w+)\b/;
 const EVENT = /\b(reuniao|consulta|compromisso|evento|encontro|entrevista|aniversario|prova|dentista|medico|viagem)\b/;
 const HOME = 'https://calendar.google.com/calendar/r';
+const SETTINGS = 'https://calendar.google.com/calendar/r/settings';
 
-/** @returns {{ acao: 'agendar'|'agendar-falta'|'agenda', titulo?: string, inicio?: number, diaTodo?: boolean }|null} */
+const DAY = 864e5;
+const midnight = (now) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d; };
+const later = (d, n) => { const r = new Date(d); r.setDate(r.getDate() + n); return r.getTime(); };
+
+/** "O que eu tenho amanhã?", "qual é meu próximo compromisso?" */
+function askRequest(t, now) {
+  if (/\b(tarefas?|jira|emails?|lembretes?|projetos?|branch|pull|codigo|celular)\b/.test(t)) return null;
+  const noun = /\b(agenda|calendario|compromissos?|reuni(ao|oes)|eventos?)\b/.test(t);
+  if (/^(?:pode )?(?:lig|conect|configur)\w* (?:a |o |com )?(?:a |o )?(?:minha |meu )?(?:agenda|calendario|google agenda)\b/.test(t)) return { acao: 'ligar' };
+  if (/^(?:deslig|desconect)\w* (?:a |o )?(?:minha |meu )?(?:agenda|calendario|google agenda)\b/.test(t)) return { acao: 'desligar' };
+  const today = midnight(now);
+  if (/\bproxim[oa] (compromisso|reuniao|evento)\b/.test(t)) return { acao: 'ler', de: now, ate: now + 30 * DAY, quando: '', proximo: true };
+  const mine = /\b(o que|que|quais|algo|alguma coisa)\b.*\b(eu )?(tenho|vou ter|vai ter|tem marcado|marcado)\b|\btenho (algo|alguma coisa|compromisso|reuniao)\b/.test(t);
+  const asks = noun && /\b(o que|quais|qual|tem|tenho|como (esta|ta|vai|e)|me (fala|diz|conta|mostra)|le|leia|ver|ve|mostr\w+)\b/.test(t);
+  const names = /^(a |e )?(minha )?(agenda|compromissos|reunioes) (de |da |do |para )?\w+/.test(t);
+  if (!mine && !asks && !names) return null;
+  if (/\b(essa|esta|nesta|nessa|da|minha) semana\b/.test(t) && !/\bque vem\b/.test(t)) return { acao: 'ler', de: today.getTime(), ate: later(today, ((7 - today.getDay()) % 7) + 1), quando: 'Até domingo' };
+  if (/\bsemana que vem\b|\bproxima semana\b/.test(t)) { const monday = later(today, ((8 - today.getDay()) % 7) || 7); return { acao: 'ler', de: monday, ate: later(monday, 7), quando: 'Na semana que vem' }; }
+  const day = dateOf(t, now);
+  if (!day && !noun) return null;
+  const when = day?.data ?? today;
+  // Sem a agenda ligada, "hoje" continua sendo o resumo das tarefas
+  if (when.getTime() === today.getTime()) return hasCalendar() && noun ? { acao: 'ler', de: today.getTime(), ate: later(today, 1), quando: 'Hoje' } : null;
+  const quando = when.getTime() === later(today, 1) ? 'Amanhã' : when.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase());
+  return { acao: 'ler', de: when.getTime(), ate: later(when, 1), quando };
+}
+
+/** @returns {{ acao: 'ler'|'ligar'|'desligar'|'agendar'|'agendar-falta'|'agenda', titulo?: string, inicio?: number, diaTodo?: boolean }|null} */
 export function calendarRequest(text, now = Date.now()) {
   const said = stripWakeWord(String(text));
   const t = normalize(said);
   if (/\bnao (quero|precisa|marca|agenda|coloca)\b/.test(t) || /\b(projetos?|codigo|jira|celular|telefone|emails?|app|aplicativo|maia|telefonica)\b/.test(t)) return null;
   // "Agenda uma reunião", "marca uma consulta": o verbo já diz onde
   const schedules = /^(?:\w+ ){0,5}(agend(a|ar|e)|marc(a|ar|que)) (um|uma|o|a|minha|meu) /.test(t) && EVENT.test(t);
+  const verb = t.replace(/\b(n?[oa]|minha|sua|meu|seu|para a) (google )?agenda\b/g, ' ');
+  const asked = CREATE.test(verb) && !/\b(marcad\w+|criad\w+)\b/.test(verb) ? null : askRequest(t, now);
+  if (asked) return asked;
   if (!PLACE.test(t) && !schedules) return null;
-  const verb = t.replace(/\b(n?[oa]|minha|sua|meu|seu|para a) agenda\b/g, ' ');
   if (!CREATE.test(verb)) return /\b(abr\w+|mostr\w+|entr\w+|ver|ve|olh\w+|acess\w+|tenho|tem)\b/.test(t) && (/\b(google|abr\w+|mostr\w+|entr\w+|acess\w+)\b/.test(t) || /\bcalendario\b/.test(t)) ? { acao: 'agenda' } : null;
 
   const day = dateOf(t, now);
@@ -57,9 +88,16 @@ export function eventUrl({ titulo, inicio, diaTodo }) {
 }
 
 /** @returns {Promise<string>} a resposta */
-export async function runCalendar(r, { open = openWeb } = {}) {
+export async function runCalendar(r, { open = openWeb, connect = connectCalendar, tell = tellAgenda } = {}) {
+  if (r.acao === 'ler') return tell(r);
+  if (r.acao === 'desligar') return disconnectCalendar() ? 'Pronto, não leio mais a sua agenda e apaguei o endereço deste computador.' : 'Eu já não estava lendo a sua agenda.';
+  if (r.acao === 'ligar') {
+    if (await connect()) return 'Agenda ligada. Pergunte, por exemplo: o que eu tenho amanhã?';
+    await open(SETTINGS);
+    return `Abri as configurações do Google Agenda. ${HOW_TO}`;
+  }
   if (r.acao === 'agendar-falta') return r.titulo ? `Em que dia? Diga, por exemplo: coloca ${r.titulo} no calendário no dia 25.` : 'O que eu coloco no calendário, e em que dia?';
-  if (r.acao === 'agenda') return (await open(HOME)) ? 'Abri o seu Google Agenda. Eu ainda não leio os compromissos, só abro e preencho novos.' : 'Não consegui abrir o navegador.';
+  if (r.acao === 'agenda') return (await open(HOME)) ? 'Abri o seu Google Agenda.' : 'Não consegui abrir o navegador.';
   const d = new Date(r.inicio);
   const when = `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${r.diaTodo ? '' : `, às ${two(d.getHours())}:${two(d.getMinutes())}`}`;
   return (await open(eventUrl(r))) ? `Abri o Google Agenda com ${r.titulo}, ${when}, já preenchido. Falta só você clicar em Salvar.` : 'Não consegui abrir o navegador.';

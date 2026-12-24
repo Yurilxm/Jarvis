@@ -63,7 +63,6 @@ export async function runAgente(args) {
     `${chalk.bold('Bloqueado')} push, merge, reset, apagar pastas e ler credenciais`,
   ].join('\n'), { title: 'tarefa para o agente' });
   dim('  O código que o agente ler será enviado ao provedor de IA configurado no seu proxy.');
-  if (listContext().length) dim('  A sua base de contexto vai junto. Veja: jarvis base');
   if (values.simular) return info('Simulação: o agente não foi aberto.');
 
   if (mode === 'editar') {
@@ -84,6 +83,9 @@ async function launch(request) {
   }
 
   const task = prepareTask(request);
+  const base = listContext();
+  if (base.length) info(`Base de contexto lida: ${base.map((f) => f.nome).join(', ')}`);
+  else warn('A sua base de contexto está vazia. Guarde nela os seus textos: jarvis base colar');
   info(`Permissões: modo ${MODES[request.mode]}. Tarefa registrada em ${task.brief}`);
   blank();
   process.exitCode = await runAgent(task);
