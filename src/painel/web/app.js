@@ -47,7 +47,7 @@
     const parado = voz === 'desligado' || voz === 'aguardando' || voz === 'pausado';
     const [classe, titulo, dica] = ESTADOS[ocupado && parado ? 'processando' : voz] ?? ESTADOS.erro;
     vozLigada = voz !== 'desligado';
-    $('voz').className = `voz ${classe}`;
+    $('voz').setAttribute('class', `voz ${classe}`);
     if ($('estado').textContent !== titulo) $('estado').textContent = titulo;
     $('dica').textContent = problema ?? dica;
     $('microfone').disabled = false;
@@ -77,7 +77,7 @@
       const responder = (aceitar) => () => pedir('/api/confirmar', { id: m.id, aceitar }).catch(mostrarErro);
       item.append(el('div', { classe: 'resposta' },
         el('button', { type: 'button', texto: 'Sim, pode fazer', onclick: responder(true) }),
-        el('button', { type: 'button', texto: 'Não', onclick: responder(false) })));
+        el('button', { type: 'button', classe: 'contorno', texto: 'Não', onclick: responder(false) })));
     }
     return item;
   }
@@ -94,24 +94,28 @@
     itens.set(m.id, novo);
   }
 
+  async function enviar(texto) {
+    $('erro').textContent = '';
+    try {
+      await pedir('/api/falar', { texto });
+      return true;
+    } catch (err) { mostrarErro(err); return false; }
+  }
   $('pedido').onsubmit = async (evento) => {
     evento.preventDefault();
     const campo = $('texto');
     const texto = campo.value.trim();
-    if (!texto) return;
-    $('erro').textContent = '';
-    try {
-      await pedir('/api/falar', { texto });
-      campo.value = '';
-    } catch (err) { mostrarErro(err); }
+    if (texto && await enviar(texto)) campo.value = '';
   };
 
   const eventos = new EventSource('/api/eventos');
   eventos.addEventListener('inicio', (e) => {
-    const { mensagens, status } = JSON.parse(e.data);
+    const { mensagens, status, info } = JSON.parse(e.data);
+    $('projeto').textContent = info.projeto;
+    $('ia').textContent = info.ia;
     itens.clear();
     lista.replaceChildren();
-    if (mensagens.length === 0) lista.append(el('li', { classe: 'vazio', texto: 'Peça algo como “quais são minhas tarefas”, “quantos e-mails eu tenho” ou “pesquisa o clima no Google”.' }));
+    if (mensagens.length === 0) lista.append(el('li', { classe: 'vazio', texto: 'Pergunte qualquer coisa ou peça algo como “quais são minhas tarefas” e “pesquisa o clima no Google”.' }));
     mensagens.forEach(mostrarMensagem);
     mostrarEstado(status);
     $('erro').textContent = '';
@@ -119,60 +123,96 @@
   eventos.addEventListener('mensagem', (e) => mostrarMensagem(JSON.parse(e.data)));
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
-    $('voz').className = 'voz problema';
+    $('voz').setAttribute('class', 'voz problema');
     $('estado').textContent = 'Painel encerrado';
     $('dica').textContent = 'Para voltar, rode no terminal: jarvis painel';
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
   };
 
+  // ─── Relógio ──────────────────────────────────────────────────────────
+
+  function relogio() {
+    const agora = new Date();
+    $('hora').textContent = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    $('data').textContent = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  relogio();
+  setInterval(relogio, 5000);
+
   // ─── Cartões ──────────────────────────────────────────────────────────
 
-  const plural = (n, um, varios) => `${numero.format(n)} ${n === 1 ? um : varios}`;
+  const item = (titulo, detalhe, classe = '') => el('li', { classe: `item ${classe}` }, el('strong', {}, titulo), ...(detalhe ? [el('span', { texto: detalhe })] : []));
+  const total = (n, texto) => el('p', { classe: 'total' }, el('b', { texto: numero.format(n) }), el('span', { classe: 'nota', texto }));
 
-  function email(d) {
-    const partes = [['importante', 'Importantes'], ['normal', 'Normais'], ['lixo', 'Lixo e envio em massa']];
+  function resumoEmail(d) {
+    const partes = [['importante', 'importantes'], ['normal', 'normais'], ['lixo', 'lixo']];
     return [
-      el('p', { classe: 'total', texto: numero.format(d.total) }),
-      el('p', { classe: 'nota', texto: `${d.total === 1 ? 'não lido' : 'não lidos'} · Thunderbird sincronizou em ${hora.format(d.atualizadoEm)}` }),
-      ...(d.aviso ? [el('p', { classe: 'aviso', texto: d.aviso })] : []),
+      total(d.total, d.total === 1 ? 'não lido' : 'não lidos'),
       el('ul', { classe: 'partes' }, ...partes.map(([chave, nome]) => el('li', { classe: chave },
-        el('span', { texto: nome }), el('b', { texto: numero.format(d.contagem[chave]) }),
-        el('progress', { max: Math.max(d.total, 1), value: d.contagem[chave], ariaLabel: nome })))),
-      ...(d.importantes.length ? [
-        el('h3', { classe: 'nota', texto: 'Importantes mais recentes' }),
-        el('ul', { classe: 'lista' }, ...d.importantes.map((m) => el('li', {},
-          el('strong', { texto: m.assunto }), el('span', { texto: `${m.de} · ${m.data ? dia.format(m.data) : 'sem data'} · ${m.motivo}` })))),
-      ] : [el('p', { texto: 'Nenhum e-mail importante sem ler.' })]),
+        el('b', { texto: numero.format(d.contagem[chave]) }), el('span', { texto: nome })))),
+      el('p', { classe: 'nota', texto: `Thunderbird sincronizou em ${hora.format(d.atualizadoEm)}` }),
+      ...(d.aviso ? [el('p', { classe: 'aviso', texto: d.aviso })] : []),
     ];
   }
 
-  function jira(d) {
-    return [
-      el('p', { classe: 'total', texto: numero.format(d.total) }),
-      el('p', { classe: 'nota', texto: `${plural(d.total, 'tarefa ativa', 'tarefas ativas').replace(/^\S+ /, '')} no projeto ${d.projeto}` }),
-      d.tarefas.length
-        ? el('ul', { classe: 'lista' }, ...d.tarefas.map((t) => el('li', {},
-          el('strong', {}, el('a', { href: t.link, target: '_blank', rel: 'noopener noreferrer', texto: t.titulo })),
-          el('span', { texto: `${t.chave} · ${t.status} · prioridade ${t.prioridade}` }))))
-        : el('p', { texto: 'Nada atribuído a você agora.' }),
-    ];
-  }
+  const importantes = (d) => [d.importantes.length
+    ? el('ul', {}, ...d.importantes.map((m) => item(m.assunto, [m.de, m.data ? dia.format(m.data) : 'sem data', m.motivo, ...(m.iguais > 1 ? [`${m.iguais} iguais`] : [])].join(' · '))))
+    : el('p', { texto: 'Nenhum e-mail importante sem ler.' })];
 
-  const CARTOES = { email, jira };
-  async function carregar(nome, forcar = false) {
-    const botao = document.querySelector(`[data-atualizar="${nome}"]`);
-    botao.disabled = true;
+  const tarefas = (d) => [
+    total(d.total, `${d.total === 1 ? 'ativa' : 'ativas'} no projeto ${d.projeto}`),
+    d.tarefas.length
+      ? el('ul', {}, ...d.tarefas.map((t) => item(el('a', { href: t.link, target: '_blank', rel: 'noopener noreferrer', texto: t.titulo }), `${t.chave} · ${t.status} · prioridade ${t.prioridade}`)))
+      : el('p', { classe: 'nota', texto: 'Nada atribuído a você agora.' }),
+  ];
+
+  const hoje = (d) => [el('ul', {}, ...d.itens.map((i) => item(i.titulo, i.detalhe, `estado ${i.nivel}`)))];
+
+  const ATALHOS = ['Check-up do dia', 'Status do projeto', 'Lista de PRs', 'Histórico'];
+  const atalhos = () => [el('div', { classe: 'atalhos' }, ...ATALHOS.map((texto) => el('button', { type: 'button', classe: 'contorno', texto, onclick: () => enviar(texto) })))];
+
+  /*
+   * Cada cartão do painel é uma linha aqui. Para criar outro (Todoist,
+   * automações): 1) uma função em src/painel/cards.js, registrada em
+   * src/commands/painel.js; 2) uma linha nesta lista, com `dados` igual ao
+   * nome registrado. Sem `dados`, o cartão é só da página.
+   */
+  const MODULOS = [
+    { id: 'email', titulo: 'E-mail', lado: 'esquerda', dados: 'email', desenhar: resumoEmail, tamanho: 'fixa' },
+    { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: importantes },
+    { id: 'jira', titulo: 'Minhas tarefas', lado: 'direita', dados: 'jira', desenhar: tarefas },
+    { id: 'hoje', titulo: 'Hoje', lado: 'direita', dados: 'hoje', desenhar: hoje },
+    { id: 'atalhos', titulo: 'Atalhos', lado: 'direita', desenhar: atalhos, tamanho: 'fixa' },
+  ];
+
+  async function carregar(dados, forcar = false) {
+    const alvos = MODULOS.filter((m) => m.dados === dados);
+    const botoes = document.querySelectorAll(`[data-atualizar="${dados}"]`);
+    botoes.forEach((b) => { b.disabled = true; });
     try {
-      $(nome).replaceChildren(...CARTOES[nome](await pedir(`/api/cartao/${nome}${forcar ? '?forcar=1' : ''}`)));
+      const d = await pedir(`/api/cartao/${dados}${forcar ? '?forcar=1' : ''}`);
+      alvos.forEach((m) => $(m.id).replaceChildren(...m.desenhar(d)));
     } catch (err) {
-      $(nome).replaceChildren(el('p', { classe: 'aviso', texto: err instanceof TypeError ? 'Sem conexão com o painel.' : err.message }));
+      const texto = err instanceof TypeError ? 'Sem conexão com o painel.' : err.message;
+      alvos.forEach((m) => $(m.id).replaceChildren(el('p', { classe: 'aviso', texto })));
     }
-    botao.disabled = false;
+    botoes.forEach((b) => { b.disabled = false; });
   }
-  for (const nome of Object.keys(CARTOES)) {
-    carregar(nome);
-    document.querySelector(`[data-atualizar="${nome}"]`).onclick = () => carregar(nome, true);
+
+  const fontes = new Set();
+  for (const m of MODULOS) {
+    const primeiro = m.dados && !fontes.has(m.dados);
+    if (m.dados) fontes.add(m.dados);
+    const corpo = el('div', { id: m.id, classe: 'corpo', tabIndex: 0 }, ...(m.dados ? [el('p', { classe: 'nota', texto: 'Carregando…' })] : m.desenhar()));
+    const caixa = el('section', { classe: `caixa ${m.tamanho ?? 'cresce'}`, ariaLabel: m.titulo }, el('header', {}, el('h2', { texto: m.titulo })), corpo);
+    if (primeiro) {
+      const botao = el('button', { type: 'button', classe: 'quieto', texto: 'Atualizar', ariaLabel: `Atualizar ${m.titulo}`, onclick: () => carregar(m.dados, true) });
+      botao.dataset.atualizar = m.dados;
+      caixa.firstChild.append(botao);
+    }
+    $(m.lado).append(caixa);
   }
-  setInterval(() => { if (!document.hidden) Object.keys(CARTOES).forEach((n) => carregar(n)); }, 120000);
+  fontes.forEach((d) => carregar(d));
+  setInterval(() => { if (!document.hidden) fontes.forEach((d) => carregar(d)); }, 120000);
 }

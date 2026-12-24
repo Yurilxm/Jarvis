@@ -1,4 +1,11 @@
+import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { claimDailyCheckup, runChecks, summarizeCheckup } from '../checkup.js';
+import { createMailWatcher, describeNew } from '../email/watch.js';
+import { notify } from '../utils/notify.js';
+import { listProviders } from '../voice/assistant-providers.js';
+import { readVoiceConfig } from '../voice/config.js';
+import { isAssistantEnabled } from '../voice/assistant.js';
 import { cached, emailCard, jiraCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { clearPanelLink, readPanelLink, writePanelLink } from '../painel/link.js';
@@ -9,6 +16,7 @@ import { getLastProjectPath } from '../config/preferences.js';
 import { printBanner, info, success, warn, dim, blank } from '../ui.js';
 
 const DEFAULT_PORT = 4747;
+const ROUTINE_MS = 60 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
 function enterProject() {
@@ -29,6 +37,41 @@ async function isAlive(link) {
   }
 }
 
+/**
+ * Rotina do painel aberto: check-up uma vez por dia e aviso de e-mail
+ * importante. Aparece na conversa; com --avisos, também no Windows.
+ */
+function startRoutine(hub, notifySystem) {
+  const checkMail = createMailWatcher();
+  const tell = async (title, text) => {
+    hub.add('jarvis', `${title}: ${text}`);
+    if (notifySystem) await notify(title, text);
+  };
+  const tick = async () => {
+    try {
+      const fresh = checkMail();
+      if (fresh.length) {
+        const { titulo, texto } = describeNew(fresh);
+        await tell(titulo, texto);
+      }
+    } catch { /* o cartão de e-mail já mostra o motivo */ }
+    if (claimDailyCheckup()) await tell('Check-up do dia', summarizeCheckup(await runChecks()));
+  };
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    tick().catch(() => {}).finally(() => { running = false; });
+  };
+  run();
+  return setInterval(run, ROUTINE_MS);
+}
+
+function panelInfo() {
+  const cfg = readVoiceConfig();
+  return { projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada' };
+}
+
 async function show(url, open) {
   if (open && !(await openUrl(url))) warn('Não consegui abrir o navegador.');
   info(`Endereço: ${url}`);
@@ -36,14 +79,14 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
@@ -59,7 +102,12 @@ export async function runPainel(args) {
   enterProject();
   const hub = new PanelHub({ enterProject });
   const voice = new VoiceLink();
-  const server = createPanelServer({ hub, voice, cards: { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000) } });
+  const server = createPanelServer({
+    hub,
+    voice,
+    info: panelInfo,
+    cards: { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000) },
+  });
   let link;
   try {
     link = await server.listen(port);
@@ -69,6 +117,7 @@ export async function runPainel(args) {
     throw err;
   }
   writePanelLink(link);
+  const routine = startRoutine(hub, Boolean(values.avisos));
   if (values.voz) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');
@@ -88,6 +137,7 @@ export async function runPainel(args) {
     process.on('SIGHUP', stop); // janela do terminal fechada
   });
   info('Encerrando o painel...');
+  clearInterval(routine);
   clearPanelLink();
   await server.close();
   await voice.close();

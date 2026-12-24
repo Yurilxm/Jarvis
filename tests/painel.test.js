@@ -52,6 +52,18 @@ const auth = (extra = {}) => ({ cookie: ctx.cookie, ...extra });
 const post = (route, body, headers = {}) => call(route, { method: 'POST', body, headers: auth({ origin: ctx.base, ...headers }) });
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+test('todo cartão da página tem dados registrados no comando e lugar no HTML', () => {
+  const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf-8');
+  const page = read('painel/web/app.js');
+  const names = [...page.matchAll(/dados: '(\w+)'/g)].map((m) => m[1]);
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: cached\\(`));
+  for (const [, side] of page.matchAll(/lado: '(\w+)'/g)) expect(read('painel/web/index.html')).toContain(`id="${side}"`);
+  // a CSP bloquearia
+  expect(read('painel/web/index.html')).not.toMatch(/ style=| on\w+=/);
+  expect(page).not.toMatch(/innerHTML|insertAdjacentHTML/);
+});
+
 describe('acesso', () => {
   test('o link vira cookie HttpOnly e some do endereço', () => {
     expect(ctx.login.status).toBe(302);

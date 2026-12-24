@@ -86,10 +86,11 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
 
 ### E-mail do Yahoo (em construção)
-- Etapas 1 e 2 de 5: `jarvis email clean` lê os não lidos pela cópia local do Thunderbird e classifica em importante, normal e lixo, em modo somente leitura
+- `jarvis email quarentena` simula e, com confirmação, tira o lixo antigo da entrada. `jarvis email watch` avisa dos importantes
+- `jarvis email clean` lê os não lidos pela cópia local do Thunderbird e classifica em importante, normal e lixo, em modo somente leitura
 
 ### Painel local
-- `jarvis painel` abre no navegador o Jarvis no centro (conversa e estado da voz), o resumo do e-mail e suas tarefas do Jira. Só funciona neste computador
+- `jarvis painel` abre no navegador o Jarvis no centro (conversa e estado da voz), os e-mails, suas tarefas do Jira e o check-up de hoje. Só funciona neste computador
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
@@ -574,7 +575,34 @@ Remetente que não passa na verificação do Yahoo (DMARC) nunca aparece como im
 - `--conta gmail`: escolhe a conta quando há mais de uma.
 - `--imap`: conecta direto ao Yahoo, sem o Thunderbird. Exige `YAHOO_EMAIL` e `YAHOO_APP_PASSWORD` (senha de app) em `~/.jarvis-dev/.env`.
 
-As etapas seguintes (quarentena, agendamento, IA opcional) ainda não existem.
+#### Quarentena (tirar o lixo antigo da entrada)
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis email quarentena` | **Simulação** (padrão): mostra o que sairia da entrada |
+| `jarvis email quarentena --instalar` | Gera a extensão do Thunderbird (uma vez só) |
+| `jarvis email quarentena --confirmar` | Move, depois de você digitar `MOVER` |
+| `jarvis email quarentena --status` | Contato da extensão e últimas ordens |
+| `jarvis email quarentena --desfazer` | Simula a volta; com `--confirmar`, devolve |
+| `jarvis email quarentena --cancelar` | Desiste de uma ordem que ainda não rodou |
+
+Filtros: `--limite N` (padrão 100), `--dias N` (padrão 7) e `--remetente loja.com`.
+
+- **Só neste computador:** a classificação, a simulação e a ordem aprovada.
+- **Também no Yahoo:** a mudança. A conta é IMAP, então o e-mail sai da entrada no site e no celular e vai para a pasta "Jarvis Quarentena".
+- Quem move é o Thunderbird, por uma extensão sem acesso à internet e sem permissão de apagar ou enviar. O Jarvis continua sem gravar nada nos arquivos dele.
+- Só entram e-mails classificados como lixo, não lidos e sem estrela. O que você ler ou marcar antes da execução fica onde está.
+- Comece com `--limite 1` e confira no site do Yahoo antes de mover mais.
+
+### Check-up e avisos
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis checkup` | O que merece atenção hoje: e-mail, Jira, Git e GitHub |
+| `jarvis checkup --notificar` | Também mostra uma notificação do Windows |
+| `jarvis email watch` | Avisa quando chega e-mail importante (Ctrl+C encerra) |
+
+Tudo é só leitura. Com o painel aberto, o check-up roda sozinho uma vez por dia, a partir das 8h, e os e-mails importantes novos aparecem na conversa. Use `jarvis painel --avisos` para receber também as notificações.
 
 ### Painel
 
@@ -585,11 +613,20 @@ As etapas seguintes (quarentena, agendamento, IA opcional) ainda não existem.
 
 Opções: `--porta N` e `--sem-navegador`. Ctrl+C encerra.
 
-O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória.
+O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. A proposta para usar pelo celular está em [docs/celular.md](docs/celular.md).
 
 ### IA na voz
 
-Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para o Gemini, que escolhe um comando, sugere uma pesquisa ou responde. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`).
+Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para a IA, que escolhe um comando, sugere uma pesquisa ou responde em voz alta. Para entender "e por quê?", vão junto até 3 trocas dos últimos 5 minutos: o que você falou e o que a IA respondeu, nunca o resultado de um comando. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`). `"aiMemory": false` envia só a frase atual.
+
+Para não depender da cota do Gemini, configure um servidor próprio compatível com a API da OpenAI (proxy, LiteLLM, Ollama, LM Studio, NIM):
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis ia configurar` | Salva endereço, chave e modelo em `~/.jarvis-dev/.env` |
+| `jarvis ia` | Testa cada IA, na ordem de uso |
+
+A voz tenta o servidor local, depois o Gemini leve e por fim o `GEMINI_MODEL`. Quem falha descansa 1 minuto, ou 10 se a cota acabou. Mude com `"aiProviders": ["local", "gemini"]` em `voice.json`; `["local"]` nunca usa o Gemini. Se o proxy repassa os pedidos a um serviço na nuvem, o texto falado vai para lá.
 
 **⌨️ Atalhos:** `jarvis c` (`commit`), `jarvis s` (`status`), `jarvis m` (`merge`), `jarvis b` (`branch`), `jarvis p` (`pull`), `jarvis u` (`update`), `jarvis r` (`review`), `jarvis d` (`docs`), `jarvis h` (`history`), `jarvis i` (`init`), `jarvis j` (`jira`), `jarvis t` (`today`), `jarvis a` (`analyze`), `jarvis w` (`scan`), `jarvis tr` (`transcrever`), `jarvis ctx` (`contexto`)
 
@@ -674,6 +711,8 @@ Depois de rodar `npm link` ou `npm run bootstrap`, o Jarvis fica disponível glo
 
 ## 🔒 Segurança
 
+> **Lembrete:** troque o token do GitHub de tempos em tempos, e sempre que ele aparecer em uma conversa, print ou log. Gere outro em https://github.com/settings/tokens, apague o antigo e rode `jarvis config credentials`. O `jarvis checkup` avisa quando ele está para vencer ou parou de funcionar.
+
 - O `.env` nunca deve ser enviado ao Git e já está incluído no `.gitignore`
 - Tokens e chaves não aparecem nos logs nem na saída do terminal
 - O conteúdo dos diffs é sanitizado antes de ser enviado à IA
@@ -725,7 +764,7 @@ Caso o autocomplete precise ser recarregado na sessão atual sem reiniciar o ter
 | Vosk: microfone não detectado | Rode `jarvis voz --listar-microfones` e depois `jarvis voz --config` |
 | Voz: microfone captura mas wake word não dispara | Rode `jarvis voz --diagnostico`. Sem o modelo base do Whisper a detecção falha bastante: `jarvis voz --setup --model base` |
 | Voz: nenhuma fala detectada após wake | Fale mais alto/perto do microfone; aumente `commandSilenceMs` em `voice.json` |
-| Voz: comando cortado no meio | Aumente `commandSilenceMs` (ex: `2500`) e `commandMaxMs` (ex: `15000`) em `voice.json` |
+| Voz: comando cortado no meio | Aumente `commandSilenceMs` (ex: `2500`) e `commandMaxMs` (padrão: `25000`) em `voice.json` |
 | Voz: `--pausar` demora ou não responde | Confira o processo `--wake`, rode `jarvis voz --status` e retome com `jarvis voz --voltar` ou "Jarvis volta" |
 | Piper não fala ou cai para SAPI | Rode `jarvis voz --setup --engine piper`, confirme `piper-tts` no Python e confira `.onnx` + `.onnx.json` |
 | Selecionar projeto não abre pasta | Confirme o Windows Terminal (`wt`) e a preferência `projectOpenMode` em `jarvis config` |

@@ -1,12 +1,12 @@
 import { findInbox, readUnread } from '../email/thunderbird.js';
-import { classifyAll } from '../email/classify.js';
+import { classifyAll, groupRepeated } from '../email/classify.js';
 import { loadRules } from '../email/rules.js';
 import { safeText } from '../email/report.js';
 import { fetchMyActiveIssues } from '../jira/mine.js';
 import { getJiraBaseUrl } from '../config/jira.js';
 import { getProjectConfig } from '../config/project.js';
 
-const SHOWN = 8;
+const SHOWN = 12;
 
 /** Cartão de e-mail: só leitura da cópia local do Thunderbird. */
 export async function emailCard() {
@@ -15,10 +15,11 @@ export async function emailCard() {
   return {
     total: totalUnread,
     contagem: counts,
-    importantes: items.filter((m) => m.category === 'importante').slice(0, SHOWN).map((m) => ({
+    importantes: groupRepeated(items.filter((m) => m.category === 'importante')).slice(0, SHOWN).map((m) => ({
       de: safeText(m.fromName || m.from, 40),
       assunto: safeText(m.subject, 120) || '(sem assunto)',
       motivo: m.reason,
+      iguais: m.repeated,
       data: m.date?.getTime() ?? null,
     })),
     atualizadoEm: updatedAt.getTime(),

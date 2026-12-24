@@ -65,10 +65,11 @@ async function readJson(req) {
  * @param {{
  *   hub: import('./hub.js').PanelHub,
  *   cards: Record<string, (force: boolean) => Promise<object>>,
+ *   info?: () => { projeto: string, ia: string },
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice }) {
+export function createPanelServer({ hub, cards, voice, info = () => ({ projeto: '', ia: '' }) }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Set();
@@ -120,7 +121,7 @@ export function createPanelServer({ hub, cards, voice }) {
       }
       if (url.pathname === '/api/eventos') {
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
-        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status() })}\n\n`);
+        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: info() })}\n\n`);
         streams.add(res);
         res.on('close', () => streams.delete(res));
         return undefined;

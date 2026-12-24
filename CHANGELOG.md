@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Voz: frases com mais de 12 segundos eram cortadas no meio.
+- O aviso de cota do Gemini aparecia duas vezes por pedido.
 - `jarvis config credentials` mostrava o token por inteiro ao digitar.
 - Voz: qualquer pergunta com "hoje" virava o resumo do dia.
 - "O que eu tenho hoje" e `jarvis today` mostravam tarefas de todo o projeto como se fossem suas.
@@ -22,7 +24,11 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
-- `jarvis painel`: painel local com o Jarvis, o e-mail e as tarefas do Jira.
+- `jarvis painel`: painel local em caixas, com o Jarvis, o e-mail, as tarefas do Jira, o check-up de hoje e atalhos.
+- `jarvis email quarentena`: simula e, com confirmação, move o lixo antigo pela extensão do Thunderbird. Pode ser desfeito.
+- `jarvis checkup` e `jarvis email watch`: o que merece atenção hoje e aviso de e-mail importante.
+- `jarvis ia`: servidor de IA local ou proxy compatível com a OpenAI, com o Gemini de reserva.
+- Voz: responde perguntas de "por quê" em vez de abrir o Google, e entende perguntas de continuação.
 - Voz: pedidos fora das frases prontas são interpretados pelo Gemini, só com o texto da frase.
 - `jarvis email clean`, etapa 2: classificação em importante, normal e lixo, com regras próprias (`jarvis email regras`).
 - `jarvis voz --setup --gpu`: Whisper na placa de vídeo, com modelo mais preciso.
