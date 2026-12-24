@@ -4,6 +4,10 @@ import { loadRules } from '../email/rules.js';
 import { safeText } from '../email/report.js';
 import { fetchMyActiveIssues } from '../jira/mine.js';
 import { getJiraBaseUrl } from '../config/jira.js';
+import { fccStatus } from '../ai/fcc.js';
+import { CONTACT_MS } from '../email/extension-status.js';
+import { extensionSeenAt } from '../email/quarantine.js';
+import { listWorkspace, projectState } from '../workspace/projects.js';
 import { getProjectConfig } from '../config/project.js';
 
 const SHOWN = 12;
@@ -27,6 +31,10 @@ export async function emailCard() {
   };
 }
 
+/** O Jira devolve estes nomes em inglês quando a conta usa inglês. */
+const PRIORITIES = { Highest: 'muito alta', High: 'alta', Medium: 'média', Low: 'baixa', Lowest: 'muito baixa', '-': 'não definida' };
+const STATUSES = { 'To Do': 'A fazer', 'In Progress': 'Em andamento', 'In Review': 'Em revisão', Blocked: 'Bloqueada', Backlog: 'Na fila', Done: 'Concluída' };
+
 /** Cartão do Jira: só as tarefas ativas da conta do token. */
 export async function jiraCard() {
   const projectKey = getProjectConfig('jira.projectKey');
@@ -37,8 +45,33 @@ export async function jiraCard() {
     projeto: projectKey,
     total: issues.length,
     tarefas: issues.slice(0, 20).map((i) => ({
-      chave: i.key, titulo: i.summary, status: i.status, prioridade: i.priority, link: `${base}/browse/${encodeURIComponent(i.key)}`,
+      chave: i.key, titulo: i.summary, status: STATUSES[i.status] ?? i.status, prioridade: PRIORITIES[i.priority] ?? i.priority, link: `${base}/browse/${encodeURIComponent(i.key)}`,
     })),
+  };
+}
+
+/** Projetos com alterações primeiro, depois os mexidos há menos tempo. Só leitura. */
+export async function projectsCard({ list = listWorkspace, state = projectState } = {}) {
+  const projects = list();
+  const states = await Promise.all(projects.map((p) => state(p.path)));
+  return {
+    total: projects.length,
+    projetos: projects.map((p, i) => ({ nome: p.name, branch: states[i]?.branch ?? null, alteracoes: states[i]?.changes ?? 0, ultimoCommit: states[i]?.lastCommit ?? null }))
+      .sort((a, b) => Boolean(b.alteracoes) - Boolean(a.alteracoes) || (b.ultimoCommit ?? 0) - (a.ultimoCommit ?? 0))
+      .slice(0, SHOWN),
+  };
+}
+
+/** Luzes da barra do topo. `estado`: ok, atencao ou desligado. */
+export async function systemsCard({ fcc = fccStatus, seen = extensionSeenAt, now = Date.now() } = {}) {
+  const server = await fcc();
+  const contact = seen();
+  const linked = Boolean(contact) && now - contact < CONTACT_MS;
+  return {
+    itens: [
+      { nome: 'Servidor de IA', estado: !server.online ? 'desligado' : server.open ? 'atencao' : 'ok', detalhe: !server.online ? 'parado' : server.open ? 'aberto na rede, sem senha' : 'no ar' },
+      { nome: 'Quarentena', estado: linked ? 'ok' : 'desligado', detalhe: linked ? 'extensão conectada' : 'extensão sem contato' },
+    ],
   };
 }
 

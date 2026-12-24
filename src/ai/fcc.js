@@ -1,0 +1,106 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dataPath } from '../config/paths.js';
+
+/**
+ * Free Claude Code (`fcc-server`): proxy local que repassa a NVIDIA NIM,
+ * Gemini e OpenRouter. O Jarvis só consulta o estado dele e, a pedido, inicia
+ * ou encerra o que ele mesmo iniciou. Nunca lê nem altera ~/.fcc.
+ */
+
+export const FCC_URL = 'http://127.0.0.1:8082';
+const PREFIX = 'claude-3-freecc-no-thinking/';
+
+/**
+ * Modelos rápidos o bastante para voz, em ordem. O padrão do proxy costuma ser
+ * um modelo enorme, bom para código e lento demais para conversa.
+ */
+export const FAST_MODELS = [
+  `${PREFIX}open_router/nvidia/nemotron-3.5-lightning:free`,
+  `${PREFIX}nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b`,
+  `${PREFIX}gemini/models/gemini-2.5-flash-lite`,
+];
+
+/** @param {string[]} ids @returns {string[]} os rápidos que o servidor oferece */
+export const pickFastModels = (ids) => FAST_MODELS.filter((m) => ids.includes(m));
+
+async function getJson(url, timeoutMs = 2500) {
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/**
+ * @param {string} [base]
+ * @returns {Promise<{ online: boolean, isFcc?: boolean, model?: string, host?: string, open?: boolean, providers?: Record<string, string> }>}
+ * `open`: escuta fora deste computador e aceita pedidos sem senha
+ */
+export async function fccStatus(base = FCC_URL) {
+  let root;
+  try {
+    root = await getJson(base + '/');
+  } catch {
+    return { online: false };
+  }
+  const admin = await getJson(base + '/admin/api/status').catch(() => null);
+  if (!admin?.startup) return { online: true, isFcc: false };
+  const noPassword = await getJson(base + '/v1/models').then(() => true, () => false);
+  return {
+    online: true, isFcc: true, model: root.model, host: admin.host, providers: admin.startup.providers ?? {},
+    open: noPassword && !['127.0.0.1', 'localhost', '::1'].includes(admin.host),
+  };
+}
+
+// ─── Processo ─────────────────────────────────────────────────────────
+
+const pidFile = () => dataPath('fcc-server.json');
+export const fccLogPath = () => dataPath('fcc-server.log');
+
+function ownPid() {
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(pidFile(), 'utf-8'));
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return null;
+  }
+}
+
+/** Inicia em segundo plano e espera responder. @returns {Promise<'ja-estava'|'iniciado'>} */
+export async function startFcc({ run = spawn, status = fccStatus, waitMs = 40000 } = {}) {
+  if ((await status()).online) return 'ja-estava';
+  fs.mkdirSync(path.dirname(fccLogPath()), { recursive: true });
+  const log = fs.openSync(fccLogPath(), 'w');
+  let failure = null;
+  const child = run('fcc-server', ['--auto-started'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] });
+  fs.closeSync(log);
+  child.once('error', (err) => { failure = err.code === 'ENOENT' ? 'O fcc-server não está instalado ou não está no PATH.' : err.message; });
+  child.once('exit', () => { failure ??= `O fcc-server encerrou ao iniciar. Veja ${fccLogPath()}`; });
+  const limit = Date.now() + waitMs;
+  while (Date.now() < limit && !failure) {
+    if ((await status()).online) {
+      fs.writeFileSync(pidFile(), JSON.stringify({ pid: child.pid }), 'utf-8');
+      child.unref();
+      return 'iniciado';
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!failure) {
+    child.kill();
+    throw new Error(`O fcc-server não respondeu a tempo. Veja ${fccLogPath()}`);
+  }
+  throw new Error(failure);
+}
+
+/** Só encerra o servidor que o Jarvis iniciou. */
+export async function stopFcc({ status = fccStatus } = {}) {
+  const pid = ownPid();
+  const isFcc = (await status()).isFcc; // o PID pode ter sido reaproveitado depois que o servidor caiu
+  if (!pid || !isFcc) return false;
+  if (process.platform === 'win32') {
+    await new Promise((resolve) => spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).once('exit', resolve).once('error', resolve));
+  } else process.kill(pid, 'SIGTERM');
+  fs.rmSync(pidFile(), { force: true });
+  return true;
+}

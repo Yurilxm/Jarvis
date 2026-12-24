@@ -6,9 +6,10 @@ import { notify } from '../utils/notify.js';
 import { listProviders } from '../voice/assistant-providers.js';
 import { readVoiceConfig } from '../voice/config.js';
 import { isAssistantEnabled } from '../voice/assistant.js';
-import { cached, emailCard, jiraCard } from '../painel/cards.js';
+import { cached, emailCard, jiraCard, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
-import { clearPanelLink, readPanelLink, writePanelLink } from '../painel/link.js';
+import { openPanel, runningPanel } from '../painel/launch.js';
+import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { VoiceLink } from '../painel/voice.js';
 import { openUrl } from '../voice/open-url.js';
@@ -25,16 +26,6 @@ function enterProject() {
     try { process.chdir(project); } catch { /* pasta removida: fica onde está */ }
   }
   return process.cwd();
-}
-
-/** O PID pode ter sido reaproveitado por outro programa: confere se o painel responde. */
-async function isAlive(link) {
-  try {
-    const res = await fetch(link.url, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
-    return res.status === 302;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -79,21 +70,28 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
   const open = !values['sem-navegador'];
 
-  const running = readPanelLink();
-  if (running && await isAlive(running)) {
+  if (values.abrir) {
+    const flags = [...(values.voz ? ['--voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
+    const { started, opened } = await openPanel({ flags });
+    if (!opened) throw new Error('O painel está no ar, mas não consegui abrir a janela.');
+    return success(started ? 'Painel aberto.' : 'O painel já estava no ar. Abri a janela.');
+  }
+
+  const running = await runningPanel();
+  if (running) {
     info('O painel já está aberto.');
     return show(running.url, open);
   }
@@ -102,11 +100,13 @@ export async function runPainel(args) {
   enterProject();
   const hub = new PanelHub({ enterProject });
   const voice = new VoiceLink();
+  let requestStop = () => {};
   const server = createPanelServer({
+    onQuit: () => requestStop(),
     hub,
     voice,
     info: panelInfo,
-    cards: { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000) },
+    cards: { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 30000) },
   });
   let link;
   try {
@@ -132,6 +132,7 @@ export async function runPainel(args) {
       closing = true;
       resolve();
     };
+    requestStop = stop;
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     process.on('SIGHUP', stop); // janela do terminal fechada

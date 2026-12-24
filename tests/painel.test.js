@@ -56,12 +56,35 @@ test('todo cartão da página tem dados registrados no comando e lugar no HTML',
   const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf-8');
   const page = read('painel/web/app.js');
   const names = [...page.matchAll(/dados: '(\w+)'/g)].map((m) => m[1]);
-  expect(names.length).toBeGreaterThan(0);
+  expect(names).toEqual(expect.arrayContaining(['email', 'jira', 'hoje', 'projetos']));
   for (const name of names) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: cached\\(`));
   for (const [, side] of page.matchAll(/lado: '(\w+)'/g)) expect(read('painel/web/index.html')).toContain(`id="${side}"`);
   // a CSP bloquearia
   expect(read('painel/web/index.html')).not.toMatch(/ style=| on\w+=/);
   expect(page).not.toMatch(/innerHTML|insertAdjacentHTML/);
+});
+
+test('encerrar exige a mesma origem e avisa depois de responder', async () => {
+  const onQuit = jest.fn();
+  const server = mods.createPanelServer({ hub: ctx.hub, voice: ctx.voice, cards: {}, onQuit });
+  const { url, port } = await server.listen(0);
+  const base = `http://127.0.0.1:${port}`;
+  const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+  const quit = (origin) => fetch(base + '/api/encerrar', { method: 'POST', body: '{}', headers: { cookie, origin, 'content-type': 'application/json' } });
+  expect((await quit('https://malicioso.example')).status).toBe(403);
+  expect(onQuit).not.toHaveBeenCalled();
+  expect((await quit(base)).status).toBe(202);
+  await settle();
+  expect(onQuit).toHaveBeenCalledTimes(1);
+  await server.close();
+});
+
+test('cartões novos: projetos com alterações primeiro; servidor aberto na rede vira atenção', async () => {
+  const states = { a: { branch: 'main', changes: 0, lastCommit: 9 }, b: { branch: 'x', changes: 2, lastCommit: 1 }, c: null };
+  const p = await mods.projectsCard({ list: () => ['a', 'b', 'c'].map((n) => ({ name: n, path: n })), state: async (n) => states[n] });
+  expect(p.projetos.map((x) => x.nome)).toEqual(['b', 'a', 'c']);
+  const s = await mods.systemsCard({ fcc: async () => ({ online: true, open: true }), seen: () => null });
+  expect(s.itens.map((i) => i.estado)).toEqual(['atencao', 'desligado']);
 });
 
 describe('acesso', () => {

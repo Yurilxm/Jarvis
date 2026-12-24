@@ -1,4 +1,5 @@
 import '../config/env.js'; // carrega ~/.jarvis-dev/.env
+import { pickFastModels } from './fcc.js';
 
 /**
  * Provedor local de IA: qualquer servidor com API compatível com a da OpenAI
@@ -26,7 +27,9 @@ export function getLocalAIConfig(env = process.env) {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.test(url.hostname))) {
     throw new Error('JARVIS_AI_BASE_URL precisa usar https quando não for deste computador.');
   }
-  return { baseUrl: raw, model: (env.JARVIS_AI_MODEL || '').trim(), key: (env.JARVIS_AI_KEY || '').trim() };
+  // Só o endereço do servidor: as rotas compatíveis com a OpenAI ficam em /v1
+  const baseUrl = url.pathname === '/' ? `${raw}/v1` : raw;
+  return { baseUrl, model: (env.JARVIS_AI_MODEL || '').trim(), key: (env.JARVIS_AI_KEY || '').trim() };
 }
 
 async function request(config, route, { body, signal, timeoutMs }) {
@@ -54,6 +57,20 @@ export async function listLocalModels(config, timeoutMs = 5000) {
   return (data.data ?? []).map((m) => String(m.id)).filter(Boolean);
 }
 
+const defaults = new Map();
+
+/** Modelo vazio: usa um rápido que o servidor ofereça, ou o primeiro da lista. */
+async function resolveModel(config) {
+  if (config.model) return config.model;
+  if (!defaults.has(config.baseUrl)) {
+    const models = await listLocalModels(config);
+    const model = pickFastModels(models)[0] ?? models[0];
+    if (!model) throw new Error('O servidor local de IA não oferece nenhum modelo.');
+    defaults.set(config.baseUrl, model);
+  }
+  return defaults.get(config.baseUrl);
+}
+
 /** Tira o raciocínio que alguns modelos escrevem antes da resposta. */
 const withoutThinking = (text) => text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
@@ -64,7 +81,7 @@ const withoutThinking = (text) => text.replace(/<think>[\s\S]*?<\/think>/gi, '')
  */
 export async function generateWithLocal(prompt, { config, json = false, signal, timeoutMs = 10000 }) {
   const body = {
-    model: config.model,
+    model: await resolveModel(config),
     messages: [{ role: 'user', content: prompt }],
     temperature: 0,
     max_tokens: 700,
@@ -81,6 +98,7 @@ export async function generateWithLocal(prompt, { config, json = false, signal, 
     data = await request(config, '/chat/completions', { body, signal, timeoutMs });
   }
   const text = withoutThinking(String(data.choices?.[0]?.message?.content ?? ''));
+  if (!text && data.choices?.[0]?.finish_reason === 'length') throw new Error('O modelo gastou a resposta inteira raciocinando. Escolha um mais direto: jarvis ia configurar');
   if (!text) throw new Error('O servidor local de IA não devolveu texto.');
   return text;
 }

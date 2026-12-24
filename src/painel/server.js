@@ -65,11 +65,12 @@ async function readJson(req) {
  * @param {{
  *   hub: import('./hub.js').PanelHub,
  *   cards: Record<string, (force: boolean) => Promise<object>>,
+ *   onQuit?: () => void,
  *   info?: () => { projeto: string, ia: string },
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, info = () => ({ projeto: '', ia: '' }) }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, info = () => ({ projeto: '', ia: '' }) }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Set();
@@ -153,6 +154,11 @@ export function createPanelServer({ hub, cards, voice, info = () => ({ projeto: 
       if (url.pathname === '/api/voz') {
         if (!['ligar', 'desligar', 'cancelar'].includes(body.acao)) throw new HttpError(400, 'Ação desconhecida.');
         return json(res, 200, voice.command(body.acao));
+      }
+      if (url.pathname === '/api/encerrar') {
+        json(res, 202, { ok: true });
+        res.once('finish', onQuit);
+        return undefined;
       }
       throw new HttpError(404, 'Não encontrado.');
     }

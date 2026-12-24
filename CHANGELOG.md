@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- IA local: endereço sem `/v1` dava erro 404, e modelo vazio não funcionava.
+- Quarentena: a extensão podia tentar para sempre sem relatar, e o `--status` não dizia o que faltava.
 - Voz: frases com mais de 12 segundos eram cortadas no meio.
 - O aviso de cota do Gemini aparecia duas vezes por pedido.
 - `jarvis config credentials` mostrava o token por inteiro ao digitar.
@@ -24,6 +26,10 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- `jarvis atalho`, `jarvis painel --abrir` e "Jarvis, abre o painel": abrir sem terminal.
+- `jarvis workspace` e `jarvis agente`: projetos da pasta e tarefas para o `fcc-claude`, com confirmação.
+- `jarvis ia servidor`: estado e controle do `fcc-server`.
+- Painel: visual de HUD, luzes de sistemas, projetos e botão de encerrar.
 - `jarvis painel`: painel local em caixas, com o Jarvis, o e-mail, as tarefas do Jira, o check-up de hoje e atalhos.
 - `jarvis email quarentena`: simula e, com confirmação, move o lixo antigo pela extensão do Thunderbird. Pode ser desfeito.
 - `jarvis checkup` e `jarvis email watch`: o que merece atenção hoje e aviso de e-mail importante.

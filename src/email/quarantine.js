@@ -114,12 +114,13 @@ export function cancelPending() {
  * @param {any} message
  */
 export function handleExtensionMessage(message, now = Date.now()) {
+  if (message?.tipo === 'testar') return { ok: true }; // diagnóstico: não conta como contato
   fs.mkdirSync(dir(), { recursive: true });
   fs.writeFileSync(path.join(dir(), 'visto.txt'), String(now), 'utf-8');
 
   if (message?.tipo === 'buscar') {
     const order = pendingOrder(now);
-    return { ordem: order ? { id: order.id, acao: order.acao, ids: order.ids } : null };
+    return { ordem: order ? { id: order.id, acao: order.acao, ids: order.ids, criadaEm: order.criadaEm } : null };
   }
   if (message?.tipo === 'resultado' && typeof message.id === 'string' && ID.test(message.id)) {
     const order = readOrder(message.id);

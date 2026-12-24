@@ -1,14 +1,14 @@
+import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { confirm, input } from '@inquirer/prompts';
 import { classifyAll } from '../email/classify.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
+import { CONTACT_MS, diagnose, INSTALL_STEPS } from '../email/extension-status.js';
 import { approveMove, approveUndo, cancelPending, extensionSeenAt, listOrders, MAX_ORDER, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
 import { safeText, summarizeMessages } from '../email/report.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, readUnread } from '../email/thunderbird.js';
 import { printBox, info, success, warn, dim, blank, chalk, muted } from '../ui.js';
-
-const RECENT_MS = 5 * 60 * 1000;
 
 function positive(value, fallback, name) {
   if (value === undefined) return fallback;
@@ -28,18 +28,21 @@ async function install() {
   const { xpi, manifest } = buildExtension();
   registerHost(manifest);
   success('Ponte registrada.');
-  printBox([
-    '1. No Thunderbird, abra o menu ☰ e escolha Add-ons and Themes.',
-    '2. Na engrenagem, escolha Install Add-on From File.',
-    `3. Selecione: ${xpi}`,
-    '4. Confira com: jarvis email quarentena --status',
-  ].join('\n'), { title: 'falta instalar no thunderbird' });
+  printBox(`${INSTALL_STEPS}\n5. Confira com: jarvis email quarentena --status`, { title: 'falta instalar no thunderbird' });
+  info(`Arquivo: ${xpi}`);
+  if (process.platform === 'win32' && await confirm({ message: 'Mostrar o arquivo no Explorador?', default: true })) {
+    spawn('explorer.exe', [`/select,"${xpi}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+  }
   return undefined;
 }
 
 function showStatus() {
-  const seen = extensionSeenAt();
-  info(seen ? `Extensão do Thunderbird: último contato em ${new Date(seen).toLocaleString('pt-BR')}.` : 'Extensão do Thunderbird: ainda não fez contato.');
+  const steps = diagnose();
+  printBox(steps.map((s) => `${s.ok ? chalk.green('ok   ') : chalk.yellow('falta')}  ${chalk.bold(s.nome.padEnd(24))} ${s.detalhe}`).join('\n'), { title: 'ligação com o thunderbird' });
+  const missing = steps.find((s) => !s.ok);
+  if (missing) printBox(missing.passo, { title: `próximo passo · ${missing.nome.toLowerCase()}` });
+  if (missing?.arquivo) info(`Arquivo: ${missing.arquivo}`);
+  if (!missing) success('Tudo pronto. Experimente: jarvis email quarentena --limite 1 --confirmar');
   const orders = listOrders().slice(0, 10);
   if (orders.length === 0) return info('Nenhuma ordem de quarentena até agora.');
   printBox(orders.map((o) => {
@@ -111,9 +114,9 @@ export async function runQuarentena(args) {
     return undefined;
   }
   const seen = extensionSeenAt();
-  if (!seen || Date.now() - seen > RECENT_MS) {
+  if (!seen || Date.now() - seen > CONTACT_MS) {
     warn('O Thunderbird está fechado ou sem a extensão do Jarvis, então ninguém executaria a ordem. Nada foi movido.');
-    dim('  Instalar: jarvis email quarentena --instalar');
+    dim('  Veja o que falta: jarvis email quarentena --status');
     process.exitCode = 1;
     return undefined;
   }

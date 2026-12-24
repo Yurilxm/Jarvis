@@ -188,6 +188,18 @@ async function main() {
     const { runCheckup } = await import('./commands/checkup.js');
     await runCheckup(process.argv[2] === 'checkup' ? process.argv.slice(3) : []);
   }
+  else if (command === 'workspace') {
+    const { runWorkspace } = await import('./commands/workspace.js');
+    await runWorkspace(process.argv[2] === 'workspace' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'agente') {
+    const { runAgente } = await import('./commands/agente.js');
+    await runAgente(process.argv[2] === 'agente' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'atalho') {
+    const { runAtalho } = await import('./commands/atalho.js');
+    runAtalho(process.argv[2] === 'atalho' ? process.argv.slice(3) : []);
+  }
   else if (command === 'ia') {
     const { runIa } = await import('./commands/ia.js');
     await runIa(process.argv[2] === 'ia' ? process.argv.slice(3) : []);
@@ -395,6 +407,11 @@ function showHelpText() {
       ['jarvis email watch', 'Avisa quando chega e-mail importante'],
       ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
+      ['jarvis ia servidor [iniciar|parar|abrir]', 'Estado e controle do fcc-server'],
+      ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],
+      ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
+      ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
+      ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],
       ['jarvis ia configurar', 'Define um servidor de IA local, usado antes do Gemini'],
       ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],

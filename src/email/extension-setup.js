@@ -6,7 +6,7 @@ import { crc32 } from './crc32.js';
 import { dataPath } from '../config/paths.js';
 
 export const HOST_NAME = 'jarvis_quarentena';
-const EXTENSION_ID = 'quarentena@jarvis.local';
+export const EXTENSION_ID = 'quarentena@jarvis.local';
 const SOURCE = fileURLToPath(new URL('./extensao/', import.meta.url));
 const HOST_SCRIPT = fileURLToPath(new URL('./native-host.js', import.meta.url));
 
@@ -41,6 +41,14 @@ export function buildZip(files) {
   return Buffer.concat([...parts, directory, end]);
 }
 
+/** @returns {Buffer} o .xpi da versão atual do código */
+export function buildXpi(hostName = HOST_NAME) {
+  return buildZip(['manifest.json', 'background.js'].map((name) => {
+    const text = fs.readFileSync(path.join(SOURCE, name), 'utf-8').replaceAll('\r\n', '\n').replace(`'${HOST_NAME}'`, `'${hostName}'`);
+    return { name, data: Buffer.from(text, 'utf-8') };
+  }));
+}
+
 /**
  * Gera a extensão e a ponte em ~/.jarvis-dev/thunderbird.
  * @param {{ hostName?: string }} [opts] - outro nome serve para testes
@@ -49,12 +57,8 @@ export function buildZip(files) {
 export function buildExtension({ hostName = HOST_NAME } = {}) {
   const out = dataPath('thunderbird');
   fs.mkdirSync(out, { recursive: true });
-  const files = ['manifest.json', 'background.js'].map((name) => {
-    const text = fs.readFileSync(path.join(SOURCE, name), 'utf-8').replace(`'${HOST_NAME}'`, `'${hostName}'`);
-    return { name, data: Buffer.from(text, 'utf-8') };
-  });
   const xpi = path.join(out, 'jarvis-quarentena.xpi');
-  fs.writeFileSync(xpi, buildZip(files));
+  fs.writeFileSync(xpi, buildXpi(hostName));
 
   const windows = process.platform === 'win32';
   const launcher = path.join(out, windows ? 'ponte.cmd' : 'ponte.sh');
@@ -82,6 +86,18 @@ export function registerHost(manifest, hostName = HOST_NAME) {
   }
   const res = spawnSync('reg', ['add', registryKey(hostName), '/ve', '/t', 'REG_SZ', '/d', manifest, '/f'], { windowsHide: true });
   if (res.status !== 0) throw new Error('Não consegui registrar a ponte com o Thunderbird.');
+}
+
+/** @returns {string|null} arquivo que o Thunderbird vai ler, ou null se não registrado */
+export function registeredManifest(hostName = HOST_NAME) {
+  if (process.platform !== 'win32') {
+    const file = path.join(process.env.HOME ?? '', process.platform === 'darwin' ? 'Library/Mozilla/NativeMessagingHosts' : '.mozilla/native-messaging-hosts', `${hostName}.json`);
+    return fs.existsSync(file) ? file : null;
+  }
+  // O caminho registrado é sempre o que buildExtension gera; a saída do reg vem na página de código do console e estraga acentos
+  const res = spawnSync('reg', ['query', registryKey(hostName), '/ve'], { windowsHide: true });
+  const file = path.join(dataPath('thunderbird'), `${hostName}.json`);
+  return res.status === 0 && fs.existsSync(file) ? file : null;
 }
 
 export function unregisterHost(hostName = HOST_NAME) {

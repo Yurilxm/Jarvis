@@ -42,17 +42,16 @@ async function findSource(order, wanted) {
   return best && best.found.length ? best : null;
 }
 
-const attempts = new Map();
-const MAX_ATTEMPTS = 5;
+const PATIENCE_MS = 5 * 60 * 1000;
 
 /** null: a pasta ainda não carregou, tentar no próximo minuto. */
 async function run(order) {
   const wanted = new Set(order.ids.map(bare));
   const place = await findSource(order, wanted);
   if (!place) {
-    // Logo ao abrir, a pasta pode ainda não estar pronta
-    attempts.set(order.id, (attempts.get(order.id) || 0) + 1);
-    if (attempts.get(order.id) < MAX_ATTEMPTS) return null;
+    // Logo ao abrir, a pasta pode ainda não estar pronta. O prazo vem da ordem
+    // porque o Thunderbird descarrega esta página entre uma busca e outra.
+    if (Date.now() - order.criadaEm < PATIENCE_MS) return null;
   }
   const seen = new Set(place ? place.found.map((m) => bare(m.headerMessageId)) : []);
   const skipped = [...wanted].filter((id) => !seen.has(id)).map((id) => ({ id, motivo: 'não está mais na pasta' }));

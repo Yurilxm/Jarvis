@@ -42,7 +42,7 @@ describe('ordens', () => {
 
   test('aprovada, executada e desfeita; assunto e remetente não vão para o disco', () => {
     const order = q.approveMove([mail('a', { subject: 'Segredo' }), mail('b')]);
-    expect(q.handleExtensionMessage({ tipo: 'buscar' }).ordem).toEqual({ id: order.id, acao: 'mover', ids: ['a', 'b'] });
+    expect(q.handleExtensionMessage({ tipo: 'buscar' }).ordem).toEqual({ id: order.id, acao: 'mover', ids: ['a', 'b'], criadaEm: order.criadaEm });
     expect(fs.readFileSync(path.join(home, 'quarentena', `${order.id}.json`), 'utf-8')).not.toMatch(/Segredo|loja/);
     expect(() => q.approveMove([mail('c')])).toThrow('Já existe');
     // relato sobre e-mail fora da ordem é ignorado
@@ -85,6 +85,26 @@ test('a ponte fala o protocolo do Thunderbird, mesmo com a mensagem em pedaços'
   await new Promise((r) => child.once('close', r));
   expect(out.readUInt32LE(0)).toBe(out.length - 4);
   expect(JSON.parse(out.subarray(4)).ordem).toMatchObject({ id: order.id, ids: ['ação@x'] });
+});
+
+test('diagnóstico aponta a primeira etapa que falta', async () => {
+  const { diagnose } = await import('../../src/email/extension-status.js');
+  const { xpi, manifest } = setup.buildExtension();
+  const profile = path.join(home, 'perfil');
+  fs.mkdirSync(profile, { recursive: true });
+  const missing = (addons, opts = {}) => {
+    fs.writeFileSync(path.join(profile, 'extensions.json'), JSON.stringify({ addons }));
+    return diagnose({ xpi, manifest, profiles: [profile], running: () => true, seen: null, now: NOW, ...opts }).find((s) => !s.ok);
+  };
+  const id = 'quarentena@jarvis.local';
+  expect(missing([])).toMatchObject({ nome: 'Extensão no Thunderbird', arquivo: xpi }); // a ponte de verdade respondeu
+  expect(missing([{ id, active: false }]).detalhe).toMatch(/desativada/);
+  expect(missing([{ id, active: true }]).nome).toBe('Contato recente');
+  expect(missing([{ id, active: true }], { seen: NOW - 6e4 })).toBeUndefined();
+  expect(missing([], { manifest: null }).nome).toBe('Ponte com o Jarvis');
+  expect(q.extensionSeenAt()).toBeNull(); // o teste da ponte não finge ser o Thunderbird
+  fs.writeFileSync(xpi, 'antigo');
+  expect(missing([]).detalhe).toMatch(/versão antiga/);
 });
 
 test('extensão: pacote completo, sem permissão de apagar, enviar ou acessar a internet', () => {

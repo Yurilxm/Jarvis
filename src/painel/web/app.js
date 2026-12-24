@@ -61,6 +61,16 @@
     try { await pedir('/api/voz', { acao: vozLigada ? 'desligar' : 'ligar' }); } catch (err) { mostrarErro(err); }
     setTimeout(() => { $('microfone').disabled = false; }, 1500);
   };
+  $('encerrar').onclick = async () => {
+    const botao = $('encerrar');
+    if (botao.dataset.certeza !== 'sim') { // dois cliques, para não fechar sem querer
+      botao.dataset.certeza = 'sim';
+      botao.textContent = 'Encerrar mesmo?';
+      setTimeout(() => { botao.dataset.certeza = ''; botao.textContent = 'Encerrar'; }, 4000);
+      return;
+    }
+    try { await pedir('/api/encerrar', {}); } catch (err) { mostrarErro(err); }
+  };
   $('cancelar').onclick = () => pedir('/api/voz', { acao: 'cancelar' }).catch(mostrarErro);
 
   // ─── Conversa ─────────────────────────────────────────────────────────
@@ -125,7 +135,7 @@
   eventos.onerror = () => {
     $('voz').setAttribute('class', 'voz problema');
     $('estado').textContent = 'Painel encerrado';
-    $('dica').textContent = 'Para voltar, rode no terminal: jarvis painel';
+    $('dica').textContent = 'Para voltar, use o atalho do Jarvis ou rode: jarvis painel';
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
   };
@@ -169,8 +179,29 @@
 
   const hoje = (d) => [el('ul', {}, ...d.itens.map((i) => item(i.titulo, i.detalhe, `estado ${i.nivel}`)))];
 
-  const ATALHOS = ['Check-up do dia', 'Status do projeto', 'Lista de PRs', 'Histórico'];
-  const atalhos = () => [el('div', { classe: 'atalhos' }, ...ATALHOS.map((texto) => el('button', { type: 'button', classe: 'contorno', texto, onclick: () => enviar(texto) })))];
+  const plural = (n, um, varios) => `${numero.format(n)} ${n === 1 ? um : varios}`;
+  const quando = (ms) => {
+    if (!ms) return 'sem commits';
+    const dias = Math.floor((Date.now() - ms) / 864e5);
+    return dias < 1 ? 'mexido hoje' : `mexido há ${plural(dias, 'dia', 'dias')}`;
+  };
+  const projetos = (d) => [el('ul', {}, ...d.projetos.map((p) => item(p.nome,
+    [p.branch ?? 'não consegui ler', ...(p.alteracoes ? [plural(p.alteracoes, 'arquivo alterado', 'arquivos alterados')] : []), quando(p.ultimoCommit)].join(' · '),
+    `estado ${p.alteracoes ? 'info' : 'ok'}`)))];
+
+  // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
+  const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
+  $('atalhos').append(...ATALHOS.map(([rotulo, frase]) => el('button', { type: 'button', classe: 'contorno', texto: rotulo, onclick: () => enviar(frase) })));
+
+  const LUZES = { ok: 'funcionando', atencao: 'atenção', desligado: 'desligado' };
+  async function sistemas() {
+    try {
+      const { itens } = await pedir('/api/cartao/sistemas');
+      $('sistemas').replaceChildren(...itens.map((i) => el('li', { classe: i.estado, title: LUZES[i.estado] }, el('span', { texto: i.nome }), el('b', { texto: i.detalhe }))));
+    } catch { $('sistemas').replaceChildren(); }
+  }
+  sistemas();
+  setInterval(() => { if (!document.hidden) sistemas(); }, 30000);
 
   /*
    * Cada cartão do painel é uma linha aqui. Para criar outro (Todoist,
@@ -183,7 +214,7 @@
     { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: importantes },
     { id: 'jira', titulo: 'Minhas tarefas', lado: 'direita', dados: 'jira', desenhar: tarefas },
     { id: 'hoje', titulo: 'Hoje', lado: 'direita', dados: 'hoje', desenhar: hoje },
-    { id: 'atalhos', titulo: 'Atalhos', lado: 'direita', desenhar: atalhos, tamanho: 'fixa' },
+    { id: 'projetos', titulo: 'Projetos', lado: 'direita', dados: 'projetos', desenhar: projetos },
   ];
 
   async function carregar(dados, forcar = false) {

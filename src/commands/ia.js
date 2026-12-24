@@ -1,9 +1,11 @@
 import fs from 'node:fs';
-import { input, password, select } from '@inquirer/prompts';
+import { input, password, search } from '@inquirer/prompts';
+import { FCC_URL, fccLogPath, fccStatus, pickFastModels, startFcc, stopFcc } from '../ai/fcc.js';
 import { getLocalAIConfig, listLocalModels } from '../ai/local.js';
 import { getEnvPath } from '../config/env.js';
 import { mergeEnvContent } from '../config/user-env.js';
 import { listProviders } from '../voice/assistant-providers.js';
+import { openUrl } from '../voice/open-url.js';
 import { readVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, success, warn, error, dim, blank, chalk, muted } from '../ui.js';
 
@@ -44,7 +46,7 @@ async function configure() {
   dim('  Um proxy pode repassar o texto falado a um serviço na nuvem. Isso depende dele, não do Jarvis.');
   const baseUrl = (await input({
     message: 'Endereço (vazio remove):',
-    default: process.env.JARVIS_AI_BASE_URL || 'http://127.0.0.1:8000/v1',
+    default: process.env.JARVIS_AI_BASE_URL || (await fccStatus()).isFcc && FCC_URL || 'http://127.0.0.1:8000/v1',
     validate: (v) => { try { getLocalAIConfig({ JARVIS_AI_BASE_URL: v }); return true; } catch (err) { return err.message; } },
   })).trim();
   let key = '';
@@ -52,8 +54,16 @@ async function configure() {
   if (baseUrl) {
     key = (await password({ message: 'Chave (Enter mantém a atual; vazio se não usa):', mask: '*' })).trim() || process.env.JARVIS_AI_KEY || '';
     try {
-      const models = await listLocalModels({ baseUrl, key });
-      if (models.length) model = await select({ message: 'Modelo:', choices: models.map((m) => ({ name: m, value: m })), pageSize: 15 });
+      const models = await listLocalModels(getLocalAIConfig({ JARVIS_AI_BASE_URL: baseUrl, JARVIS_AI_KEY: key }));
+      const fast = pickFastModels(models);
+      const choices = [...fast.map((m) => ({ name: `${m}  (rápido, bom para voz)`, value: m })), ...models.filter((m) => !fast.includes(m)).map((m) => ({ name: m, value: m }))];
+      if (choices.length) {
+        model = await search({
+          message: `Modelo (${models.length} disponíveis, digite para filtrar):`,
+          pageSize: 12,
+          source: (term) => choices.filter((c) => !term || c.value.toLowerCase().includes(term.toLowerCase())),
+        });
+      }
     } catch (err) {
       warn(`Não consegui listar os modelos: ${err.message}`);
     }
@@ -66,9 +76,46 @@ async function configure() {
   blank();
 }
 
-/** jarvis ia [configurar] */
-export async function runIa(args) {
+/** jarvis ia servidor [iniciar|parar|abrir] */
+async function manageServer(action) {
+  if (action === 'iniciar') {
+    info('Iniciando o fcc-server em segundo plano...');
+    success(await startFcc() === 'iniciado' ? `No ar. Registro em ${fccLogPath()}` : 'O servidor já estava no ar.');
+  } else if (action === 'parar') {
+    if (await stopFcc()) success('Servidor encerrado.');
+    else warn('O Jarvis só encerra o servidor que ele mesmo iniciou. Feche-o onde você o abriu.');
+    return;
+  } else if (action === 'abrir') {
+    if (!(await openUrl(`${FCC_URL}/admin`))) warn('Não consegui abrir o navegador.');
+    return;
+  } else if (action) throw new Error('Use: jarvis ia servidor [iniciar|parar|abrir]');
+
+  const s = await fccStatus();
+  if (!s.online) {
+    warn(`O fcc-server não está respondendo em ${FCC_URL}.`);
+    dim('  Iniciar: jarvis ia servidor iniciar');
+    process.exitCode = 1;
+    return;
+  }
+  if (!s.isFcc) return warn(`Há outro programa em ${FCC_URL}, que não é o fcc-server.`);
+  const ready = Object.entries(s.providers).filter(([, v]) => v === 'ready').map(([k]) => k);
+  printBox([
+    `${chalk.bold('Endereço')}       ${FCC_URL}`,
+    `${chalk.bold('Modelo padrão')}  ${s.model}`,
+    `${chalk.bold('Provedores')}     ${ready.join(', ') || 'nenhum pronto'}`,
+  ].join('\n'), { title: 'fcc-server no ar' });
+  if (s.open) {
+    warn('Ele aceita conexões de toda a rede e sem senha: outro aparelho do seu Wi-Fi poderia gastar suas chaves.');
+    dim('  Para fechar, em ~/.fcc/.env defina HOST=127.0.0.1 e reinicie o servidor. O Jarvis não altera esse arquivo.');
+  }
+  blank();
+}
+
+/** jarvis ia [configurar|servidor] */
+export async function runIa(argv) {
+  const args = argv.filter((a) => !a.startsWith('-'));
   printBanner();
   if (args[0] === 'configurar') return configure();
+  if (args[0] === 'servidor') return manageServer(args[1]);
   return showStatus();
 }

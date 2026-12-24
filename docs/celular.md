@@ -38,6 +38,18 @@ celular ──HTTPS, rede privada──► tailscale serve ──► 127.0.0.1:4
 - **Limites e registro.** Limite de tentativas no pareamento e registro local de qual aparelho pediu qual comando, sem o texto dos e-mails.
 - **Voz.** O navegador grava só enquanto o botão está pressionado e manda o áudio ao Whisper deste computador. O áudio não vai para a IA nem fica salvo.
 
+## O que já está pronto no código
+
+- `src/companion.js`: o contrato da primeira etapa. A lista de consultas permitidas tem só `resumo`, que leva contagens, sem assunto, remetente ou título, porque pode aparecer na tela bloqueada:
+
+```json
+{ "versao": 1, "em": 0, "email": { "naoLidos": 0, "importantes": 0, "sincronizadoEm": 0 }, "tarefas": { "ativas": 0 }, "hoje": { "atencao": 0 } }
+```
+
+- `src/email/watch.js`: descobre e-mails importantes novos. Hoje avisa no Windows por `src/utils/notify.js`; o aviso ao celular entra no mesmo ponto (`startRoutine`, em `src/commands/painel.js`).
+
+Nenhum dos dois abre porta ou envia dados. Ao ligar o repositório do aplicativo, ele consome esse formato; mudança incompatível aumenta `versao`.
+
 ## Etapas
 
 1. **Somente leitura:** pareamento, lista de aparelhos, cartões e conversa para consultas.

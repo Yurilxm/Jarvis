@@ -28,7 +28,7 @@ export function listProviders(cfg = {}) {
   const available = {
     local: local ? [{
       id: 'local',
-      label: `servidor local (${local.model || 'modelo padrão'})`,
+      label: `servidor local (${local.model.split('/').pop() || 'modelo rápido'})`,
       generate: (prompt, { signal }) => generateWithLocal(prompt, { config: local, json: true, signal, timeoutMs: LOCAL_TIMEOUT_MS }),
     }] : [],
     gemini: GEMINI_API_KEY ? [...new Set([cfg.aiModel || FAST_MODEL, GEMINI_MODEL])].map((model) => ({

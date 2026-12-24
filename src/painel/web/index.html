@@ -15,7 +15,9 @@
     <div><dt>Projeto</dt><dd id="projeto">…</dd></div>
     <div><dt>IA</dt><dd id="ia">…</dd></div>
   </dl>
+  <ul id="sistemas" aria-label="Sistemas"></ul>
   <p class="relogio"><time id="hora"></time><span id="data"></span></p>
+  <button type="button" id="encerrar" class="quieto">Encerrar</button>
 </header>
 <main>
   <!-- Os cartões são criados por app.js, a partir da lista MODULOS -->
@@ -23,14 +25,17 @@
 
   <section class="caixa jarvis" aria-label="Conversa com o Jarvis">
     <div class="nucleo">
-      <svg id="voz" class="voz desligado" viewBox="0 0 200 200" aria-hidden="true">
-        <circle class="escala" cx="100" cy="100" r="92" pathLength="120"/>
-        <circle class="trilho" cx="100" cy="100" r="78"/>
-        <circle class="arco" cx="100" cy="100" r="78" pathLength="100"/>
+      <svg id="voz" class="voz desligado" viewBox="0 0 240 240" aria-hidden="true">
+        <circle class="escala" cx="120" cy="120" r="112" pathLength="180"/>
+        <circle class="marcos" cx="120" cy="120" r="109" pathLength="180"/>
+        <circle class="trilho" cx="120" cy="120" r="94"/>
+        <circle class="arco" cx="120" cy="120" r="94" pathLength="100"/>
+        <circle class="contra" cx="120" cy="120" r="82" pathLength="100"/>
         <g class="ondas">
-          <rect x="60" y="82" width="6" height="36" rx="3"/><rect x="74" y="70" width="6" height="60" rx="3"/>
-          <rect x="88" y="58" width="6" height="84" rx="3"/><rect x="102" y="52" width="6" height="96" rx="3"/>
-          <rect x="116" y="62" width="6" height="76" rx="3"/><rect x="130" y="76" width="6" height="48" rx="3"/>
+          <rect x="76" y="104" width="5" height="32" rx="2.5"/><rect x="88" y="92" width="5" height="56" rx="2.5"/>
+          <rect x="100" y="80" width="5" height="80" rx="2.5"/><rect x="112" y="72" width="5" height="96" rx="2.5"/>
+          <rect x="124" y="76" width="5" height="88" rx="2.5"/><rect x="136" y="84" width="5" height="72" rx="2.5"/>
+          <rect x="148" y="94" width="5" height="52" rx="2.5"/><rect x="160" y="106" width="5" height="28" rx="2.5"/>
         </g>
       </svg>
       <div>
@@ -43,6 +48,7 @@
       </div>
     </div>
     <ol id="conversa" aria-live="polite" tabindex="0" aria-label="Histórico da conversa"></ol>
+    <div id="atalhos" class="atalhos" role="group" aria-label="Atalhos"></div>
     <form id="pedido">
       <label for="texto">Escreva um pedido</label>
       <div><input id="texto" name="texto" maxlength="500" autocomplete="off" placeholder="Por que o céu é azul?"><button type="submit">Enviar</button></div>

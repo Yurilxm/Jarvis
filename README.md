@@ -582,7 +582,7 @@ Remetente que não passa na verificação do Yahoo (DMARC) nunca aparece como im
 | `jarvis email quarentena` | **Simulação** (padrão): mostra o que sairia da entrada |
 | `jarvis email quarentena --instalar` | Gera a extensão do Thunderbird (uma vez só) |
 | `jarvis email quarentena --confirmar` | Move, depois de você digitar `MOVER` |
-| `jarvis email quarentena --status` | Contato da extensão e últimas ordens |
+| `jarvis email quarentena --status` | Mostra o que falta na ligação com o Thunderbird e as últimas ordens |
 | `jarvis email quarentena --desfazer` | Simula a volta; com `--confirmar`, devolve |
 | `jarvis email quarentena --cancelar` | Desiste de uma ordem que ainda não rodou |
 
@@ -610,10 +610,28 @@ Tudo é só leitura. Com o painel aberto, o check-up roda sozinho uma vez por di
 | :--- | :--- |
 | `jarvis painel` | Abre o painel em `http://127.0.0.1:4747` |
 | `jarvis painel --voz` | Abre e já liga o microfone |
+| `jarvis painel --abrir` | Abre como aplicativo, sem prender o terminal. Se já estiver no ar, só abre a janela |
+| `jarvis atalho` | Cria o ícone do Jarvis na área de trabalho e no menu Iniciar (`--remover` desfaz) |
 
-Opções: `--porta N` e `--sem-navegador`. Ctrl+C encerra.
+Opções: `--porta N` e `--sem-navegador`. Ctrl+C ou o botão "Encerrar" fecham. O atalho liga a voz e os avisos. Por voz: "Jarvis, abre o painel".
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. A proposta para usar pelo celular está em [docs/celular.md](docs/celular.md).
+
+### Projetos e agente de código
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis workspace` | Lista os projetos com branch e alterações. `--raiz "C:\pasta"` muda a pasta |
+| `jarvis agente` | Pergunta projeto, objetivo, escopo e modo, e abre o `fcc-claude` |
+| `jarvis agente "tarefa" --projeto nome` | Direto, em modo de planejamento |
+| `jarvis agente "tarefa" --projeto nome --editar` | Permite edições, uma pergunta de cada vez |
+| `jarvis agente "tarefa" --projeto nome --simular` | Mostra a tarefa sem abrir o agente |
+
+- **Planejar** é o padrão: o agente lê e propõe, sem alterar nada.
+- **Editar** exige digitar o nome do projeto, e o agente ainda pergunta antes de cada alteração.
+- Push, merge, reset, remoção de pastas e leitura de credenciais ficam bloqueados nos dois modos. É uma proteção por nome de comando, não um isolamento: leia o que o agente pedir antes de aceitar.
+- O código que o agente ler vai para o provedor de IA configurado no seu proxy.
+- Para usar outro modelo, defina `JARVIS_AGENT_MODEL` em `~/.jarvis-dev/.env`.
 
 ### IA na voz
 
@@ -625,6 +643,10 @@ Para não depender da cota do Gemini, configure um servidor próprio compatível
 | :--- | :--- |
 | `jarvis ia configurar` | Salva endereço, chave e modelo em `~/.jarvis-dev/.env` |
 | `jarvis ia` | Testa cada IA, na ordem de uso |
+| `jarvis ia servidor` | Estado do `fcc-server` (Free Claude Code) |
+| `jarvis ia servidor iniciar` / `parar` / `abrir` | Controla o servidor iniciado pelo Jarvis e abre a administração |
+
+Com o `fcc-server`, basta o endereço `http://127.0.0.1:8082`. Sem modelo definido, o Jarvis escolhe um rápido, porque o padrão do proxy costuma ser grande demais para conversa. Se o estado avisar que ele está aberto na rede, defina `HOST=127.0.0.1` em `~/.fcc/.env` e reinicie o servidor.
 
 A voz tenta o servidor local, depois o Gemini leve e por fim o `GEMINI_MODEL`. Quem falha descansa 1 minuto, ou 10 se a cota acabou. Mude com `"aiProviders": ["local", "gemini"]` em `voice.json`; `["local"]` nunca usa o Gemini. Se o proxy repassa os pedidos a um serviço na nuvem, o texto falado vai para lá.
 

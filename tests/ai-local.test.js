@@ -47,6 +47,21 @@ describe('servidor local compatível com OpenAI', () => {
   });
 });
 
+test('só o endereço ganha /v1; caminho informado é respeitado', () => {
+  const base = (u) => getLocalAIConfig({ JARVIS_AI_BASE_URL: u }).baseUrl;
+  expect(base('http://127.0.0.1:8082')).toBe('http://127.0.0.1:8082/v1');
+  expect(base('http://127.0.0.1:8082/')).toBe('http://127.0.0.1:8082/v1');
+  expect(base('http://127.0.0.1:8082/api/v2')).toBe('http://127.0.0.1:8082/api/v2');
+});
+
+test('sem modelo definido, escolhe um rápido uma vez só', async () => {
+  const fast = 'claude-3-freecc-no-thinking/open_router/nvidia/nemotron-3.5-lightning:free';
+  reply = ({ url }) => (url.endsWith('/models') ? [200, { data: [{ id: 'enorme' }, { id: fast }] }] : content('ok'));
+  for (let i = 0; i < 2; i++) await generateWithLocal('oi', { config: { ...config, model: '' } });
+  expect(seen.filter((s) => s.url.endsWith('/models'))).toHaveLength(1);
+  expect(seen.at(-1).body.model).toBe(fast);
+});
+
 test('configuração: https obrigatório fora deste computador', () => {
   expect(getLocalAIConfig({})).toBeNull();
   expect(getLocalAIConfig({ JARVIS_AI_BASE_URL: 'http://localhost:8000/v1/', JARVIS_AI_MODEL: 'm' })).toEqual({ baseUrl: 'http://localhost:8000/v1', model: 'm', key: '' });

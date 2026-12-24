@@ -290,6 +290,8 @@ const SUMMARIES = {
   'add-project': summarizeAddProject,
   context: summarizeContext,
   'email-clean': summarizeEmail,
+  painel: () => 'Abri o painel.',
+  workspace: (lines) => field(lines, /Resumo: (.+)/),
   checkup: (lines) => field(lines, /Resumo: (.+)/),
   'voice-status': summarizeVoiceStatus,
 };

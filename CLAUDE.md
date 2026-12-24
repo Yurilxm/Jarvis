@@ -29,6 +29,9 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
 - `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
 - `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. A aprovação exige `--confirmar` e texto digitado no terminal: não crie atalho por voz ou painel. `watch` avisa dos importantes. Pendente: `review`, SQLite e IA opcional.
+- `src/ai/fcc.js`: `fcc-server` do usuário. Só consulta e controla o que o Jarvis iniciou; não leia nem altere `~/.fcc`.
+- `src/workspace/`: `projects` (só leitura) e `agent` (abre o `fcc-claude`). O agente sempre pergunta: não crie modo sem perguntas, nem passe o texto da tarefa pela linha de comando.
+- `src/painel/launch.js` abre o painel destacado; `shortcut.js` cria o atalho. `src/companion.js` define o que o celular poderá consultar (só contagens).
 - `src/checkup.js`: verificações do dia, usadas por `jarvis checkup` e pelo cartão "Hoje".
 
 - `src/painel/`: `server` (127.0.0.1, checa Host, cookie e Origin), `hub` (conversa, usa `handleText`), `cards`, `voice` (liga e acompanha a escuta), `link` (a escuta manda mensagens ao painel), `web/` (cartões na lista `MODULOS` do `app.js`). Celular: só proposta, em `docs/celular.md`. CSP sem inline: nada de `style=` ou `onclick=` no HTML, e dado de terceiros só por `textContent`.
