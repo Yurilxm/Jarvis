@@ -18,10 +18,11 @@ afterAll(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-const projects = ['backend-login', 'Bellatrix_Pipeline', 'Bellatrix_robot', 'jarvis', 'Nano', 'Nick_site', 'topx', 'Veto', 'Visao'].map((name) => ({ name, path: `/p/${name}` }));
+const projects = ['backend-login', 'Chess-coach', 'Bellatrix_Pipeline', 'Bellatrix_robot', 'jarvis', 'Nano', 'Nick_site', 'topx', 'Veto', 'Visao'].map((name) => ({ name, path: `/p/${name}` }));
 
 describe('nome do projeto na fala', () => {
   test.each([
+    ['Roda o comando UX no projeto "Chess coach", por favor.', 'Chess-coach', 'Roda o comando UX, por favor.'],
     ['roda o comando UX no projeto Nixite.', 'Nick_site', 'roda o comando UX.'],
     ['Pode. É no projeto NIC site.', 'Nick_site', 'Pode. É.'],
     ['status do Nick site', 'Nick_site', 'status'],
@@ -44,9 +45,80 @@ describe('nome do projeto na fala', () => {
     expect(m.findMention('roda o check no projeto Fulano', projects).unknown).toBe('Fulano');
   });
 
+  test('nome desconhecido em minúsculas também não roda no projeto atual', () => {
+    expect(m.findMention('roda o ux no projeto fulano', projects).unknown).toBe('fulano');
+    for (const t of ['roda o ux no projeto atual', 'roda o ux no projeto por favor', 'o que mudou no projeto hoje']) expect(m.findMention(t, projects).unknown).toBeUndefined();
+  });
+
   test('a dica do Whisper leva os nomes como se fala', () => {
     expect(m.projectsHint(projects)).toContain('Nick site');
     expect(m.projectsHint([])).toBe('');
+  });
+});
+
+describe('frases do dia a dia', () => {
+  test('todo comando entende os jeitos naturais de pedir', async () => {
+    const { FRASES } = await import('./frases-naturais.js');
+    const { SIMPLE_INTENTS } = await import('../../src/voice/intents.js');
+    const wrong = Object.entries(FRASES).flatMap(([id, list]) => list.map((t) => [t, id, matcher.matchIntent(t, { projectKey: 'SDG' })])).filter(([, id, r]) => r.intent !== id || r.matchedBy === 'keyword');
+    expect(wrong.map(([t, id, r]) => `${t} → ${r.intent}, e não ${id}`)).toEqual([]);
+    expect(SIMPLE_INTENTS.map((i) => i.id).filter((id) => !FRASES[id] && id !== 'jira-list-all' && id !== 'review-staged')).toEqual([]);
+  });
+
+  test('conversa real sobre o README: mostra em vez de prometer', async () => {
+    const dir = fs.mkdtempSync(path.join(home, 'nick-'));
+    fs.writeFileSync(path.join(dir, 'README.md'), '# Loja\n\nVende canecas.\n');
+    const list = [{ name: 'Nick_site', path: dir }, { name: 'jarvis', path: home }];
+    const said = [];
+    const show = jest.fn(async () => true);
+    const interpret = jest.fn(async () => ({ answer: 'Entendido.' }));
+    const go = (t) => h.handleText(t, { execute: true, hasTerminal: false, projects: list, cwd: home, speak: async (s) => { said.push(s); }, show, interpret });
+    h.forgetTopic();
+    for (const t of ['Qual é o regime lá do Nick site?', 'Regime não, quis dizer Read Me.', 'Não precisa ler pra mim não. Só quero que você coloque ele aqui pra eu ler aqui no terminal mesmo.', 'Coloca aqui pra eu ler no nosso chat. Eu ainda não estou vendo ele.']) {
+      show.mockClear();
+      expect([t, (await go(t)).intent]).toEqual([t, 'project-readme']);
+      expect(show).toHaveBeenCalledWith({ tela: 'readme', nome: 'Nick_site' });
+    }
+    expect(interpret).not.toHaveBeenCalled();
+    await go('lê o readme do Nick site');
+    expect(said.at(-1)).toContain('Vende canecas');
+    show.mockResolvedValue(false);
+    await go('mostra o readme do Nick site');
+    expect(said.at(-1)).toContain('painel está fechado');
+    // sem assunto recente, "coloca aqui" não vira README
+    h.forgetTopic();
+    expect((await go('coloca isso aqui na tela')).intent).toBe('ai-answer');
+  });
+
+  test('abrir e fechar programas; falha é dita', async () => {
+    const { systemAction } = await import('../../src/voice/system.js');
+    const deps = { mailRunning: () => false, openMail: () => true, closeMail: async () => true, startAI: async () => 'iniciado', stopAI: async () => false, aiStatus: async () => ({ online: true }), closePanel: async () => true };
+    expect(await systemAction('thunderbird-open', deps)).toEqual({ ok: true, speech: 'Abri o Thunderbird.' });
+    expect((await systemAction('thunderbird-close', deps)).speech).toContain('já estava fechado');
+    expect(await systemAction('thunderbird-close', { ...deps, mailRunning: () => true, closeMail: async () => false })).toMatchObject({ ok: false });
+    expect((await systemAction('ai-start', deps)).speech).toContain('Liguei');
+    expect(await systemAction('ai-stop', deps)).toMatchObject({ ok: false, speech: expect.stringContaining('não foi iniciado por mim') });
+    expect((await systemAction('painel-close', deps)).ok).toBe(true);
+  });
+
+  test('"Jarvis" abre só o que está fechado, e uma falha não impede o resto', async () => {
+    const { openTogether, openTogetherInBackground } = await import('../../src/painel/together.js');
+    const off = { mail: () => false, openMail: () => true, useAI: () => true, startAI: async () => 'iniciado', panel: async () => null, windows: async () => null, open: async () => ({ opened: true }) };
+    expect((await openTogether(off)).sort()).toEqual(['ia', 'painel', 'thunderbird']);
+    expect(await openTogether({ ...off, mail: () => true, startAI: async () => { throw new Error('x'); }, panel: async () => ({}), windows: async () => 1 })).toEqual([]);
+    expect(await openTogether({ ...off, mail: () => true, useAI: () => false, panel: async () => ({}), windows: async () => 0 })).toEqual(['painel']);
+    const run = jest.fn(() => ({ once() {}, unref() {} }));
+    expect(openTogetherInBackground({ cfg: { autoOpen: false }, run, now: 1e12 })).toBe(false);
+    expect(openTogetherInBackground({ run, now: 1e12 })).toBe(true);
+    expect(openTogetherInBackground({ run, now: 1e12 + 5000 })).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('a IA não promete o que não faz', async () => {
+    const { parseAssistantReply, NO_ACTION } = await import('../../src/voice/assistant.js');
+    const reply = (texto) => parseAssistantReply(JSON.stringify({ tipo: 'resposta', comando: '', argumento: '', texto })).answer;
+    for (const t of ['Entendido. Vou gerar o resumo do README do projeto atual para você ler no terminal.', 'Já estou abrindo.', 'Pronto, copiei para você.']) expect(reply(t)).toBe(NO_ACTION);
+    for (const t of ['O céu é azul por causa da atmosfera.', 'Posso ler o README se você pedir.', 'Vou bem, e você?']) expect(reply(t)).toBe(t);
   });
 });
 

@@ -1,25 +1,59 @@
 import { isGitRepo, getGitStatus } from '../git/status.js';
 import { getSafeDiff } from '../git/diff.js';
 import { sanitizeDiff, filterSensitiveFiles } from '../commit/sanitize.js';
-import { buildReviewPrompt } from './promptBuilder.js';
+import { buildProjectBrief } from '../ai/project-brief.js';
+import { buildProjectReviewPrompt, buildReviewPrompt, fitDiff } from './promptBuilder.js';
 import { askAI } from '../ai/client.js';
 import {
   printBanner,
   printBox,
   printFileList,
   info,
-  success,
   warn,
   error,
   dim,
   blank,
   section,
   spinner,
-  chalk,
-  accent,
 } from '../ui.js';
 
-const MAX_DIFF_SIZE = 15000;
+const MAX_DIFF_SIZE = 80000;
+
+async function ask(prompt, waiting) {
+  const spin = spinner(waiting);
+  spin.start();
+  try {
+    const review = await askAI(prompt);
+    spin.succeed('Revisão concluída!');
+    blank();
+    printBox(review, { title: 'revisão de código', borderColor: 'cyan' });
+    blank();
+    dim('Esta é uma análise somente-leitura. Nenhuma alteração foi feita no código.');
+    return true;
+  } catch (err) {
+    spin.fail('Erro ao comunicar com a IA');
+    error(err.message);
+    process.exitCode = 1;
+    return false;
+  }
+}
+
+/** `jarvis review projeto`: avalia o projeto inteiro, com ou sem alterações. */
+export async function runProjectReview(root = process.cwd()) {
+  printBanner();
+  info('Lendo o projeto...');
+  const brief = buildProjectBrief(root);
+  if (!brief.seen.length) {
+    error('Não encontrei código para revisar nesta pasta.');
+    process.exitCode = 1;
+    return;
+  }
+  section(`Revisando ${brief.name}: ${brief.seen.length} arquivo(s)`);
+  if (brief.unseen.length) warn(`${brief.unseen.length} arquivo(s) não couberam e ficaram de fora. Os de maior risco foram lidos primeiro.`);
+  if (brief.removed) warn('Conteúdo sensível removido antes do envio à IA.');
+  if (await ask(buildProjectReviewPrompt(brief), 'Avaliando o projeto com IA...')) dim('A IA pode errar: confira cada ponto antes de mudar o código.');
+  blank();
+}
 
 /**
  * Fluxo de revisão de código.
@@ -44,6 +78,7 @@ export async function runReviewFlow(scope = 'all') {
 
   if (uniqueFiles.length === 0) {
     info('Nenhuma alteração detectada para revisar.');
+    dim('Para avaliar o projeto inteiro: jarvis review projeto');
     return;
   }
 
@@ -78,34 +113,16 @@ export async function runReviewFlow(scope = 'all') {
     return;
   }
 
-  // Verificar tamanho do diff
-  if (sanitized.length > MAX_DIFF_SIZE) {
-    warn(`O diff tem ${sanitized.length} caracteres (limite: ${MAX_DIFF_SIZE}).`);
-    dim('Apenas os primeiros arquivos serão analisados para evitar estouro de tokens.');
+  const { text, left } = fitDiff(sanitized, MAX_DIFF_SIZE);
+  if (left.length > 0) {
+    warn(`O diff é grande demais. Ficaram de fora ou cortados: ${left.join(', ')}`);
     blank();
   }
 
-  const diffToReview = sanitized.substring(0, MAX_DIFF_SIZE);
-  const prompt = buildReviewPrompt(diffToReview);
-
-  const spin = spinner('Analisando alterações com IA...');
-  spin.start();
-
-  try {
-    const review = await askAI(prompt);
-    spin.succeed('Revisão concluída!');
-
-    blank();
-    printBox(review, { title: 'revisão de código', borderColor: 'cyan' });
-    blank();
-
-    dim('Esta é uma análise somente-leitura. Nenhuma alteração foi feita no código.');
+  // Stack e regras do projeto; o código já vai no diff
+  const brief = buildProjectBrief(process.cwd(), { only: 'nenhum' });
+  if (await ask(buildReviewPrompt(text, { brief, left }), 'Analisando alterações com IA...')) {
     dim('Use jarvis commit para commitar as alterações quando estiver pronto.');
-    blank();
-  } catch (err) {
-    spin.fail('Erro ao comunicar com a IA');
-    error(err.message);
-    process.exitCode = 1;
-    return;
   }
+  blank();
 }

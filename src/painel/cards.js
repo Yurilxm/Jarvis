@@ -9,6 +9,7 @@ import { fccStatus } from '../ai/fcc.js';
 import { CONTACT_MS } from '../email/extension-status.js';
 import { extensionSeenAt } from '../email/quarantine.js';
 import { listWorkspace, projectState } from '../workspace/projects.js';
+import { brandOf } from './brands.js';
 import { getProjectConfig } from '../config/project.js';
 
 const SHOWN = 40;
@@ -25,6 +26,8 @@ export async function emailCard() {
       de: safeText(m.fromName || m.from, 40),
       assunto: safeText(m.subject, 120) || '(sem assunto)',
       motivo: m.reason,
+      marca: brandOf(m),
+      suspeito: Boolean(m.authFailed),
       iguais: m.repeated,
       data: m.date?.getTime() ?? null,
     })),
@@ -45,6 +48,7 @@ export function openEmail(uid, { inbox = findInbox(), rules = loadRules() } = {}
     endereco: safeText(m.from, 200),
     data: m.date?.getTime() ?? null,
     motivo: classify(m, rules).reason,
+    marca: brandOf(m),
     suspeito: m.authFailed,
     texto: text,
     anexos: attachments,

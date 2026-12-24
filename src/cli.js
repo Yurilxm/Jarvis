@@ -15,7 +15,7 @@ import { runConfig } from './commands/config.js';
 import { handlePrCommand } from './pr/handler.js';
 import { runIgnoreMenu } from './ignore/menu.js';
 import { runHistoryView } from './history/view.js';
-import { runReviewFlow } from './review/flow.js';
+import { runProjectReview, runReviewFlow } from './review/flow.js';
 import { runDocsFlow } from './docs/flow.js';
 import { handleJiraCommand } from './jira/handler.js';
 import { getProtectedBranch } from './config/branches.js';
@@ -285,6 +285,7 @@ async function main() {
     });
   }
   else if (command === 'review') {
+    if (subcommand === 'projeto') return void (await runProjectReview());
     const validScopes = ['staged'];
     if (subcommand && !validScopes.includes(subcommand)) warn(`Subcomando '${subcommand}' desconhecido. Usando padrão: todas as alterações.`);
     await runReviewFlow(subcommand === 'staged' ? 'staged' : 'all');
@@ -366,6 +367,7 @@ function showHelpText() {
     { title: 'review & docs', commands: [
       ['jarvis review', 'Revisa alterações com IA (somente leitura)'],
       ['jarvis review staged', 'Revisa apenas o que está staged'],
+      ['jarvis review projeto', 'Avalia o projeto inteiro com IA (somente leitura)'],
       ['jarvis docs', 'Gera/atualiza README.md com IA'],
       ['jarvis docs changelog', 'Gera/atualiza CHANGELOG.md com IA'],
       ['jarvis ux', 'Analisa usabilidade do frontend (somente leitura)'],

@@ -29,14 +29,14 @@ describe('buildReviewPrompt', () => {
   it('deve incluir seções de análise', () => {
     const prompt = buildReviewPrompt('teste');
     expect(prompt).toContain('Resumo');
-    expect(prompt).toContain('Pontos positivos');
+    expect(prompt).toContain('O que está bem resolvido');
     expect(prompt).toContain('Pontos de atenção');
-    expect(prompt).toContain('Sugestões');
+    expect(prompt).toContain('Testes que faltam');
   });
 
   it('deve instruir a não modificar código', () => {
     const prompt = buildReviewPrompt('teste');
-    expect(prompt).toContain('NÃO modifique código');
+    expect(prompt).toContain('não reescreva o código');
   });
 });
 

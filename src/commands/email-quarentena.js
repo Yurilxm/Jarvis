@@ -3,11 +3,11 @@ import { parseArgs } from 'node:util';
 import { confirm, input } from '@inquirer/prompts';
 import { classifyAll } from '../email/classify.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
-import { diagnose, ensureContact, INSTALL_STEPS } from '../email/extension-status.js';
+import { diagnose, ensureContact, INSTALL_STEPS, installedState } from '../email/extension-status.js';
 import { approveMove, approveUndo, cancelPending, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
 import { safeText, summarizeMessages } from '../email/report.js';
 import { loadRules } from '../email/rules.js';
-import { findInbox, readUnread } from '../email/thunderbird.js';
+import { findInbox, listProfiles, readUnread, thunderbirdRoot } from '../email/thunderbird.js';
 import { printBox, info, success, spinner, warn, dim, blank, chalk, muted } from '../ui.js';
 
 const RESULT_WAIT_MS = 150 * 1000;
@@ -60,15 +60,20 @@ function showStatus() {
 /** Só segue com a extensão respondendo agora. Explica cada motivo separado. */
 async function connected() {
   requireTerminal();
+  if (installedState(listProfiles(thunderbirdRoot())) === 'antiga') {
+    warn('A extensão instalada no Thunderbird é antiga e para de responder quando ele é reaberto. Nada foi movido.');
+    dim('  Instale a nova por cima: jarvis email quarentena --instalar');
+    process.exitCode = 1;
+    return false;
+  }
   let spin;
   const state = await ensureContact({
-    askOpen: () => confirm({ message: 'O Thunderbird está fechado, e é ele quem move. Abrir agora?', default: true }),
-    onWait: () => { spin = spinner('Esperando a extensão do Thunderbird responder (até 2 minutos)...'); spin.start(); },
+    onWait: () => { spin = spinner('Abrindo o Thunderbird, se preciso, e esperando a extensão responder...'); spin.start(); },
   });
   spin?.stop();
   if (state === 'conectada') return true;
   warn({
-    fechado: 'O Thunderbird está fechado. Nada foi movido.',
+    fechado: 'O Thunderbird foi fechado. Nada foi movido.',
     'nao-abriu': 'Não achei o Thunderbird para abrir. Abra-o e rode de novo. Nada foi movido.',
     'sem-contato': 'O Thunderbird está aberto, mas a extensão não respondeu. Nada foi movido. Feche e abra o Thunderbird e tente de novo.',
   }[state]);

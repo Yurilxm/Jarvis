@@ -19,7 +19,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 1. `src/cli.js`: ramo em `main()` e linha em `showHelpText()`.
 2. `src/commands/menu.js`: catálogo, resumo e rótulo.
 3. `src/cli-routing.js`: alias, se houver (o teste de rotas lista todos).
-4. `src/voice/intents.js`: frases. Se pedir confirmação ou digitação, `window: true`.
+4. `src/voice/intents.js`: frases. Se pedir confirmação ou digitação, `window: true`. Inclua jeitos naturais de pedir em `tests/voice/frases-naturais.js` (o teste cobra).
 5. `src/voice/tts-summaries.js`: resumo falado. `tests/voice/respostas.test.js` percorre o catálogo.
 
 ## Arquitetura
@@ -35,6 +35,10 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/workspace/actions.js`: lista fechada de ações por projeto (painel e `jarvis projeto`). O navegador manda só nomes, nunca caminho ou argumento.
 - `src/workspace/mention.js` (nome de projeto na fala, pelo som) e `details.js` (README, branches, commits; só leitura).
 - `src/painel/version.js`: detecta painel aberto antes de uma atualização. `commands.js`: o que o quadro pode executar; comando novo pergunta antes até entrar em `READ_ONLY`.
+- `src/ai/project-brief.js`: o que review, docs, ux e analyze mandam à IA (regras do projeto, roteiro por stack, código por risco, sem segredos). Melhorias de roteiro entram em `CHECKLISTS`, sem citar falhas abertas de projetos reais.
+- `src/painel/together.js`: "Jarvis" abre painel, Thunderbird e fcc-server. `src/voice/system.js`: abre e fecha por voz. Nos testes, passe `system` falso: o de verdade fecha programas do usuário.
+- `src/painel/brands.js` e `web/marcas.js`: ícone por domínio do remetente, sem internet e nunca para remetente suspeito.
+- `src/email/extensao/`: página de eventos. Ouvinte novo é registrado na carga do arquivo; alarmes somem quando o Thunderbird fecha. Mudou, suba a versão: o usuário precisa reinstalar.
 - `src/phonebox.js`: envio ao celular, mão única e desligado por padrão. Só contagens e avisos sem conteúdo.
 - `src/checkup.js`: verificações do dia, usadas por `jarvis checkup` e pelo cartão "Hoje".
 

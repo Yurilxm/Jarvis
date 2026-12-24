@@ -64,6 +64,7 @@ export class VoiceSession {
    *   transcribe: (wavPath: string, opts: { signal: AbortSignal }) => Promise<string>,
    *   handle: (text: string, opts: object) => Promise<{ action: string, items?: string[] }>,
    *   speak: (text: string, opts?: object) => { promise: Promise<boolean>, cancel: () => void },
+   *   onWake?: () => void,
    *   chime?: () => void,
    *   greeting: (cfg: object) => string,
    *   readConfig: () => object,
@@ -255,6 +256,7 @@ export class VoiceSession {
         this._setMode("wake");
         if (!this.micError) this._setStatus("aguardando");
         if (!(await this._waitForWake())) continue;
+        this.deps.onWake?.();
         await this._converse();
       }
     } finally {
@@ -417,6 +419,11 @@ export class VoiceSession {
         await this.say(durationMs
           ? `Pausado por ${spokenDuration(durationMs)}.`
           : "Pausado. Para voltar, diga: Jarvis, volta.", { bargeIn: false });
+        break;
+      }
+      // "Deixa eu ler": sai da conversa sem perguntar mais nada
+      if (result.action === "quiet") {
+        await this.say("Tudo bem. É só me chamar.");
         break;
       }
       if (result.action === "cancel") {

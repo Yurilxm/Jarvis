@@ -7,6 +7,7 @@ import { dataPath } from '../config/paths.js';
 
 export const HOST_NAME = 'jarvis_quarentena';
 export const EXTENSION_ID = 'quarentena@jarvis.local';
+export const extensionVersion = () => JSON.parse(fs.readFileSync(path.join(SOURCE, 'manifest.json'), 'utf-8')).version;
 const SOURCE = fileURLToPath(new URL('./extensao/', import.meta.url));
 const HOST_SCRIPT = fileURLToPath(new URL('./native-host.js', import.meta.url));
 

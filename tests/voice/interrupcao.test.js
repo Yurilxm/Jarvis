@@ -122,6 +122,17 @@ describe('sessão', () => {
     expect(ctx.speeches.map((s) => s.text)).toEqual(['resposta de um', 'resposta de dois']);
   });
 
+  test('"deixa eu ler" encerra sem perguntar mais nada; o chamado abre o resto uma vez', async () => {
+    const ctx = setup({ phrases: ['deixa eu ler'], handle: async () => ({ action: 'quiet' }), config: { greetOnWake: false, followUpEnabled: true } });
+    live.session.deps.onWake = jest.fn();
+    await ctx.wake();
+    (await ctx.speech('Tudo bem. É só me chamar.')).finish();
+    await tick(40);
+    expect(live.session.deps.onWake).toHaveBeenCalledTimes(1);
+    expect(ctx.speeches).toHaveLength(1);
+    expect(ctx.captures).toHaveLength(1);
+  });
+
   test('"para" só cala; o eco da própria fala é descartado', async () => {
     const handle = jest.fn(async (t, { speak }) => { await speak(`agora a resposta de ${t}`); return { action: 'done' }; });
     const ctx = setup({ phrases: ['um', 'Jarvis, para.', 'dois', 'agora a resposta'], handle, config: { greetOnWake: false } });

@@ -1,9 +1,8 @@
 import { parseArgs } from 'node:util';
-import { confirm, input, search, select } from '@inquirer/prompts';
+import { input, search, select } from '@inquirer/prompts';
 import { describeStop, fccStatus, startFcc } from '../ai/fcc.js';
 import { MODES, prepareTask, runAgent } from '../workspace/agent.js';
 import { findProject, listWorkspace, projectState } from '../workspace/projects.js';
-import { readVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, warn, dim, blank, chalk } from '../ui.js';
 
 async function chooseProject(text, projects) {
@@ -64,8 +63,7 @@ export async function runAgente(args) {
     return info('Agente não aberto.');
   }
   if (!(await fccStatus()).online) {
-    warn(`O fcc-server está parado. ${describeStop()}`);
-    if (!readVoiceConfig().fccAutoStart && !(await confirm({ message: 'Iniciar agora em segundo plano?', default: true }))) return info('Agente não aberto.');
+    dim(`  O fcc-server está parado. ${describeStop()}`);
     info('Iniciando o fcc-server...');
     await startFcc();
   }

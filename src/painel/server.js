@@ -15,12 +15,13 @@ const COOKIE = 'jarvis_painel';
 const MAX_BODY = 16 * 1024;
 const HEARTBEAT_MS = 20000;
 const FOCUS_MS = 15 * 60 * 1000;
-const SCREENS = new Set(['comandos', 'projeto']);
+const SCREENS = new Set(['comandos', 'projeto', 'readme']);
 
 const web = (name) => new URL(`./web/${name}`, import.meta.url);
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/marcas.js': ['marcas.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 
@@ -72,12 +73,13 @@ async function readJson(req) {
  *   projectAction?: (nome: string, acao: string) => object|null,
  *   startAI?: () => Promise<void>,
  *   projectDetails?: (nome: string) => Promise<object|null>,
+ *   readme?: (nome: string) => { texto: string, cortado: boolean }|null,
  *   command?: (id: string) => object|null,
  *   info?: () => { projeto: string, ia: string },
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, info = () => ({ projeto: '', ia: '' }) }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }) }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Set();
@@ -85,6 +87,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   const focus = () => (openEmail && Date.now() - openEmail.at < FOCUS_MS ? openEmail.uid : null);
   const show = ({ tela, nome }) => {
     if (!SCREENS.has(tela)) return false;
+    if (tela === 'readme') { // entra na conversa, para ler com calma
+      const doc = readme(String(nome ?? ''));
+      if (!doc) return false;
+      hub.addReading(`README · ${nome}`, doc);
+      return streams.size > 0;
+    }
     broadcast('mostrar', { tela, nome: String(nome ?? '').slice(0, 200) });
     return streams.size > 0;
   };
@@ -118,9 +126,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       return json(res, 200, { ok: true });
     }
 
-    if (req.method === 'POST' && (url.pathname === '/interno/mostrar' || url.pathname === '/interno/foco')) {
+    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas'].includes(url.pathname)) {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const body = await readJson(req);
+      if (url.pathname === '/interno/janelas') {
+        if (body.fechar === true) broadcast('fechar', {});
+        return json(res, 200, { abertas: streams.size });
+      }
       return json(res, 200, url.pathname === '/interno/foco' ? { email: focus() } : { visto: show(body) });
     }
 
@@ -158,6 +170,11 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         const details = await projectDetails(url.searchParams.get('nome') ?? '');
         if (!details) throw new HttpError(404, 'Não achei esse projeto. Atualize a lista.');
         return json(res, 200, details);
+      }
+      if (url.pathname === '/api/readme') {
+        const doc = readme(url.searchParams.get('nome') ?? '');
+        if (!doc) throw new HttpError(404, 'Este projeto não tem README, ou ele está vazio.');
+        return json(res, 200, doc);
       }
       const card = url.pathname.match(/^\/api\/cartao\/(\w+)$/)?.[1];
       if (card && Object.hasOwn(cards, card)) {

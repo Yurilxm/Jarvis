@@ -11,6 +11,29 @@
     return node;
   };
 
+  // ─── Ícone do remetente ───────────────────────────────────────────────
+
+  const svg = (tag, props, ...filhos) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(props)) node.setAttribute(k, v);
+    node.append(...filhos);
+    return node;
+  };
+  const claro = (cor) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16)); return r * 0.3 + g * 0.59 + b * 0.11 > 150; };
+  const TONS = ['#2b5c6b', '#5b4a7d', '#7a4b3a', '#3d6648', '#746030', '#6b3f5c', '#3f5583'];
+
+  /** Marca conhecida, ou as iniciais do nome numa cor fixa por remetente. */
+  function icone(marca, nome) {
+    const quadro = (cor, ...dentro) => svg('svg', { viewBox: '0 0 36 36', class: 'icone', 'aria-hidden': 'true' }, svg('rect', { width: 36, height: 36, rx: 6, fill: cor }), ...dentro);
+    const [cor, desenho] = (marca && Object.hasOwn(MARCAS, marca) && MARCAS[marca]) || [];
+    if (cor) return quadro(cor, svg('path', { d: desenho, fill: claro(cor) ? '#111a20' : '#fff', transform: 'translate(8 8) scale(.8333)' }));
+    const palavras = nome.match(/[\p{L}\p{N}]+/gu) ?? ['?'];
+    const letras = (palavras[0][0] + (palavras[1]?.[0] ?? '')).toUpperCase();
+    const soma = [...nome.toLowerCase()].reduce((s, c) => (s * 31 + c.codePointAt(0)) % 9973, 7);
+    return quadro(TONS[soma % TONS.length], svg('text', { x: 18, y: 23, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 600, fill: '#fff' }, letras));
+  }
+  const TIPOS = { 'segurança da conta': 'grave', 'automação falhou': 'alerta', 'pagamento ou assinatura': 'alerta', 'compromisso ou prazo': 'prazo' };
+
   const numero = new Intl.NumberFormat('pt-BR');
   const dia = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
   const hora = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -78,7 +101,69 @@
   const lista = $('conversa');
   const itens = new Map();
 
+  // ─── README na tela ───────────────────────────────────────────────────
+
+  const TRECHO = /(`[^`]+`|\*\*[^*]+\*\*|!?\[[^\]]*\]\([^)]*\))/;
+  function trechos(texto) {
+    if (texto.length > 3000) return [texto];
+    return texto.replace(/<\/?[a-z][^<>]*>/gi, '').split(TRECHO).filter(Boolean).map((t) => {
+      if (/^`[^`]+`$/.test(t)) return el('code', { texto: t.slice(1, -1) });
+      if (/^\*\*[^*]+\*\*$/.test(t)) return el('strong', { texto: t.slice(2, -2) });
+      const link = t.match(/^(!?)\[([^\]]*)\]\(\s*<?([^\s>)]*)/);
+      if (!link) return t;
+      if (link[1]) return link[2] ? `[imagem: ${link[2]}]` : '';
+      return /^https?:\/\//i.test(link[3]) ? el('a', { href: link[3], title: link[3], target: '_blank', rel: 'noopener noreferrer', texto: link[2] || link[3] }) : link[2];
+    });
+  }
+
+  /** Markdown simples: títulos, listas, tabelas, código e parágrafos. HTML vira texto. */
+  function documento({ texto, cortado }) {
+    const linhas = texto.replace(/<!--[\s\S]*?-->/g, '').split('\n');
+    const saida = [];
+    let solto = [];
+    const fechar = () => {
+      const junto = trechos(solto.join(' ')).filter(Boolean);
+      if (junto.length) saida.push(el('p', {}, ...junto));
+      solto = [];
+    };
+    for (let i = 0; i < linhas.length; i++) {
+      const l = linhas[i];
+      const cerca = l.match(/^\s*(```|~~~)/)?.[1];
+      if (cerca) {
+        fechar();
+        const codigo = [];
+        while (++i < linhas.length && !linhas[i].trimStart().startsWith(cerca)) codigo.push(linhas[i]);
+        saida.push(el('pre', { texto: codigo.join('\n') }));
+      } else if (/^#{1,6}\s/.test(l)) {
+        fechar();
+        const nivel = l.match(/^#+/)[0].length;
+        saida.push(el(nivel < 3 ? 'h3' : 'h4', {}, ...trechos(l.replace(/^#+\s+/, ''))));
+      } else if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
+        fechar();
+        const itens = [];
+        for (; i < linhas.length && /^\s*([-*+]|\d+[.)])\s+|^\s{2,}\S/.test(linhas[i]) && !/^\s*(```|~~~)/.test(linhas[i]); i++) {
+          const marca = linhas[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+          if (marca) itens.push([marca[1].length > 1, /\d/.test(marca[2]) ? marca[2] : '•', marca[3]]);
+          else itens.at(-1)[2] += ` ${linhas[i].trim()}`;
+        }
+        i -= 1;
+        saida.push(el('ul', { classe: 'lista' }, ...itens.map(([dentro, marca, t]) => el('li', { classe: dentro ? 'dentro' : '' }, el('span', { classe: 'marca', texto: marca }), el('span', {}, ...trechos(t))))));
+      } else if (/^\s*\|.*\|\s*$/.test(l)) {
+        fechar();
+        const celulas = [];
+        for (; i < linhas.length && /^\s*\|/.test(linhas[i]); i++) if (!/^[\s|:-]+$/.test(linhas[i])) celulas.push(linhas[i].trim().replace(/^\||\|$/g, '').split('|'));
+        i -= 1;
+        saida.push(el('div', { classe: 'tabela' }, el('table', {}, ...celulas.map((cs, n) => el('tr', {}, ...cs.map((c) => el(n ? 'td' : 'th', {}, ...trechos(c.trim()))))))));
+      } else if (!l.trim() || /^\s*([-*_=]\s*){3,}$/.test(l)) fechar();
+      else solto.push(l.replace(/^\s*>\s?/, '').trim());
+    }
+    fechar();
+    if (cortado) saida.push(el('p', { classe: 'nota', texto: 'O arquivo é maior: aqui está só o começo.' }));
+    return el('div', { classe: 'documento' }, ...saida);
+  }
+
   function montar(m) {
+    if (m.de === 'leitura') return el('li', { classe: 'leitura' }, el('details', { open: true }, el('summary', { texto: m.titulo }), documento(m)));
     if (m.de === 'saida') {
       return el('li', { classe: 'saida' }, el('details', {}, el('summary', { texto: `Ver resultado de ${m.titulo ?? 'comando'}` }), el('pre', { texto: m.texto })));
     }
@@ -99,7 +184,10 @@
     else {
       lista.querySelector('.vazio')?.remove();
       lista.append(novo);
-      lista.scrollTop = lista.scrollHeight;
+      // Documento: mostra o começo; o resto: a mensagem mais nova. A fala seguinte não tira o texto da vista
+      const lendo = m.de === 'jarvis' && novo.previousElementSibling?.classList.contains('leitura');
+      if (m.de === 'leitura') lista.scrollTop = novo.offsetTop - lista.offsetTop;
+      else if (!lendo) lista.scrollTop = lista.scrollHeight;
     }
     itens.set(m.id, novo);
   }
@@ -139,6 +227,7 @@
     if (tela === 'comandos') abrirComandos();
     else abrirProjeto(nome);
   });
+  eventos.addEventListener('fechar', () => window.close());
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
     $('voz').setAttribute('class', 'voz problema');
@@ -177,6 +266,7 @@
   let pedidoAtual = 0;
 
   function abrirGaveta(titulo, ...conteudo) {
+    $('gaveta-icone').replaceChildren();
     $('gaveta-titulo').textContent = titulo;
     $('gaveta-corpo').replaceChildren(...conteudo);
     $('gaveta-corpo').scrollTop = 0;
@@ -200,6 +290,7 @@
         el('div', { classe: 'mensagem', texto: m.texto || 'Este e-mail não tem texto, só imagens ou anexos.' }),
         ...(m.cortado ? [el('p', { classe: 'nota', texto: 'O texto foi cortado por ser muito longo.' })] : []),
         el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Para tirar da entrada, peça “tira esse e-mail da entrada”: uma janela pede a confirmação.' }));
+      $('gaveta-icone').replaceChildren(icone(m.marca, m.nome || m.endereco));
     } catch (err) {
       if (meu === pedidoAtual) abrirGaveta('E-mail', el('p', { classe: 'aviso', texto: err.message }));
     }
@@ -218,6 +309,15 @@
       } catch (err) { erro.textContent = err.message; }
     };
     const botoes = el('div', { classe: 'acoes-projeto' }, ...acoes.map((a) => el('button', { type: 'button', classe: 'contorno', onclick: agir(a.id) }, el('strong', { texto: a.titulo }), el('span', { texto: a.detalhe }))));
+    const lerReadme = async () => {
+      const este = ++pedidoAtual;
+      try {
+        const doc = await pedir(`/api/readme?nome=${encodeURIComponent(nome)}`);
+        if (este !== pedidoAtual) return;
+        abrirGaveta(`README · ${nome}`, el('button', { type: 'button', classe: 'contorno', texto: 'Voltar ao projeto', onclick: () => abrirProjeto(nome) }), documento(doc));
+      } catch (err) { erro.textContent = err.message; }
+    };
+    botoes.prepend(el('button', { type: 'button', classe: 'contorno', onclick: lerReadme }, el('strong', { texto: 'Ler README' }), el('span', { texto: 'O arquivo inteiro, aqui mesmo' })));
     const detalhes = el('div', {}, el('p', { classe: 'nota', texto: 'Lendo o projeto…' }));
     abrirGaveta(nome, detalhes, secao('Ações', botoes, erro));
     try {
@@ -299,8 +399,16 @@
     ];
   }
 
+  const itemEmail = (m) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => abrirEmail(m.id) },
+    icone(m.marca, m.de),
+    el('span', { classe: 'remetente' }, el('b', { texto: m.de }), el('time', { texto: m.data ? dia.format(m.data) : 'sem data' })),
+    el('strong', { texto: m.assunto }),
+    el('span', { classe: 'etiquetas' }, el('i', { classe: `etiqueta ${TIPOS[m.motivo] ?? ''}`, texto: m.motivo }),
+      ...(m.suspeito ? [el('i', { classe: 'etiqueta grave', texto: 'remetente não confirmado' })] : []),
+      ...(m.iguais > 1 ? [el('i', { classe: 'etiqueta', texto: `${m.iguais} iguais` })] : []))));
+
   const importantes = (d) => [d.importantes.length
-    ? el('ul', {}, ...d.importantes.map((m) => itemBotao(m.assunto, [m.de, m.data ? dia.format(m.data) : 'sem data', m.motivo, ...(m.iguais > 1 ? [`${m.iguais} iguais`] : [])].join(' · '), '', () => abrirEmail(m.id))))
+    ? el('ul', {}, ...d.importantes.map(itemEmail))
     : el('p', { texto: 'Nenhum e-mail importante sem ler.' })];
 
   const tarefas = (d) => [
@@ -323,7 +431,7 @@
     `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p.nome))))];
 
   // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
-  const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
+  const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['README do projeto', 'mostra o readme'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
   $('atalhos').append(...ATALHOS.map(([rotulo, frase]) => el('button', { type: 'button', classe: 'contorno', texto: rotulo, onclick: () => enviar(frase) })));
 
   const LUZES = { ok: 'funcionando', atencao: 'atenção', desligado: 'desligado' };

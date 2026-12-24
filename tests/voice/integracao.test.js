@@ -60,6 +60,6 @@ test('script de startup usa caminhos completos e registra falha', () => {
   const vbs = buildStartupScript({ nodePath: 'C:\\n\\node.exe', cliPath: 'C:\\José "x"\\cli.js', logPath: 'C:\\l\\voz.log' });
   expect(vbs).toContain('nodePath = "C:\\n\\node.exe"');
   expect(vbs).toContain('José ""x""');
-  expect(vbs).toContain('voz --wake');
+  expect(vbs).toContain('painel --sem-navegador --voz --avisos');
   expect(vbs).toContain('nao iniciou');
 });

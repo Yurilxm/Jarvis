@@ -135,26 +135,14 @@ export async function prReview(prNumber) {
 
   console.log(chalk.blue(`${logSymbols.info} Enviando para IA analisar...`));
 
-  const prompt = `Você é um revisor de código sênior. Analise esta Pull Request e forneça um resumo em português.
-
-Título da PR: ${pr.title}
-Descrição: ${pr.body || 'Sem descrição'}
-Branch: ${pr.head.ref} → ${pr.base.ref}
-
-Diff:
-\`\`\`
-${sanitized.substring(0, 15000)}
-\`\`\`
-
-Responda em português, de forma clara e direta:
-
-1. Resumo: O que esta PR faz? (2-3 frases)
-2. Impacto: Quais áreas do código são afetadas?
-3. Riscos: Há algo que parece arriscado ou que merece atenção?
-4. Testes: Que tipo de teste seria bom fazer antes de aprovar?
-5. Arquivos importantes: Quais arquivos têm as mudanças mais relevantes?
-
-NÃO diga se a PR deve ser aprovada ou não. Apenas analise.`;
+  // As regras do projeto só valem se a PR é do repositório desta pasta, que é o caso aqui
+  const { text, left } = fitDiff(sanitized, 80000);
+  if (left.length) console.warn(chalk.yellow(`${logSymbols.warning} Fora da análise, por tamanho: ${left.join(', ')}`));
+  const prompt = buildReviewPrompt(text, {
+    brief: buildProjectBrief(process.cwd(), { only: 'nenhum' }),
+    left,
+    pr: { title: pr.title, body: sanitizeDiff((pr.body ?? '').slice(0, 4000)).sanitized, branches: `${pr.head.ref} → ${pr.base.ref}` },
+  });
 
   let analysis;
   try {

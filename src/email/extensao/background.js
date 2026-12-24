@@ -106,6 +106,10 @@ async function check() {
   }
 }
 
+// O Thunderbird esquece os alarmes ao fechar e só carrega esta página se algo
+// a chamar. Sem estes dois, a extensão funcionava só na sessão da instalação.
+messenger.runtime.onStartup.addListener(check);
+messenger.runtime.onInstalled.addListener(check);
 messenger.alarms.onAlarm.addListener(check);
 messenger.alarms.create('jarvis', { periodInMinutes: 1 });
 check();

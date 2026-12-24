@@ -18,9 +18,10 @@ import { copyToClipboard } from "../transcribe/clipboard.js";
 import { openUrl } from "./open-url.js";
 import { emailCard } from "../painel/cards.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
-import { projectDetails, readReadme } from "../workspace/details.js";
+import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
 import { findMention } from "../workspace/mention.js";
 import { listWorkspace } from "../workspace/projects.js";
+import { systemAction } from "./system.js";
 import { interpretWithAI, isAssistantEnabled, needsConfirmation, rememberTurn } from "./assistant.js";
 import {
   printBox,
@@ -73,7 +74,7 @@ async function speakAndWait(text) {
 
 /**
  * @typedef {{
- *   action: "none"|"unknown"|"cancel"|"pause"|"done"|"error"|"cancelled"|"confirm",
+ *   action: "none"|"unknown"|"cancel"|"pause"|"quiet"|"done"|"error"|"cancelled"|"confirm",
  *   intent?: string,
  *   items?: string[],
  *   match?: object,
@@ -162,6 +163,27 @@ export function retarget(text, pending, projects = workspaceProjects()) {
 
 const currentProject = (cwd) => ({ name: path.basename(cwd), path: cwd });
 
+/** "Lê para mim" fala o resumo. Mostrar é o padrão: um README não foi feito para ser ouvido. */
+function wantsAloud(text) {
+  const t = normalize(text).replace(/\b(para|pra) (eu|mim) (ler|ver|lendo)\b/g, " ");
+  return /\b(le|leia|ler|lendo|resume|resuma|resumo|fala|fale|conta|diz)\b/.test(t) && !/\b(nao|sem) (precisa |quero que )?(ler|le|leia|falar|fale|lendo)\b/.test(t);
+}
+
+async function showReadme(project, speak, show) {
+  const doc = fullReadme(project.path);
+  if (!doc) {
+    await speak(`O projeto ${project.name} não tem README, ou ele está vazio.`);
+    return "done";
+  }
+  if (await show({ tela: "readme", nome: project.name })) {
+    await speak(`Coloquei o README do ${project.name} aqui na conversa.`);
+    return "done";
+  }
+  console.log(doc.texto);
+  await speak(`O painel está fechado. Diga: abre o painel, e peça de novo o README do ${project.name}.`);
+  return "done";
+}
+
 async function speakReadme(project, speak) {
   const readme = readReadme(project.path);
   if (!readme?.summary) {
@@ -248,6 +270,7 @@ export async function executeIntent(match, opts = {}) {
     show = showInPanel,
     focus = panelEmail,
     emails = emailCard,
+    system = systemAction,
   } = opts;
   const cwd = match.project?.path ?? opts.cwd ?? process.cwd();
   const cfg = readRuntimeVoiceConfig();
@@ -260,7 +283,16 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
   if (argv[0] === "__emails__") return { action: await speakEmails(speak, emails), intent };
   if (argv[0] === "__remove_email__") return { action: await removeEmail(speak, focus, openWindow, cwd), intent };
-  if (argv[0] === "__readme__") return { action: await speakReadme(match.project ?? currentProject(cwd), speak), intent };
+  if (argv[0] === "__readme__") {
+    const target = match.project ?? currentProject(cwd);
+    return { action: await (wantsAloud(match.said) ? speakReadme(target, speak) : showReadme(target, speak, show)), intent };
+  }
+  if (argv[0] === "__quiet__") return { action: "quiet", intent };
+  if (argv[0] === "__system__") {
+    const { ok, speech } = await system(argv[1]);
+    await speak(speech);
+    return { action: ok ? "done" : "error", intent };
+  }
   if (argv[0] === "__project__") return { action: await speakProject(match.project ?? currentProject(cwd), speak, show), intent };
   if (argv[0] === "__presence__") {
     await speak("Estou aqui. Pode falar.");
@@ -312,7 +344,7 @@ export async function executeIntent(match, opts = {}) {
   let notice = Promise.resolve();
   const noticeTimer = cfg.slowNotice === false
     ? null
-    : setTimeout(() => { notice = Promise.resolve(speak("Tá rodando, um instante.", { bargeIn: false })).catch(() => {}); }, opts.slowNoticeMs ?? SLOW_NOTICE_MS);
+    : setTimeout(() => { notice = Promise.resolve(speak(match.project ? `Tá rodando no projeto ${match.project.name}, um instante.` : "Tá rodando, um instante.", { bargeIn: false })).catch(() => {}); }, opts.slowNoticeMs ?? SLOW_NOTICE_MS);
 
   let result;
   try {
@@ -326,7 +358,7 @@ export async function executeIntent(match, opts = {}) {
     clearTimeout(noticeTimer);
   }
   await notice;
-  opts.onOutput?.(command, result.lines);
+  opts.onOutput?.(match.project ? `${command} · ${match.project.name}` : command, result.lines);
 
   if (outputMode === "session-window") {
     appendToTerminal(["__TITLE__ " + command, "", "> " + command, "", ...result.lines]);
@@ -364,6 +396,24 @@ export function buildListSpeech(items) {
   return rest > 0 ? `${spoken} E mais ${rest}, que estão na janela.` : spoken;
 }
 
+const TOPIC_MS = 5 * 60 * 1000;
+let topic = { at: 0 };
+export const forgetTopic = () => { topic = { at: 0 }; };
+
+const WRITES_DOCS = /\b(ger\w+|atualiz\w+|cri\w+|escrev\w+|melhor\w+|faz\w*|faca|refa\w+|document\w+)\b/;
+const PUT_HERE = /\b(colo[cq]\w+|bota\w*|poe|ponha|mostr\w+|abr\w+|exib\w+|manda|cade|quero ver|quero ler|le|leia|ler)\b/;
+
+/**
+ * O README é o assunto? Cobre o que o Whisper ouve ("regime") e a continuação
+ * sem o nome: "não precisa ler, só coloca aqui na tela".
+ */
+function aboutReadme(text, project, now) {
+  const t = normalize(text);
+  if (WRITES_DOCS.test(t)) return false;
+  if (/\breadme\b/.test(t) || (project && /\bregime\b/.test(t))) return true;
+  return topic.readme && now - topic.at < TOPIC_MS && tokenize(t).length <= 20 && PUT_HERE.test(t) && /\b(ele|isso|aqui|tela|chat|conversa|terminal|painel|inteiro|completo)\b/.test(t);
+}
+
 /** O que sobra de "abre o projeto X", "como está o projeto X", "é o projeto X". */
 const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entrar|sobre|fala|fale|falar|detalhes|resumo|o que e|o que tem|como (esta|ta|anda)|me (fala|conta)( sobre)?|vai|ir)( (para|pra|em|sobre|o|a))?)?$/;
 
@@ -388,6 +438,7 @@ const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entra
  *   projects?: { name: string, path: string }[],
  *   show?: typeof showInPanel,
  *   focus?: typeof panelEmail,
+ *   system?: typeof systemAction,
  * }} [opts] - `confirmed`: ação já aceita pela pessoa, vinda de um "confirm"
  * @returns {Promise<HandleResult>}
  */
@@ -405,6 +456,14 @@ export async function handleText(text, opts = {}) {
   const { project } = mention;
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
+  const now = Date.now();
+  const recent = now - topic.at < TOPIC_MS ? topic.project : undefined;
+  let target = project;
+  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && aboutReadme(text, project, now)) {
+    match = { ...matchIntent("mostra o readme"), said: text };
+    target ??= recent;
+  }
+  if (target || match.intent) topic = { at: now, project: target ?? recent, readme: match.intent === "project-readme" };
   if (project && !match.intent && PROJECT_QUESTION.test(normalize(stripPoliteness(text)))) match = matchIntent("detalhes do projeto");
   // Rodar no projeto errado seria pior que não rodar
   if (mention.unknown && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
@@ -436,7 +495,7 @@ export async function handleText(text, opts = {}) {
     }
   }
 
-  if (match.intent && project) match = inProject(match, project);
+  if (match.intent && target) match = inProject(match, target);
 
   if (!match.intent) {
     dim("[voz] Nenhum comando reconhecido.");

@@ -31,7 +31,9 @@ async function say(text, { res = result(), ...opts } = {}) {
   const openWindow = jest.fn(() => ({ ok: true, message: 'aberta' }));
   const options = {
     execute: true, hasTerminal: false, cwd: home, interpret: async () => null,
-    speak: async (t) => { spoken.push(t); }, run, openWindow, ...opts,
+    speak: async (t) => { spoken.push(t); }, run, openWindow,
+    // Nunca o de verdade: abriria e fecharia programas de quem roda os testes
+    system: async (id) => ({ ok: true, speech: `feito: ${id}` }), show: async () => true, focus: async () => null, emails: async () => ({ total: 0 }), ...opts,
   };
   let out = await handlers.handleText(text, options);
   if (out.action === 'confirm') out = await handlers.handleText(text, { ...options, confirmed: out.match });
@@ -42,7 +44,7 @@ describe('todo comando do catálogo responde por voz', () => {
   const load = async () => (await import('../../src/voice/intents.js')).SIMPLE_INTENTS;
 
   test('sucesso, erro e saída vazia sempre geram fala', async () => {
-    const silent = new Set(['cancel', 'pause']); // a sessão responde por eles
+    const silent = new Set(['cancel', 'pause', 'quiet']); // a sessão responde por eles
     for (const intent of await load()) {
       if (silent.has(intent.id)) continue;
       for (const res of [result(), result({ lines: [] }), result({ code: 1, lines: [] })]) {
@@ -153,7 +155,7 @@ describe('pesquisa e área de transferência', () => {
     ['Você consegue pesquisar algo no Google para mim? Qual é a temperatura de hoje?', 'web-search', 'Qual é a temperatura de hoje'],
     ['Jarvis, pesquisa receita de bolo no Google', 'web-search', 'receita de bolo'],
     ['Já tá copiado na área de transferência?', 'copy-last', undefined],
-    ['Quantos e-mails eu tenho?', 'email-clean', undefined],
+    ['Quantos e-mails eu tenho?', 'email-list', undefined],
     ['Qual a cotação do dólar hoje?', null, undefined],
   ])('%s → %s', (text, intent, arg) => {
     expect(match(text).intent).toBe(intent);

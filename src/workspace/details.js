@@ -38,8 +38,8 @@ export function summarizeReadme(markdown) {
   return { title: title.slice(0, 120), summary: summary.length > SUMMARY_CHARS ? `${summary.slice(0, SUMMARY_CHARS).replace(/\s+\S*$/, '')}…` : summary };
 }
 
-/** @returns {{ title: string, summary: string }|null} null se não há README */
-export function readReadme(dir) {
+/** README inteiro, para ler na tela. @returns {{ texto: string, cortado: boolean }|null} */
+export function fullReadme(dir) {
   try {
     const name = fs.readdirSync(dir).find((n) => /^readme(\.(md|markdown|txt|rst))?$/i.test(n));
     const file = name && path.join(dir, name);
@@ -47,13 +47,21 @@ export function readReadme(dir) {
     const fd = fs.openSync(file, 'r');
     try {
       const buf = Buffer.alloc(README_BYTES);
-      return summarizeReadme(buf.toString('utf-8', 0, fs.readSync(fd, buf, 0, buf.length, 0)));
+      const size = fs.readSync(fd, buf, 0, buf.length, 0);
+      const texto = buf.toString('utf-8', 0, size).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      return texto.trim() ? { texto, cortado: fs.fstatSync(fd).size > size } : null;
     } finally {
       fs.closeSync(fd);
     }
   } catch {
     return null;
   }
+}
+
+/** @returns {{ title: string, summary: string }|null} null se não há README */
+export function readReadme(dir) {
+  const full = fullReadme(dir);
+  return full && summarizeReadme(full.texto);
 }
 
 /** "ahead 2, behind 1" → "2 à frente, 1 atrás". */

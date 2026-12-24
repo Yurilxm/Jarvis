@@ -1,16 +1,13 @@
 import { isGitRepo, getGitStatus } from '../git/status.js';
 import { getSafeDiff } from '../git/diff.js';
 import { sanitizeDiff, filterSensitiveFiles } from '../commit/sanitize.js';
-import { buildDocsPrompt } from './promptBuilder.js';
+import { buildProjectBrief } from '../ai/project-brief.js';
+import { runGit } from '../workspace/git-info.js';
+import { buildDocsPrompt, lostHeadings, unwrapDocument } from './promptBuilder.js';
 import { askAI } from '../ai/client.js';
 import { confirm, input } from '@inquirer/prompts';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  getDirectoryTree,
-  getKeyFilesByModule,
-  readFileContent,
-} from '../utils/project-reader.js';
 import {
   printBanner,
   printBox,
@@ -27,8 +24,17 @@ import {
   accent,
 } from '../ui.js';
 
-const MAX_DIFF_SIZE = 15000;
-const MAX_CONTEXT_CHARS = 50000;
+const MAX_DIFF_SIZE = 40000;
+const MAX_CONTEXT_CHARS = 90000;
+const MAX_COMMITS = 80;
+
+/** Commits desde a última versão: o changelog não depende só do que está sem commit. */
+async function recentCommits(root) {
+  const git = (args) => runGit(root, args).then((s) => s.trim(), () => '');
+  const tag = await git(['describe', '--tags', '--abbrev=0']);
+  const log = await git(['log', `-${MAX_COMMITS}`, '--no-merges', '--date=short', '--format=%h %ad %s', ...(tag ? [`${tag}..HEAD`] : [])]);
+  return log && `${tag ? `Desde a versão ${tag}` : `Últimos ${MAX_COMMITS}, no máximo`}:\n${sanitizeDiff(log).sanitized}`;
+}
 
 /**
  * Fluxo de geração de documentação.
@@ -53,108 +59,41 @@ export async function runDocsFlow(docType = 'readme') {
   let diffToUse = '';
   let projectContext = '';
 
-  // Se for README e não houver alterações no Git, gerar documentação a partir
-  // da estrutura do projeto (árvore + arquivos principais).
-  if (docType === 'readme' && uniqueFiles.length === 0) {
-    const rootDir = process.cwd();
-    const projectName = path.basename(rootDir);
-    const tree = getDirectoryTree(rootDir, 4);
+  const commits = await recentCommits(process.cwd());
+  if (docType === 'changelog' && uniqueFiles.length === 0 && !commits) {
+    info('Nenhuma alteração detectada. Changelog não será atualizado.');
+    return;
+  }
 
-    const autoKeyFiles = getKeyFilesByModule(rootDir, [
-      '.js', '.jsx', '.ts', '.tsx', '.html', '.css', '.scss', '.less',
-      '.json', '.md', '.py', '.php', '.rb', '.go', '.java', '.cs',
-      '.sql', '.yml', '.yaml', '.env.example', '.txt',
-    ]);
-
-    // Arquivos importantes que costumam revelar stack, scripts e configurações
-    // e que podem não aparecer entre os maiores arquivos detectados automaticamente.
-    const importantFileNames = [
-      'package.json',
-      'requirements.txt',
-      'pyproject.toml',
-      'Pipfile',
-      'Pipfile.lock',
-      'Dockerfile',
-      'docker-compose.yml',
-      'docker-compose.yaml',
-      '.env.example',
-      '.gitignore',
-      'LICENSE',
-      'manage.py',
-    ];
-
-    const importantFiles = [];
-    for (const name of importantFileNames) {
-      const filePath = path.join(rootDir, name);
-      if (!fs.existsSync(filePath)) continue;
-
-      try {
-        const stats = fs.statSync(filePath);
-        if (stats.isFile() && stats.size < 200 * 1024) {
-          importantFiles.push({ path: filePath, size: stats.size });
-        }
-      } catch {
-        // ignora arquivo inacessível
-      }
-    }
-
-    // Junta importantes + detectados, sem duplicar caminhos.
-    const contextFiles = [...importantFiles];
-    for (const file of autoKeyFiles) {
-      if (!contextFiles.some((f) => f.path === file.path)) {
-        contextFiles.push(file);
-      }
-    }
-
-    const finalFiles = contextFiles.slice(0, 30);
-
-    let filesContent = '';
-    let totalChars = tree.length;
-
-    for (const file of finalFiles) {
-      const content = readFileContent(file.path);
-      const sanitized = sanitizeDiff(content).sanitized;
-      const chunk = `\n### ${path.relative(rootDir, file.path)} (${file.size} bytes)\n\`\`\`\n${sanitized}\n\`\`\`\n`;
-      if (totalChars + chunk.length > MAX_CONTEXT_CHARS) break;
-      filesContent += chunk;
-      totalChars += chunk.length;
-    }
-
-    projectContext = `Projeto: ${projectName}\n\n## Estrutura de diretórios\n${tree}\n\n## Arquivos principais\n${filesContent}`;
-    info('Nenhuma alteração detectada. Gerando documentação baseada na estrutura do projeto...');
-  } else {
-    // Se for changelog sem alterações, não faz sentido gerar/atualizar.
-    if (docType === 'changelog' && uniqueFiles.length === 0) {
-      info('Nenhuma alteração detectada. Changelog não será atualizado.');
-      return;
-    }
-
+  if (uniqueFiles.length > 0) {
     const { safe } = filterSensitiveFiles(uniqueFiles);
-
-    const safeSet = new Set(safe.length > 0 ? safe : uniqueFiles);
-    const safeUntracked = status.untracked.filter((f) => safeSet.has(f));
-    const safeTracked = (safe.length > 0 ? safe : uniqueFiles).filter((f) => !safeUntracked.includes(f));
-
-    const rawDiff = getSafeDiff({ tracked: safeTracked, untracked: safeUntracked });
-    const { sanitized } = sanitizeDiff(rawDiff);
-
+    const safeUntracked = status.untracked.filter((f) => safe.includes(f));
+    const safeTracked = safe.filter((f) => !safeUntracked.includes(f));
+    const { sanitized } = sanitizeDiff(safe.length ? getSafeDiff({ tracked: safeTracked, untracked: safeUntracked }) : '');
     diffToUse = sanitized.substring(0, MAX_DIFF_SIZE);
+  }
+
+  // O README descreve o projeto todo, então o código vai mesmo quando há alterações.
+  if (docType === 'readme') {
+    info('Lendo o projeto...');
+    const brief = buildProjectBrief(process.cwd(), { maxChars: MAX_CONTEXT_CHARS, perFile: 7000, numbers: false });
+    projectContext = `Projeto: ${brief.name}\nArquivos de teste: ${brief.tests}\n\n## Regras do projeto\n${brief.guidelines || 'nenhuma'}\n\n## Arquivos\n${brief.tree}\n\n## Código principal\n${brief.code}`;
   }
 
   // Se o arquivo já existe, incluir conteúdo atual no prompt para atualização
   let existingContent = '';
   if (fs.existsSync(outputPath)) {
-    existingContent = fs.readFileSync(outputPath, 'utf-8');
+    existingContent = sanitizeDiff(fs.readFileSync(outputPath, 'utf-8').replace(/\r\n?/g, '\n')).sanitized;
   }
 
-  const prompt = buildDocsPrompt(diffToUse, docType, existingContent, projectContext);
+  const prompt = buildDocsPrompt(diffToUse, docType, existingContent, projectContext, { commits, today: new Date().toLocaleDateString('pt-BR') });
 
   // Gerar proposta
   let docContent;
   const gen = spinner(`Gerando ${outputFile}...`);
   gen.start();
   try {
-    docContent = await askAI(prompt);
+    docContent = unwrapDocument(await askAI(prompt));
     gen.succeed('Documentação gerada.');
   } catch (err) {
     gen.fail('Erro ao comunicar com a IA');
@@ -207,6 +146,10 @@ export async function runDocsFlow(docType = 'readme') {
       printBox(docContent, { title: `novo: ${outputFile}`, borderColor: 'green' });
     }
 
+    const lost = lostHeadings(existingContent, docContent);
+    if (lost.length) warn(`Seções do documento atual que não aparecem na versão nova: ${lost.slice(0, 12).join('; ')}`);
+    if (docContent.includes('[REMOVIDO - CONTEÚDO SENSÍVEL]')) warn('A versão nova traz a marca de conteúdo removido. Confira antes de salvar.');
+
     const action = await input({
       message: 'O que deseja fazer? (a)provar e salvar / (e)ditar / (g)erar novamente / (c)ancelar',
       validate: (value) => {
@@ -239,7 +182,7 @@ export async function runDocsFlow(docType = 'readme') {
       const regen = spinner('Gerando novamente...');
       regen.start();
       try {
-        docContent = await askAI(prompt);
+        docContent = unwrapDocument(await askAI(prompt));
         regen.succeed('Nova versão gerada.');
       } catch (err) {
         regen.fail('Erro');

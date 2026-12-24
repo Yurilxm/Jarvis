@@ -9,12 +9,13 @@ import { isAssistantEnabled } from '../voice/assistant.js';
 import { startFcc, usesFcc } from '../ai/fcc.js';
 import { isPhoneboxEnabled, pushMailAlert, pushSummary } from '../phonebox.js';
 import { PROJECT_ACTIONS, resolveAction } from '../workspace/actions.js';
-import { projectDetails } from '../workspace/details.js';
+import { fullReadme, projectDetails } from '../workspace/details.js';
 import { listCommands, resolveCommand } from '../painel/commands.js';
 import { codeStamp } from '../painel/version.js';
 import { listWorkspace } from '../workspace/projects.js';
 import { cached, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
+import { openTogether } from '../painel/together.js';
 import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launch.js';
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
@@ -82,18 +83,23 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir] [--junto]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
   const open = !values['sem-navegador'];
+
+  if (values.junto) {
+    const opened = await openTogether();
+    return info(opened.length ? `Aberto: ${opened.join(', ')}.` : 'Já estava tudo aberto.');
+  }
 
   if (values.abrir) {
     const flags = [...(values.voz ? ['--voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
@@ -130,6 +136,10 @@ export async function runPainel(args) {
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);
       return project ? projectDetails(project) : null;
+    },
+    readme: (nome) => {
+      const project = listWorkspace().find((p) => p.name === nome);
+      return project ? fullReadme(project.path) : null;
     },
     command: resolveCommand,
   });

@@ -10,7 +10,11 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
-- Quarentena: com o Thunderbird fechado, o `--confirmar` oferece abri-lo e espera a extensão. O `--status` não diz mais "pronto" com base em contato antigo.
+- Quarentena: a extensão só funcionava na sessão em que foi instalada. Exige instalar a versão 1.0.2.
+- Voz: projeto entre aspas na transcrição era ignorado, e o comando rodava no projeto atual.
+- Voz: a IA dizia "vou gerar" sem fazer nada. Agora avisa que não entendeu.
+- Painel: o botão "Fechar" quebrava em duas linhas em e-mails com assunto longo.
+- Quarentena: com o Thunderbird fechado, o `--confirmar` o abre e espera a extensão. O `--status` não diz mais "pronto" com base em contato antigo.
 - Painel: aberto antes de uma atualização, dava erro ao abrir e-mails. Agora avisa e é reaberto pelo `--abrir`.
 - Leitura de e-mail continua funcionando logo depois de o Thunderbird compactar a pasta.
 - Voz: "quais e-mails eu tenho?" mostrava tarefas do Jira, e o nome do projeto na frase era ignorado.
@@ -32,6 +36,11 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- "Jarvis" abre o painel, o Thunderbird e o servidor de IA; fechar também é por voz.
+- Painel: ícone do remetente e motivo colorido nos e-mails; README inteiro no projeto e na conversa.
+- `jarvis review projeto`: avaliação do projeto inteiro.
+- Revisão, documentação, UX e análise com regras do projeto, roteiro por stack e exigência de prova.
+- Voz: muito mais jeitos naturais de pedir cada comando.
 - Painel: quadro de comandos e detalhes do projeto (README, branches e commits).
 - Voz: falar por cima interrompe a fala.
 - Voz: nomes dos projetos reconhecidos pelo som e comandos no projeto citado.

@@ -21,7 +21,8 @@ a { color: inherit; text-decoration-color: var(--suave); text-underline-offset: 
 .nota, .item span { color: var(--suave); font-size: 14px; }
 .erro, .aviso { color: var(--alerta); font-size: 14px; }
 
-button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border: 1px solid var(--sinal); border-radius: 3px; background: var(--sinal); color: #06222a; cursor: pointer; }
+button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border: 1px solid var(--sinal); border-radius: 3px; background: var(--sinal); color: #06222a; cursor: pointer; overflow-wrap: normal; }
+#fechar, .barra button, .acoes button, .resposta button, form button { white-space: nowrap; }
 button.contorno { background: none; color: var(--tinta); border-color: #4d6675; }
 button.contorno:hover { background: var(--caixa-2); }
 button.quieto { min-height: 32px; margin: -4px -8px -4px 0; padding: 0 8px; border: 0; background: none; color: var(--suave); font-weight: 400; font-size: 14px; }
@@ -173,13 +174,47 @@ form .erro:not(:empty) { margin-top: 6px; }
 .item.clicavel.estado { position: relative; }
 .item.clicavel.estado::before { position: absolute; top: 10px; left: 0; }
 .item.clicavel.estado button { width: calc(100% - 10px); margin: 0 -8px 0 18px; }
+
+/* ─── E-mail: ícone, remetente, assunto e motivo ─── */
+.icone { display: block; width: 36px; height: 36px; }
+.item.clicavel button.email { display: grid; grid-template-columns: 36px 1fr; column-gap: 12px; align-items: start; }
+.email .icone { grid-row: 1 / span 3; margin-top: 2px; }
+.email .remetente { display: flex; justify-content: space-between; gap: 8px; color: var(--tinta); }
+.email .remetente b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.email .remetente time { flex: none; color: var(--suave); }
+.email strong { font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.email .etiquetas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.etiqueta { padding: 0 7px; border: 1px solid #3f5361; border-radius: 3px; color: var(--suave); font-style: normal; font-size: 13px; line-height: 20px; }
+.etiqueta.grave { border-color: var(--alerta); color: #ff9484; }
+.etiqueta.alerta { border-color: #8a6a2c; color: var(--atencao); }
+.etiqueta.prazo { border-color: #3a7f8d; color: var(--sinal); }
+
+/* ─── README ─── */
+#conversa .leitura { max-width: 100%; }
+.leitura summary { color: var(--sinal); font-weight: 600; }
+.leitura .documento { padding: 4px 16px 12px; border-left: 2px solid var(--sinal); }
+.documento { max-width: 72ch; line-height: 1.6; }
+.documento h3 { margin: 22px 0 6px; font: 600 19px/1.35 var(--numeros); color: var(--sinal); }
+.documento h4 { margin: 16px 0 4px; font-size: 16px; }
+.documento p, .documento ul, .documento pre, .documento .tabela { margin: 8px 0; }
+.documento code { padding: 1px 5px; border-radius: 3px; background: var(--fundo); font: 13px/1.45 "Cascadia Mono", Consolas, monospace; }
+.documento .lista li { display: flex; gap: 8px; max-width: none; padding: 2px 0; }
+.documento .lista .dentro { margin-left: 20px; }
+.documento .marca { flex: none; color: var(--suave); }
+.tabela { overflow-x: auto; }
+.tabela table { border-collapse: collapse; font-size: 14px; overflow-wrap: normal; }
+.tabela td, .tabela th { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--linha); text-align: left; vertical-align: top; }
+
 #sistemas button { min-height: 28px; margin: 0; color: var(--sinal); }
 
 #gaveta { width: min(720px, 100vw); max-width: none; height: 100vh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 2px solid var(--sinal); background: var(--caixa); color: var(--tinta); }
 #gaveta[open] { display: flex; flex-direction: column; animation: entra .18s ease-out; }
 #gaveta::backdrop { background: rgb(4 8 11 / .65); }
 #gaveta > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--linha); }
-#gaveta h2 { font: 600 22px/1.35 var(--numeros); }
+#gaveta h2 { flex: 1; font: 600 22px/1.35 var(--numeros); }
+#fechar { flex: none; }
+#gaveta-icone:empty { display: none; }
+#gaveta-icone { flex: none; }
 #gaveta .corpo { flex: 1; max-height: none; padding: 18px 24px 24px; }
 .ficha { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin-bottom: 16px; font-size: 14px; }
 .ficha dt { color: var(--suave); }

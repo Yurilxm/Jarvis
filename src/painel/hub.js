@@ -30,13 +30,18 @@ export class PanelHub extends EventEmitter {
     this.pending = null;
   }
 
-  /** @param {'voce'|'jarvis'|'saida'} de */
+  /** @param {'voce'|'jarvis'|'saida'|'leitura'} de */
   add(de, texto, extra = {}) {
     const message = { id: this.nextId++, de, texto: String(texto).slice(0, MAX_TEXT), em: Date.now(), ...extra };
     this.messages.push(message);
     if (this.messages.length > MAX_MESSAGES) this.messages.shift();
     this.emit('mensagem', message);
     return message;
+  }
+
+  /** Documento para ler na conversa. */
+  addReading(titulo, { texto, cortado }) {
+    return this.add('leitura', '', { titulo, texto, cortado });
   }
 
   addOutput(command, lines) {
@@ -149,7 +154,7 @@ export class PanelHub extends EventEmitter {
         const ok = pauseVoice({ until: ms ? Date.now() + ms : null }).ok;
         this.add('jarvis', ok ? `Escuta pausada${ms ? ` por ${spokenDuration(ms)}` : ''}.` : 'Não consegui pausar.');
       } else if (!spoke) {
-        this.add('jarvis', result.action === 'cancel' ? 'Certo.' : 'Não entendi. Pode escrever de outro jeito?');
+        this.add('jarvis', result.action === 'cancel' || result.action === 'quiet' ? 'Certo.' : 'Não entendi. Pode escrever de outro jeito?');
       }
     } catch {
       this.add('jarvis', 'Aconteceu um erro ao executar o comando. O detalhe está no terminal.');

@@ -620,8 +620,8 @@ export function runInstallStartup() {
   blank();
   printBox(
     `${chalk.bold('Arquivo')}   ${result.path}\n\n` +
-    `${muted('A partir do próximo login, o Jarvis Voz vai iniciar')}\n` +
-    `${muted('automaticamente em modo wake word, oculto.')}\n` +
+    `${muted('A partir do próximo login, o Jarvis fica ouvindo sem janela.')}\n` +
+    `${muted('Diga "Jarvis": o painel, o Thunderbird e o servidor de IA abrem juntos.')}\n` +
     `${muted('O log fica em ~/.jarvis-dev/voz.log.')}\n\n` +
     `${muted('Para remover:')} jarvis voz --remover-startup`,
     { title: 'startup configurado', borderColor: 'green' }

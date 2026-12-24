@@ -39,7 +39,8 @@ export function getLegacyBatPath() {
 const vbsString = (value) => '"' + String(value).replace(/"/g, '""') + '"';
 
 /**
- * Monta o VBScript que inicia o Jarvis Voz oculto no login, com log em
+ * Monta o VBScript que inicia o painel e a escuta no login, sem janela. A
+ * janela abre quando a pessoa diz "Jarvis" (ver painel/together.js). Log em
  * arquivo. VBS porque é a forma de rodar no startup sem piscar janela.
  *
  * Chama o node e o cli.js pelo caminho completo. Antes passava pelo jarvis.cmd
@@ -75,7 +76,7 @@ export function buildStartupScript(opts = {}) {
     'If fso.FileExists(nodePath) And fso.FileExists(cliPath) Then',
     '  shell.CurrentDirectory = shell.ExpandEnvironmentStrings("%USERPROFILE%")',
     "  ' O par extra de aspas é exigido pelo cmd /c quando há mais de um caminho entre aspas",
-    '  shell.Run "cmd.exe /d /c " & q & q & nodePath & q & " " & q & cliPath & q & " voz --wake > " & q & logPath & q & " 2>&1" & q, 0, False',
+    '  shell.Run "cmd.exe /d /c " & q & q & nodePath & q & " " & q & cliPath & q & " painel --sem-navegador --voz --avisos > " & q & logPath & q & " 2>&1" & q, 0, False',
     'Else',
     '  Set logFile = fso.CreateTextFile(logPath, True)',
     '  logFile.WriteLine "Jarvis Voz nao iniciou: node ou cli.js nao encontrado."',
@@ -183,7 +184,7 @@ export function isStartupCurrent() {
   try {
     const raw = fs.readFileSync(getStartupPath());
     const text = raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le') : raw.toString('utf-8');
-    return text.includes(CLI_PATH);
+    return text.includes(CLI_PATH) && text.includes('painel --sem-navegador');
   } catch {
     return false;
   }

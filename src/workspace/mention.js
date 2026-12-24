@@ -36,6 +36,11 @@ function closest(text, projects, fuzzy) {
   return scored.filter((x) => x.d === best).map((x) => x.project);
 }
 
+/** "no projeto fulano" no fim da frase é um nome; "no projeto atual" e "no projeto por favor", não. */
+const NOT_A_NAME = /^(atual|novo|velho|antigo|aqui|ali|la|inteiro|todo|completo|mesmo|certo|errado|agora|hoje|amanha|por|pra|para|de|do|da|que|e|em|com|sem|onde|qual|ai|jarvis|tambem|ja|nao|sim|git|github)$/;
+const namedLowercase = (marked) => /\b(no|do|pro)\s+(projeto|reposit[oó]rio)\s+$/i.test(marked[1])
+  && /^[\p{L}\p{N}_-]+(\s+[\p{L}\p{N}_-]+)?[\s.!?]*$/u.test(marked[2]) && !normalize(marked[2]).split(' ').some((w) => NOT_A_NAME.test(w));
+
 const MAX_WORDS = 4;
 const END = String.raw`(?=[\s.,!?;:]|$)`;
 const BEFORE = String.raw`(?:(?:l[aá]\s+)?(?:n[oa]|d[oa]|pr[oa]|para\s+[oa]|em|[oa])\s+)?`;
@@ -48,7 +53,7 @@ const BEFORE = String.raw`(?:(?:l[aá]\s+)?(?:n[oa]|d[oa]|pr[oa]|para\s+[oa]|em|
  *   `unknown`: a pessoa disse "projeto X", mas X não existe; `rest` é a frase sem ele.
  */
 export function findMention(text, projects) {
-  const said = String(text ?? '');
+  const said = String(text ?? '').replace(/["“”«»]/g, ''); // o Whisper às vezes põe o nome entre aspas
   const without = (start, end) => `${said.slice(0, start)} ${said.slice(end)}`.replace(/\s+/g, ' ').replace(/\s+([.,!?])/g, '$1').trim();
 
   // "projeto X": pode estar um pouco errado, porque a pessoa disse que é um projeto
@@ -83,7 +88,7 @@ export function findMention(text, projects) {
     }
   }
   const lost = marked?.[2].match(/^[\p{L}\p{N}_-]+(?:\s+[\p{Lu}\p{N}][\p{L}\p{N}_-]*)*/u)?.[0];
-  if (!lost || !/^\p{Lu}/u.test(lost)) return { text: said };
+  if (!lost || !(/^\p{Lu}/u.test(lost) || namedLowercase(marked))) return { text: said };
   const start = marked.index + marked[0].indexOf(marked[1]);
   return { unknown: lost, text: said, rest: without(start, start + marked[1].length + lost.length) };
 }

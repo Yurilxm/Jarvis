@@ -280,6 +280,7 @@ const SUMMARIES = {
   'docs-readme': summarizeDocs,
   review: summarizeReview,
   'review-staged': summarizeReview,
+  'review-project': summarizeReview,
   undo: summarizeUndo,
   release: summarizeRelease,
   check: summarizeCheck,

@@ -7,7 +7,7 @@ const input = jest.fn();
 const confirm = jest.fn();
 const old = { dir: process.env.JARVIS_DEV_DIR, tty: process.stdin.isTTY };
 let home; let q; let run;
-const tb = { open: true, start() {} };
+const tb = { open: true, extension: 'ativa', start() {} };
 
 beforeAll(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-quarentena-cmd-'));
@@ -21,13 +21,14 @@ beforeAll(async () => {
   jest.unstable_mockModule('../../src/email/classify.js', () => ({ classifyAll: (m) => ({ items: m.map((x) => ({ ...x, category: 'lixo' })) }) }));
   q = await import('../../src/email/quarantine.js');
   const status = await import('../../src/email/extension-status.js');
-  jest.unstable_mockModule('../../src/email/extension-status.js', () => ({ ...status, ensureContact: (o) => status.ensureContact({ ...o, running: () => tb.open, open: () => { tb.start(); return true; }, waitMs: 400, pollMs: 20 }) }));
+  jest.unstable_mockModule('../../src/email/extension-status.js', () => ({ ...status, installedState: () => tb.extension, ensureContact: (o) => status.ensureContact({ ...o, running: () => tb.open, open: () => { tb.start(); return true; }, waitMs: 400, pollMs: 20 }) }));
   ({ runQuarentena: run } = await import('../../src/commands/email-quarentena.js'));
 });
 beforeEach(() => {
   fs.rmSync(path.join(home, 'quarentena'), { recursive: true, force: true });
   q.handleExtensionMessage({ tipo: 'buscar' }); // extensão em contato
   tb.open = true;
+  tb.extension = 'ativa';
   tb.start = () => {};
   process.exitCode = 0;
   input.mockReset();
@@ -73,24 +74,22 @@ test.each(['', 'sim', 's', 'mov', 'remover', 'mover tudo'])('"%s" não move nada
 });
 
 describe('Thunderbird fechado entre o --status e o --confirmar', () => {
-  test('pergunta se pode abrir; com "não", nada é movido nem fica na fila', async () => {
-    tb.open = false;
-    confirm.mockResolvedValue(false);
+  test('extensão antiga: explica e não cria ordem', async () => {
+    tb.extension = 'antiga';
     await run(['--limite', '1', '--confirmar']);
-    expect(confirm.mock.calls[0][0].message).toMatch(/fechado.*Abrir agora/);
     expect(input).not.toHaveBeenCalled();
     expect(q.listOrders()).toEqual([]);
     expect(process.exitCode).toBe(1);
   });
 
-  test('com "sim", abre, espera a extensão e ainda exige a palavra', async () => {
+  test('abre sem perguntar, espera a extensão e ainda exige a palavra', async () => {
     tb.open = false;
     let stop;
     tb.start = () => { tb.open = true; setTimeout(() => { stop = thunderbird(); }, 60); };
-    confirm.mockResolvedValue(true);
     input.mockResolvedValue('mover');
     try {
       await run(['--limite', '1', '--confirmar']);
+      expect(confirm).not.toHaveBeenCalled();
       expect(input).toHaveBeenCalledTimes(1);
       expect(q.listOrders()).toMatchObject([{ estado: 'concluida' }]);
     } finally {

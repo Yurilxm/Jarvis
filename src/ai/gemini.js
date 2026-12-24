@@ -141,5 +141,6 @@ export async function generateWithGeminiParts(parts, opts = {}) {
  * @returns {Promise<string>}
  */
 export async function generateWithGemini(prompt) {
-  return generateWithGeminiParts([{ text: prompt }]);
+  // Revisão de projeto inteiro: a resposta demora mais que um minuto
+  return generateWithGeminiParts([{ text: prompt }], prompt.length > 60000 ? { timeoutMs: 3 * REQUEST_TIMEOUT_MS } : {});
 }

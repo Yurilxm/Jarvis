@@ -46,8 +46,22 @@ async function callPanel(route, body) {
   }
 }
 
-/** Abre uma tela no painel, se houver uma janela dele aberta. @param {{ tela: 'comandos'|'projeto', nome?: string }} what */
+/** Abre uma tela no painel, se houver uma janela dele aberta. @param {{ tela: 'comandos'|'projeto'|'readme', nome?: string }} what */
 export const showInPanel = async (what) => Boolean((await callPanel('/interno/mostrar', what))?.visto);
+
+/** Quantas janelas do painel estão abertas. @returns {Promise<number|null>} null se não deu para saber */
+export const panelWindows = async () => (await callPanel('/interno/janelas', {}))?.abertas ?? null;
+
+/** Fecha a janela, não o painel: a escuta continua. @returns {Promise<boolean>} */
+export async function closePanelWindow({ waitMs = 3000 } = {}) {
+  if ((await callPanel('/interno/janelas', { fechar: true })) === null) return false;
+  const limit = Date.now() + waitMs;
+  while (Date.now() < limit) {
+    if ((await panelWindows()) === 0) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
 
 /** E-mail aberto agora no painel. @returns {Promise<number|null>} */
 export const panelEmail = async () => (await callPanel('/interno/foco', {}))?.email ?? null;

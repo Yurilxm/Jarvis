@@ -4,6 +4,7 @@ import { startAudioStream } from "../audioCapture.js";
 import { DEFAULT_WHISPER_PROMPT } from "../whisper.js";
 import { WhisperServer, createTranscriber, findWhisperServer } from "../whisper-server.js";
 import { readRuntimeVoiceConfig, readVoiceConfig } from "../config.js";
+import { openTogetherInBackground } from "../../painel/together.js";
 import { notifyPanel, readPanelLink } from "../../painel/link.js";
 import { projectsHint } from "../../workspace/mention.js";
 import { captureCommandPhrase } from "../capture.js";
@@ -186,6 +187,7 @@ export async function runVoskWakeLoop(opts = {}) {
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     retarget,
+    onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),
     speak: speakTextControllable,
     chime: () => playWakeSound(),
     greeting: (current) => current.wakeGreeting || buildGreeting({ name: current.greetingName || null }),

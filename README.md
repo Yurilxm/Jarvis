@@ -447,8 +447,11 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | :--- | :--- |
 | `jarvis review` | Revisa alterações com IA (somente leitura) |
 | `jarvis review staged` | Revisa apenas o que está staged |
+| `jarvis review projeto` | Avalia o projeto inteiro com IA (somente leitura) |
 | `jarvis docs` | Gera/atualiza `README.md` com IA |
 | `jarvis docs changelog` | Gera/atualiza `CHANGELOG.md` com IA |
+
+A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do que costuma dar errado na stack (Django, Expo, Android, Node, web) e o número real das linhas. Cada problema precisa de `arquivo:linha` e de uma situação concreta; o que não coube é listado. O changelog usa os commits desde a última versão.
 | `jarvis analyze` | Analisa arquitetura do projeto (somente leitura) |
 | `jarvis ux` | Analisa usabilidade do frontend (somente leitura) |
 | `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
@@ -512,7 +515,7 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis voz --cancelar` | Interrompe a fala ou o comando em andamento |
 | `jarvis voz --parar` | Encerra o listener |
 | `jarvis voz --diagnostico` | Confere cada peça da voz e diz o que corrigir |
-| `jarvis voz --instalar-startup` | Instala wake word no startup do Windows |
+| `jarvis voz --instalar-startup` | Fica ouvindo desde o login, sem janela |
 | `jarvis voz --remover-startup` | Remove wake word do startup |
 
 ### Histórico
@@ -596,7 +599,9 @@ Filtros: `--limite N` (padrão 100), `--dias N` (padrão 7) e `--remetente loja.
 - Só entram e-mails classificados como lixo, não lidos e sem estrela. O que você ler ou marcar antes da execução fica onde está.
 - Comece com `--limite 1` e confira no site do Yahoo antes de mover mais.
 
-Quem move é o Thunderbird, então ele precisa estar aberto. Se estiver fechado, o `--confirmar` pergunta se pode abri-lo e espera a extensão responder antes de pedir a palavra.
+Quem move é o Thunderbird, então ele precisa estar aberto. Se estiver fechado, o `--confirmar` o abre e espera a extensão responder antes de pedir a palavra.
+
+Extensões anteriores à 1.0.2 param de responder quando o Thunderbird é reaberto. Rode `jarvis email quarentena --instalar` e instale a nova por cima.
 
 ### Check-up e avisos
 
@@ -623,9 +628,17 @@ O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, 
 
 Clique em um e-mail de "Importantes sem ler" para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
 
-O botão **Comandos** lista tudo o que o Jarvis faz, com busca, copiar e executar. Consultas rodam direto; o resto pergunta antes e abre uma janela. O detalhe de um projeto mostra o resumo do README, as branches e os últimos commits.
+O botão **Comandos** lista tudo o que o Jarvis faz, com busca, copiar e executar. Consultas rodam direto; o resto pergunta antes e abre uma janela. O detalhe de um projeto mostra o resumo do README, as branches e os últimos commits; **Ler README** abre o arquivo inteiro.
+
+O ícone do e-mail sai do domínio do remetente, com desenhos que já vêm no Jarvis: nada é buscado na internet. Sem marca conhecida, aparecem as iniciais. Remetente não confirmado nunca ganha ícone de marca.
 
 Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvis painel --abrir` fecha o antigo e abre o atual.
+
+### Abrir tudo com "Jarvis"
+
+Com `jarvis voz --instalar-startup`, o Jarvis fica ouvindo desde o login, sem janela. Ao dizer "Jarvis", ele abre o painel, o Thunderbird e, se for a sua IA local, o `fcc-server`: só o que estiver fechado, sem perguntar. Para desligar isso, use `"autoOpen": false` em `~/.jarvis-dev/voice.json`.
+
+Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha o painel" (a escuta continua). O Thunderbird é fechado como no X, sem forçar.
 
 ### Falar com naturalidade
 
@@ -635,7 +648,9 @@ Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvi
 | "Tira esse e-mail da entrada" | Vale para o e-mail aberto no painel. Abre uma janela, e você digita `mover` |
 | "Quais são os comandos?" | Abre a lista no painel, sem ler tudo |
 | "Roda o comando UX no projeto Nick site" | Roda no projeto citado. O que altera algo pergunta antes |
-| "Leia o README do projeto Visão" | Lê o resumo do arquivo, sem IA |
+| "Mostra o README do Nick site" | Coloca o arquivo inteiro na conversa. "Lê o README" fala o resumo |
+| "Deixa eu ler", "não precisa falar" | Para de falar e espera você chamar |
+| "Revisa o projeto inteiro" | `jarvis review projeto` |
 | "Como está o projeto Veto?" | Branch, alterações e último commit |
 
 Os nomes dos projetos da pasta entram na dica do Whisper e são corrigidos pelo som (`Nixite` vira `Nick_site`). Um nome que não existe não roda no projeto atual.

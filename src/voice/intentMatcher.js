@@ -68,6 +68,8 @@ export function normalize(text) {
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/\be[- ]mail/g, 'email')
+    .replace(/\bpra\b/g, 'para')
+    .replace(/\b(?:read[- ]me|leia[- ]?me|ridmi|redmi|rid me)\b/g, 'readme')
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();

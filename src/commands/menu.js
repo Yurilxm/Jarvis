@@ -28,6 +28,7 @@ export const COMMAND_CATALOG = [
 
   { id: 'review', section: 'review & docs', label: 'jarvis review', description: 'Revisa alterações com IA (somente leitura).', keywords: ['ia', 'review'], argv: ['review'] },
   { id: 'review-staged', section: 'review & docs', label: 'jarvis review staged', description: 'Revisa apenas o staging.', keywords: ['ia', 'staged'], argv: ['review', 'staged'] },
+  { id: 'review-project', section: 'review & docs', label: 'jarvis review projeto', description: 'Avalia o projeto inteiro com IA (somente leitura).', keywords: ['ia', 'auditoria', 'avaliar', 'qualidade'], argv: ['review', 'projeto'] },
   { id: 'docs', section: 'review & docs', label: 'jarvis docs', description: 'Gera/atualiza README.md com IA.', keywords: ['readme'], argv: ['docs'] },
   { id: 'docs-changelog', section: 'review & docs', label: 'jarvis docs changelog', description: 'Gera/atualiza CHANGELOG.md com IA.', keywords: ['changelog'], argv: ['docs', 'changelog'] },
   { id: 'ux', section: 'review & docs', label: 'jarvis ux', description: 'Analisa usabilidade do frontend.', keywords: ['ui'], argv: ['ux'] },
@@ -101,6 +102,7 @@ const SUMMARIES = {
   'branch-switch': 'Troca para uma branch',
   review: 'Revisa alterações com IA (somente leitura)',
   'review-staged': 'Revisa apenas o que está staged',
+  'review-project': 'Avalia o projeto inteiro com IA',
   docs: 'Gera/atualiza README.md com IA',
   'docs-changelog': 'Gera/atualiza CHANGELOG.md com IA',
   ux: 'Analisa usabilidade do frontend (somente leitura)',

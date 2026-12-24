@@ -24,7 +24,8 @@ const MEMORY_MS = 5 * 60 * 1000;
 const READ_ONLY = new Set([
   'today', 'checkup', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
-  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel',
+  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
+  'thunderbird-open', 'ai-start',
 ]);
 
 /** Alteram algo e não abrem janela: perguntam mesmo quando a frase é do catálogo. */
@@ -107,6 +108,7 @@ Regras:
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
 - A lista de comandos fica no painel do Jarvis, no botão "Comandos", onde dá para copiar e executar. Não leia a lista em voz alta.
+- Pedido de ação que não está na lista: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
 - Você só responde texto. Não diga que está lendo, abrindo, monitorando ou processando algo.
 - Você não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
@@ -129,6 +131,13 @@ function buildArgument(kind, value, projectKey) {
   return /^\p{L}[\p{L}\s.'-]{0,59}$/u.test(arg) ? { arg } : { ask: 'De quem?' };
 }
 
+export const NO_ACTION = 'Não entendi o que você quer que eu faça, então não fiz nada. Diga de outro jeito ou peça: mostra os comandos.';
+const DOING = '(ger|abr|le|l|mostr|rod|execut|coloc|exib|envi|busc|verific|analis|cri|atualiz|prepar|carreg|process|monitor|fa[zç]|copi|salv|fech|deslig|lig|mov)';
+const PROMISE = new RegExp(`\\b(vou|irei|ja vou|estou|to) (te |lhe |ja |agora |aqui )*${DOING}(ar|er|ir|ando|endo|indo)\\b|\\b(gerei|abri|mostrei|coloquei|executei|rodei|copiei|enviei|salvei|atualizei|criei|fechei|desliguei)\\b`);
+
+/** Uma resposta só de texto não executa nada: "vou gerar o resumo" seria mentira. */
+export const promisesAction = (answer) => PROMISE.test(normalize(answer));
+
 // eslint-disable-next-line no-control-regex
 const plain = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f*_`#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -150,6 +159,7 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
 
   if (data?.tipo === 'resposta') {
     const answer = plain(data.texto, MAX_ANSWER);
+    if (promisesAction(answer)) return { answer: NO_ACTION };
     return answer ? { answer } : null;
   }
   if (data?.tipo === 'pesquisa') {

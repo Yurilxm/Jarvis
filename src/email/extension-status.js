@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
-import { buildXpi, EXTENSION_ID, HOST_NAME, registeredManifest } from './extension-setup.js';
+import { buildXpi, EXTENSION_ID, extensionVersion, HOST_NAME, registeredManifest } from './extension-setup.js';
 import { extensionSeenAt } from './quarantine.js';
 import { listProfiles, thunderbirdRoot } from './thunderbird.js';
 
@@ -33,12 +33,11 @@ export function openThunderbird({ env = process.env, exists = fs.existsSync, run
  * Thunderbird pode ter sido fechado logo depois.
  * @returns {Promise<'conectada'|'fechado'|'nao-abriu'|'sem-contato'>}
  */
-export async function ensureContact({ running = thunderbirdRunning, seen = extensionSeenAt, askOpen, open = openThunderbird, onWait = () => {}, waitMs = 150 * 1000, pollMs = 1000, now = Date.now } = {}) {
+export async function ensureContact({ running = thunderbirdRunning, seen = extensionSeenAt, open = openThunderbird, onWait = () => {}, waitMs = 150 * 1000, pollMs = 1000, now = Date.now } = {}) {
   let isOpen = running();
   if (isOpen && now() - (seen() ?? 0) < CONTACT_MS) return 'conectada';
   const start = now();
   if (!isOpen) {
-    if (!(await askOpen())) return 'fechado';
     if (!open()) return 'nao-abriu';
   }
   onWait();
@@ -50,7 +49,7 @@ export async function ensureContact({ running = thunderbirdRunning, seen = exten
   return isOpen ? 'sem-contato' : 'fechado';
 }
 
-/** Só leitura do extensions.json do Thunderbird. @returns {'ativa'|'desativada'|'ausente'|'desconhecida'} */
+/** Só leitura do extensions.json do Thunderbird. @returns {'ativa'|'antiga'|'desativada'|'ausente'|'desconhecida'} */
 export function installedState(profiles) {
   let read = false;
   let state = 'ausente';
@@ -59,7 +58,7 @@ export function installedState(profiles) {
       const { addons = [] } = JSON.parse(fs.readFileSync(path.join(profile, 'extensions.json'), 'utf-8'));
       read = true;
       const found = addons.find((a) => a.id === EXTENSION_ID);
-      if (found?.active) return 'ativa';
+      if (found?.active) return found.version && found.version !== extensionVersion() ? 'antiga' : 'ativa';
       if (found) state = 'desativada';
     } catch { /* perfil nunca usado */ }
   }
@@ -95,8 +94,8 @@ export function diagnose({ xpi = dataPath('thunderbird', 'jarvis-quarentena.xpi'
     { nome: 'Arquivo da extensão', ok: generated, detalhe: generated ? 'gerado' : exists ? 'de uma versão antiga' : 'não foi gerado', passo: 'Rode: jarvis email quarentena --instalar' },
     { nome: 'Ponte com o Jarvis', ok: works, detalhe: works ? 'registrada e respondendo' : manifest ? 'registrada, mas não respondeu' : 'não registrada', passo: 'Rode de novo: jarvis email quarentena --instalar' },
     {
-      nome: 'Extensão no Thunderbird', ok: installed === 'ativa', detalhe: { ativa: 'instalada e ativa', desativada: 'instalada, mas desativada', ausente: 'não instalada', desconhecida: 'não consegui conferir' }[installed],
-      passo: installed === 'desativada' ? 'No Thunderbird: menu ☰ > Extensões e temas (Add-ons and Themes) > ative "Jarvis Quarentena".' : `Instale o arquivo pelo Thunderbird (só você pode fazer isso):\n${INSTALL_STEPS}`, arquivo: xpi,
+      nome: 'Extensão no Thunderbird', ok: installed === 'ativa', detalhe: { ativa: 'instalada e ativa', antiga: 'versão antiga, com defeito já corrigido', desativada: 'instalada, mas desativada', ausente: 'não instalada', desconhecida: 'não consegui conferir' }[installed],
+      passo: installed === 'desativada' ? 'No Thunderbird: menu ☰ > Extensões e temas (Add-ons and Themes) > ative "Jarvis Quarentena".' : installed === 'antiga' ? `Rode: jarvis email quarentena --instalar\nDepois instale por cima da antiga, sem remover:\n${INSTALL_STEPS}` : `Instale o arquivo pelo Thunderbird (só você pode fazer isso):\n${INSTALL_STEPS}`, arquivo: xpi,
     },
     { nome: 'Thunderbird aberto', ok: open, detalhe: open ? 'sim' : 'não', passo: 'Abra o Thunderbird e deixe-o aberto.' },
     {

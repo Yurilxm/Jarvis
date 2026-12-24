@@ -124,6 +124,38 @@ describe('e-mail do cartão até a leitura', () => {
   });
 });
 
+describe('ícones, README e janela', () => {
+  test('a marca sai do domínio, nunca do nome nem de remetente suspeito, e todas têm desenho', async () => {
+    const { brandOf, knownBrands } = await import('../src/painel/brands.js');
+    expect(brandOf({ from: 'noreply@github.com' })).toBe('github');
+    expect(brandOf({ from: 'x@accounts.google.com' })).toBe('google');
+    for (const from of ['a@github.com.golpe.example', 'github@golpe.example', 'a@notgithub.com', '', undefined]) expect(brandOf({ from })).toBeNull();
+    expect(brandOf({ from: 'noreply@github.com', authFailed: true })).toBeNull();
+    const drawn = fs.readFileSync(new URL('../src/painel/web/marcas.js', import.meta.url), 'utf-8');
+    expect(knownBrands().filter((b) => !drawn.includes(`  ${b}: ["#`))).toEqual([]);
+  });
+
+  test('README inteiro pela rota e na conversa; fechar a janela exige o token', async () => {
+    const doc = { texto: `# Oi\n${'x'.repeat(9000)}`, cortado: false };
+    const hub = new mods.PanelHub({});
+    const server = mods.createPanelServer({ hub, voice: ctx.voice, cards: {}, readme: (n) => (n === 'loja' ? doc : null) });
+    const { url, port, eventToken } = await server.listen(0);
+    const base = `http://127.0.0.1:${port}`;
+    const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+    const get = (p) => fetch(base + p, { headers: { cookie } });
+    expect(await (await get('/api/readme?nome=loja')).json()).toEqual(doc);
+    expect((await get('/api/readme?nome=..%2F')).status).toBe(404);
+    expect((await get('/marcas.js')).status).toBe(200);
+    server.show({ tela: 'readme', nome: 'loja' });
+    expect(hub.messages.at(-1)).toMatchObject({ de: 'leitura', titulo: 'README · loja', texto: doc.texto });
+    expect(server.show({ tela: 'readme', nome: 'outro' })).toBe(false);
+    const windows = (token) => fetch(`${base}/interno/janelas`, { method: 'POST', body: '{"fechar":true}', headers: { 'content-type': 'application/json', 'x-jarvis-token': token } });
+    expect((await windows('errado')).status).toBe(403);
+    expect(await (await windows(eventToken)).json()).toEqual({ abertas: 0 });
+    await server.close();
+  });
+});
+
 describe('quadro de comandos', () => {
   test('consulta roda direto; o resto pergunta antes; com argumento só copia', async () => {
     const { listCommands, resolveCommand } = await import('../src/painel/commands.js');
