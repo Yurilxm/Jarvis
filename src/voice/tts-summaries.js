@@ -237,6 +237,9 @@ function summarizeContext(lines) {
 }
 
 function summarizeEmail(lines) {
+  if (has(lines, /não há não lidos/i)) return 'Você não tem e-mails não lidos.';
+  const unread = firstNumber(lines, /analisados? de (\d+) não lidos/i);
+  if (unread !== null) return `Você tem ${plural(unread, 'e-mail não lido', 'e-mails não lidos')}.`;
   const n = firstNumber(lines, /(\d+) e-mails? analisados?/i);
   return n === null ? null : `${plural(n, 'e-mail analisado', 'e-mails analisados')}. Nada foi movido.`;
 }

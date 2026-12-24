@@ -414,6 +414,9 @@ export class VoiceSession {
       this.deps.log(`Erro ao executar: ${err.message}`);
       await this.say("Aconteceu um erro ao executar o comando.");
       return { action: "error" };
+    } finally {
+      // Senão as falas seguintes "voltariam" para processando sem nada rodando
+      this.status = null;
     }
   }
 }

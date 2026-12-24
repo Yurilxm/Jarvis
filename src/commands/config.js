@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
 import { mergeEnvContent } from '../config/user-env.js';
-import { input, select } from '@inquirer/prompts';
+import { input, password, select } from '@inquirer/prompts';
 import {
   getMenuStyle,
   setMenuStyle,
@@ -168,6 +168,13 @@ async function setupUserEnv() {
     const label = fieldLabels[action];
     const currentValue = current[action] || '';
     
+    if (/Key|Token/.test(action)) {
+      // Mascarado: o terminal costuma ser copiado e colado em outros lugares
+      const secret = await password({ message: `${label} (Enter mantém o atual):`, mask: '*' });
+      if (secret.trim()) current[action] = secret.trim();
+      continue;
+    }
+
     const newValue = await input({
       message: `${label}:`,
       default: currentValue,

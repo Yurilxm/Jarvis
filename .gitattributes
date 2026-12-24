@@ -1,0 +1,2 @@
+# Posições em bytes importam: o Git não pode trocar fim de linha
+tests/email/fixtures/** -text

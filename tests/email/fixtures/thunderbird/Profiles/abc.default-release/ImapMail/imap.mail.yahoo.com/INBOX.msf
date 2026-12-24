@@ -1,0 +1,18 @@
+// <!-- <mdb:mork:z v="1.4"/> -->
+< <(a=c)> // (f=iso-8859-1)
+  (80=ns:msg:db:row:scope:msgs:all)(81=subject)(82=sender)(83=message-id)
+  (86=date)(88=flags)(96=ns:msg:db:table:kind:msgs)(BD=storeToken)>
+<(90=0)(91=80)(92=81)(93=1@loja.example)(94=2@banco.example)(95=3@lista.example)
+  (96=5@novo.example)(97=Ainda n$C3$A3o baixado \(teste\))(98=Novo <novo@novo\
+.example>)>
+{1:^80 {(k^96:c)(s=9)}
+  [1(^83^93)(^88^91)(^86=6b0e9aa0)(^BD=0)]
+  [2(^83^94)(^88^91)(^86=6b0fec20)(^BD=370)]
+  [3(^83^95)(^88^91)(^86=6b113da0)(^BD=598)]
+  [5(^83^96)(^88=0)(^86=6b13e0a0)(^81^97)(^82^98)]
+  [6(^88=8)(^86=6b13e0a0)] }
+@$${1{@
+[2:^80(^88^92)]
+@$$}1}@
+@$${2{@
+[3:^80(^88^92)]

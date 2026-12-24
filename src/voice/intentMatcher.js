@@ -325,6 +325,29 @@ export function matchIntent(rawText, opts = {}) {
   return matchNearPhrase(corrected) ?? direct;
 }
 
+const ABOUT_WORK = /\b(tasks?|tarefas?|issues?|jira|commits?|branch(es)?|prs?|pull|projeto|repositorio|codigo)\b/;
+const SEARCH_FILLER = /\b(algo|alguma coisa|uma coisa|isso|(pra|para) mim|por favor)\b/gi;
+
+/**
+ * "Pesquisa pão de queijo no Google", "qual é a temperatura hoje?".
+ * @param {string} text
+ * @returns {string|null} o que pesquisar; "" se a pessoa não disse; null se não é pesquisa
+ */
+export function extractWebSearch(text) {
+  const said = stripPoliteness(stripWakeWord(text)).trim();
+  const plain = normalize(said);
+  const verb = said.match(/(?:^|[\s,.])(?:pesquis|busc|procur)\p{L}*\s*(.*)$/iu);
+  const onWeb = /\b(?:n[oa]|pel[oa])\s+(?:google|internet|web)\b/i;
+  if (verb && onWeb.test(verb[1])) {
+    return verb[1].replace(onWeb, ' ').replace(SEARCH_FILLER, ' ')
+      .replace(/\s+/g, ' ').replace(/^[\s,.:;?!]+(?:(?:por|sobre)\s+)?|^(?:por|sobre)\s+|[\s,.;?!]+$/gi, '');
+  }
+  if (/\b(clima|temperatura|previsao do tempo|vai chover)\b/.test(plain) && !ABOUT_WORK.test(plain)) {
+    return said.replace(/[\s.?!]+$/, '');
+  }
+  return null;
+}
+
 /** Termos em inglês que o Whisper escreve de ouvido em português. */
 const MISHEARD = [
   [/\b(eixas?|eixos?|ei[jg][oau]s|ixas?|ixos?|ixar|ixus|ichus|ishus|isses|ísis|isicher)\b/giu, 'issues'],
@@ -403,6 +426,18 @@ function matchText(rawText, opts) {
   const normalized = normalize(text);
   const jiraKey = extractJiraKey(text, opts.projectKey);
   const prNumber = extractPrNumber(text);
+
+  const search = extractWebSearch(rawText);
+  if (search !== null) {
+    return {
+      intent: 'web-search',
+      argv: ['__search__', search],
+      confidence: 'high',
+      matchedBy: 'phrase+search',
+      arg: search,
+      description: 'Pesquisa no Google',
+    };
+  }
 
   // 2. Intents com argumento: PR (prioridade porque é mais específico)
   if (prNumber) {

@@ -86,7 +86,7 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
 
 ### E-mail do Yahoo (em construção)
-- Etapa 1 de 5: `jarvis email clean` conecta por IMAP e lista os não lidos, em modo somente leitura
+- Etapa 1 de 5: `jarvis email clean` lista os não lidos pela cópia local do Thunderbird, em modo somente leitura
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
@@ -242,7 +242,7 @@ GITHUB_TOKEN=ghp_seu-token
 JIRA_DOMAIN=sua-empresa.atlassian.net
 JIRA_EMAIL=seu-email@empresa.com
 JIRA_API_TOKEN=seu-token-jira
-# Yahoo — necessário para jarvis email (senha de app, não a senha da conta)
+# Yahoo — opcional, só para jarvis email clean --imap (senha de app, não a senha da conta)
 YAHOO_EMAIL=seu-email@yahoo.com.br
 YAHOO_APP_PASSWORD=sua-senha-de-app
 ```
@@ -544,11 +544,15 @@ Opções: `--max-chars N` (20000), `--max-commits N` (50), `--out <arquivo>`, `-
 
 | Comando | Descrição |
 | :--- | :--- |
-| `jarvis email clean [--dry-run] [--limit N]` | Lista os não lidos e os remetentes mais frequentes. Nada é movido, apagado ou marcado como lido |
+| `jarvis email clean [--limit N] [--conta nome] [--imap]` | Lista os não lidos e os remetentes mais frequentes. Nada é movido, apagado ou marcado como lido |
 
-1. Na conta Yahoo, em Segurança, gere uma **senha de app**.
-2. Coloque `YAHOO_EMAIL` e `YAHOO_APP_PASSWORD` em `~/.jarvis-dev/.env`.
-3. Teste com `jarvis email clean --limit 20`.
+1. Instale o Thunderbird, adicione a conta e espere a caixa de entrada baixar.
+2. Teste com `jarvis email clean --limit 20`.
+
+Nenhuma credencial é necessária: o Jarvis só lê os arquivos do perfil, mesmo com o Thunderbird aberto. O que é lido ou não vem do índice `INBOX.msf`; os cabeçalhos vêm do `INBOX`. E-mails novos aparecem depois que o Thunderbird sincroniza.
+
+- `--conta gmail`: escolhe a conta quando há mais de uma.
+- `--imap`: conecta direto ao Yahoo, sem o Thunderbird. Exige `YAHOO_EMAIL` e `YAHOO_APP_PASSWORD` (senha de app) em `~/.jarvis-dev/.env`.
 
 As etapas seguintes (classificação, quarentena, agendamento, IA opcional) ainda não existem.
 

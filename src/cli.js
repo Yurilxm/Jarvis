@@ -377,7 +377,7 @@ function showHelpText() {
       ['jarvis ignore', 'Gerencia lista de ignore (IA + manual)'],
       ['jarvis history', 'Histórico de commits/pushes do Jarvis'],
       ['jarvis history sync', 'Sincroniza commits manuais para o histórico'],
-      ['jarvis email clean [--limit N]', 'Lista os não lidos do Yahoo, sem alterar nada'],
+      ['jarvis email clean [--limit N]', 'Lista os não lidos pela cópia local do Thunderbird, sem alterar nada'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],

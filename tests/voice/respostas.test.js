@@ -144,3 +144,46 @@ describe('erros de transcrição', () => {
     ['Tem Caio, tem Felipe, não é Yuri que está ali.', null],
   ])('%s → %s', (text, intent) => expect(matcher.matchIntent(text, { projectKey: 'SDG' }).intent).toBe(intent));
 });
+
+describe('pesquisa e área de transferência', () => {
+  const match = (t) => matcher.matchIntent(t, { projectKey: 'SDG' });
+  test.each([
+    ['Você consegue pesquisar algo no Google para mim? Qual é a temperatura de hoje?', 'web-search', 'Qual é a temperatura de hoje'],
+    ['Jarvis, pesquisa receita de bolo no Google', 'web-search', 'receita de bolo'],
+    ['Já tá copiado na área de transferência?', 'copy-last', undefined],
+    ['Quantos e-mails eu tenho?', 'email-clean', undefined],
+    ['Qual a cotação do dólar hoje?', null, undefined],
+  ])('%s → %s', (text, intent, arg) => {
+    expect(match(text).intent).toBe(intent);
+    expect(match(text).arg).toBe(arg);
+  });
+
+  test('tarefa sobre clima não vira pesquisa', () => {
+    expect(match('relatório da task 14 do clima').intent).toBe('report');
+  });
+
+  test('a pesquisa vai codificada no endereço', async () => {
+    const open = jest.fn(async () => true);
+    const spoken = [];
+    await handlers.executeIntent(match('pesquisa bolo & café no Google'), { speak: async (t) => spoken.push(t), open });
+    expect(open).toHaveBeenCalledWith('https://www.google.com/search?q=bolo%20%26%20caf%C3%A9');
+    expect(spoken).toEqual(['Abri a pesquisa no navegador.']);
+  });
+
+  test('copia o último arquivo gerado, e diz quando não há', async () => {
+    const spoken = [];
+    const copy = jest.fn(async () => {});
+    const speak = async (t) => { spoken.push(t); };
+    await handlers.executeIntent(match('já tá copiado na área de transferência'), { speak, copy });
+    expect(copy).not.toHaveBeenCalled();
+    const file = path.join(os.tmpdir(), `jarvis-${process.pid}`, 'CONTEXT.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'conteúdo');
+    await handlers.executeIntent(match('gera o contexto do projeto'), { speak, run: async () => ({ code: 0, lines: [`✔ CONTEXT.md salvo em ${file}`] }) });
+    await handlers.executeIntent(match('já copiou ele na área de transferência?'), { speak, copy });
+    fs.rmSync(path.dirname(file), { recursive: true });
+    expect(copy).toHaveBeenCalledWith('conteúdo');
+    expect(spoken[0]).toMatch(/Ainda não gerei/);
+    expect(spoken.at(-1)).toBe('Copiei agora o contexto do projeto. É só colar.');
+  });
+});

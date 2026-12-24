@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- `jarvis config credentials` mostrava o token por inteiro ao digitar.
+- Voz: qualquer pergunta com "hoje" virava o resumo do dia.
 - "O que eu tenho hoje" e `jarvis today` mostravam tarefas de todo o projeto como se fossem suas.
 - Voz: erros comuns de transcrição ("conselar", "eixas") agora são entendidos.
 - Voz: um comando com erro encerrava a escuta; agora roda em processo separado.
@@ -23,7 +25,8 @@
 - `jarvis voz --setup --gpu`: Whisper na placa de vídeo, com modelo mais preciso.
 - Voz: o modelo fica carregado na memória entre os comandos.
 - `jarvis contexto` (alias `ctx`).
-- `jarvis email clean`, etapa 1: listagem somente leitura do Yahoo.
+- `jarvis email clean`, etapa 1: listagem somente leitura pela cópia local do Thunderbird (ou por IMAP, com `--imap`).
+- Voz: pesquisa no Google e cópia do último arquivo gerado.
 - `jarvis voz --cancelar`, `--parar` e `--diagnostico`.
 - Comando `jarvis jira edit <issue>` para editar título, descrição e responsável de issues existentes no Jira, incluindo pré-visualização das alterações antes da confirmação.
 - Comando `jarvis jira delete <issue>` para exclusão permanente de issues com fluxo de segurança de dupla confirmação (exigindo digitação da chave da issue).

@@ -28,7 +28,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/git/run.js`: único jeito de chamar o git. `src/jira/`, `src/github/`, `src/pr/`, `src/ai/`: integrações.
 - `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
 - `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
-- `src/email/`: `settings`, `imap`, `report`. Etapa 1 de 5 pronta. Próximas: classificador com `rules.yaml`; quarentena, review e SQLite; agendamento e avisos; IA opcional. Pare ao fim de cada etapa para o usuário testar.
+- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. Etapa 1 de 5 pronta. Próximas: classificador com `rules.yaml`; quarentena, review e SQLite; agendamento e avisos; IA opcional. Pare ao fim de cada etapa para o usuário testar.
 
 ### Voz
 

@@ -1,0 +1,44 @@
+From - Thu Dec 24 14:52:08 2026
+X-Mozilla-Status: 0001
+X-Mozilla-Status2: 00000000
+Message-ID: <1@loja.example>
+From: "Loja, Exemplo" <Promo@Loja.example>
+Subject: =?UTF-8?B?UHJvbW/Dpw==?= =?UTF-8?B?w6NvIGRlIE5hdGFs?=
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+List-Unsubscribe: <https://loja.example/sair>
+
+From aqui no corpo nao comeca mensagem
+Subject: falso
+
+From - Thu Dec 24 14:52:08 2026
+X-Mozilla-Status: 0001
+X-Mozilla-Status2: 00000000
+Message-ID: <2@banco.example>
+From: Banco <aviso@banco.example>
+Subject: Fatura fechada
+Date: Wed, 02 Dec 2026 10:00:00 +0000
+
+Corpo.
+
+From - Thu Dec 24 14:52:08 2026
+X-Mozilla-Status: 0000
+X-Mozilla-Status2: 00000000
+Message-ID: <3@lista.example>
+From: =?iso-8859-1?Q?Jo=E3o_Exemplo?= <joao@lista.example>
+Subject: Assunto
+	dobrado em duas linhas
+Date: Thu, 03 Dec 2026 10:00:00 +0000
+Precedence: bulk
+
+Corpo.
+
+From - Thu Dec 24 14:52:08 2026
+X-Mozilla-Status: 0009
+X-Mozilla-Status2: 00000000
+Message-ID: <4@velho.example>
+From: velho@velho.example
+Subject: Apagado
+Date: Fri, 04 Dec 2026 10:00:00 +0000
+
+Corpo.
+

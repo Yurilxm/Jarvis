@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { matchIntent, tokenize } from "./intentMatcher.js";
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from "./intents.js";
@@ -12,6 +14,8 @@ import {
 import { appendToTerminal } from "./ephemeral-terminal.js";
 import { describeResult, extractListItems } from "./tts-summaries.js";
 import { getProjectConfig } from "../config/project.js";
+import { copyToClipboard } from "../transcribe/clipboard.js";
+import { openUrl } from "./open-url.js";
 import {
   printBox,
   info,
@@ -70,6 +74,43 @@ async function speakAndWait(text) {
  * `items` vem preenchido quando há uma lista longa que não foi lida.
  */
 
+/** Último arquivo que um comando de voz gerou, para "já tá copiado?". */
+let lastFile = null;
+
+function rememberFile(lines) {
+  for (const line of lines) {
+    const file = line.match(/(?:CONTEXT\.md|Relatório) salvo em (.+\.md)\s*$/)?.[1];
+    if (file) lastFile = file.trim();
+  }
+}
+
+async function copyLast(speak, copy) {
+  if (!lastFile) {
+    await speak("Ainda não gerei nenhum arquivo para copiar.");
+    return "done";
+  }
+  const name = path.basename(lastFile) === "CONTEXT.md" ? "o contexto do projeto" : "o relatório";
+  try {
+    await copy(fs.readFileSync(lastFile, "utf-8"));
+  } catch {
+    await speak(`Não consegui copiar ${name}.`);
+    return "error";
+  }
+  success(`Copiado: ${lastFile}`);
+  await speak(`Copiei agora ${name}. É só colar.`);
+  return "done";
+}
+
+async function searchWeb(query, speak, open) {
+  if (!query) {
+    await speak("Posso. Diga, por exemplo: pesquisa receita de bolo no Google.");
+    return "done";
+  }
+  const ok = await open(`https://www.google.com/search?q=${encodeURIComponent(query)}`);
+  await speak(ok ? "Abri a pesquisa no navegador." : "Não consegui abrir o navegador.");
+  return ok ? "done" : "error";
+}
+
 /** Abre o comando em uma janela visível. */
 function openInWindow(argv, cwd, mode) {
   cleanupOldScripts();
@@ -96,6 +137,8 @@ export async function executeIntent(match, opts = {}) {
     hasTerminal = Boolean(process.stdin.isTTY),
     run = runJarvisCommand,
     openWindow = openInWindow,
+    open = openUrl,
+    copy = copyToClipboard,
   } = opts;
   const cfg = readVoiceConfig();
   const outputMode = cfg.voiceOutputMode || "same-terminal";
@@ -103,6 +146,8 @@ export async function executeIntent(match, opts = {}) {
 
   if (argv[0] === "__cancel__") return { action: "cancel", intent };
   if (argv[0] === "__pause__") return { action: "pause", intent };
+  if (argv[0] === "__search__") return { action: await searchWeb(argv[1], speak, open), intent };
+  if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
   if (argv[0] === "__presence__") {
     await speak("Estou aqui. Pode falar.");
     return { action: "done", intent };
@@ -168,6 +213,7 @@ export async function executeIntent(match, opts = {}) {
     appendToTerminal(["__TITLE__ " + command, "", "> " + command, "", ...result.lines]);
   }
 
+  rememberFile(result.lines);
   if (result.cancelled) return { action: "cancelled", intent };
 
   const { ok, speech } = describeResult(match, result);
