@@ -290,6 +290,7 @@ const SUMMARIES = {
   'add-project': summarizeAddProject,
   context: summarizeContext,
   'email-clean': summarizeEmail,
+  checkup: (lines) => field(lines, /Resumo: (.+)/),
   'voice-status': summarizeVoiceStatus,
 };
 

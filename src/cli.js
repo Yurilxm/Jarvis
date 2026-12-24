@@ -184,6 +184,14 @@ async function main() {
     const { runEmail } = await import('./commands/email.js');
     await runEmail(process.argv[2] === 'email' ? process.argv.slice(3) : [subcommand].filter(Boolean));
   }
+  else if (command === 'checkup') {
+    const { runCheckup } = await import('./commands/checkup.js');
+    await runCheckup(process.argv[2] === 'checkup' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'ia') {
+    const { runIa } = await import('./commands/ia.js');
+    await runIa(process.argv[2] === 'ia' ? process.argv.slice(3) : []);
+  }
   else if (command === 'painel') {
     const { runPainel } = await import('./commands/painel.js');
     await runPainel(process.argv[2] === 'painel' ? process.argv.slice(3) : []);
@@ -383,6 +391,11 @@ function showHelpText() {
       ['jarvis history sync', 'Sincroniza commits manuais para o histórico'],
       ['jarvis email clean [--limit N]', 'Classifica os não lidos do Thunderbird, sem alterar nada'],
       ['jarvis email regras', 'Cria e confere suas regras de classificação'],
+      ['jarvis email quarentena', 'Simula tirar o lixo antigo da entrada (--confirmar move, --desfazer devolve)'],
+      ['jarvis email watch', 'Avisa quando chega e-mail importante'],
+      ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
+      ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
+      ['jarvis ia configurar', 'Define um servidor de IA local, usado antes do Gemini'],
       ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],

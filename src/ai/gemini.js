@@ -36,6 +36,13 @@ function formatErrorMessage(status, bodyText) {
   }
 }
 
+let quotaWarned = false;
+/** Um aviso de cota por execução. Antes saía dois a cada pedido. */
+function warnOnce(message) {
+  if (!quotaWarned) warn(message);
+  quotaWarned = true;
+}
+
 /**
  * Envia `parts` (multimodal ou texto) para a API Gemini.
  * Aceita array de parts no formato da API:
@@ -49,9 +56,7 @@ export async function generateWithGeminiParts(parts, opts = {}) {
   const { model = GEMINI_MODEL, generationConfig, signal, timeoutMs = REQUEST_TIMEOUT_MS, retries = MAX_RETRIES } = opts;
   const timeoutAttempts = Math.min(retries, MAX_TIMEOUT_ATTEMPTS);
   const before = model === GEMINI_MODEL ? await checkUsage() : {};
-  if (before.warning) {
-    warn(before.warning);
-  }
+  if (before.warning) warnOnce(before.warning);
 
   let lastError;
 
@@ -80,9 +85,7 @@ export async function generateWithGeminiParts(parts, opts = {}) {
         }
 
         const after = await incrementUsage(model);
-        if (after.warning) {
-          warn(after.warning);
-        }
+        if (after.warning) warnOnce(after.warning);
 
         return text;
       }

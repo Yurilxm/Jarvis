@@ -12,6 +12,7 @@ import { parseMork } from './mork.js';
  */
 
 const READ = 0x1;
+const STARRED = 0x4;
 const EXPUNGED = 0x8;
 const IMAP_DELETED = 0x200000;
 const HEADER_CHUNK = 16 * 1024;
@@ -226,7 +227,7 @@ export function readUnread(inbox, { limit = Infinity, onProgress } = {}) {
       // Confere o Message-ID: a compactação do Thunderbird muda as posições
       const same = fields && (!entry.messageId || !fields.has('message-id') || bareId(fields.get('message-id')) === bareId(entry.messageId));
       if ((i + 1) % 100 === 0 || i + 1 === selected.length) onProgress?.(i + 1, selected.length);
-      return same ? toMessage(entry.uid, fields, entry) : fromIndexOnly(entry);
+      return { ...(same ? toMessage(entry.uid, fields, entry) : fromIndexOnly(entry)), starred: Boolean(entry.flags & STARRED) };
     });
     return { messages, totalUnread: unread.length, updatedAt: fs.statSync(inbox.index).mtime, indexError: null };
   } finally {

@@ -22,7 +22,7 @@ const MEMORY_MS = 5 * 60 * 1000;
 
 /** O que a IA pode executar direto. Item novo no catálogo pede confirmação até entrar aqui. */
 const READ_ONLY = new Set([
-  'today', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
+  'today', 'checkup', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
   'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'web-search', 'pause', 'cancel',
 ]);

@@ -1,12 +1,11 @@
 import { parseArgs } from 'node:util';
 import { findInbox, readUnread } from '../email/thunderbird.js';
 import { summarizeMessages, safeText } from '../email/report.js';
-import { CATEGORIES, CATEGORY_LABELS, classifyAll } from '../email/classify.js';
+import { CATEGORIES, CATEGORY_LABELS, classifyAll, groupRepeated } from '../email/classify.js';
 import { createRulesFile, loadRules, rulesPath } from '../email/rules.js';
 import { printBanner, printBox, spinner, info, success, warn, dim, blank, chalk, muted } from '../ui.js';
 
 const LISTED = { importante: 30, normal: 15, lixo: 15 };
-const PLANNED = { review: 3, status: 3, schedule: 4, watch: 4 };
 
 /** Leitura por IMAP (--imap): exige senha de app no .env. */
 async function readByImap(limit, spin, onProgress) {
@@ -78,10 +77,11 @@ async function runClean(args) {
     const list = items.filter((m) => m.category === category);
     if (list.length === 0) continue;
     const max = values.categoria ? 100 : LISTED[category];
+    const groups = groupRepeated(list);
     printBox(
-      list.slice(0, max).map((m) =>
-        `${muted(m.date ? m.date.toLocaleDateString('pt-BR') : '--/--/----')}  ${chalk.bold(safeText(m.fromName || m.from, 20).padEnd(20))} ${safeText(m.subject, 52) || muted('(sem assunto)')}\n${muted(`            ${safeText(m.reason, 70)}`)}`
-      ).join('\n') + (list.length > max ? `\n${muted(`… e mais ${list.length - max}. Veja com --categoria ${category}`)}` : ''),
+      groups.slice(0, max).map((m) =>
+        `${muted(m.date ? m.date.toLocaleDateString('pt-BR') : '--/--/----')}  ${chalk.bold(safeText(m.fromName || m.from, 20).padEnd(20))} ${safeText(m.subject, 52) || muted('(sem assunto)')}\n${muted(`            ${safeText(m.reason, 70)}${m.repeated > 1 ? ` · ${m.repeated} iguais` : ''}`)}`
+      ).join('\n') + (groups.length > max ? `\n${muted(`… e mais ${groups.length - max}. Veja com --categoria ${category}`)}` : ''),
       { title: `${list.length} ${CATEGORY_LABELS[category]}` }
     );
   }
@@ -109,6 +109,34 @@ function runRules() {
   blank();
 }
 
+/** jarvis email watch: avisa quando chega algo importante. Só lê. */
+async function runWatch(args) {
+  const { values } = parseArgs({ args, options: { intervalo: { type: 'string' }, 'no-sync': { type: 'boolean' } } });
+  const seconds = values.intervalo === undefined ? 60 : Number(values.intervalo);
+  if (!Number.isInteger(seconds) || seconds < 10) throw new Error('--intervalo precisa ser de pelo menos 10 segundos.');
+  const { createMailWatcher, describeNew } = await import('../email/watch.js');
+  const { notify } = await import('../utils/notify.js');
+  const check = createMailWatcher();
+  info('Avisando sobre e-mails importantes novos. O Thunderbird precisa estar aberto para recebê-los.');
+  dim('  Só leitura. Ctrl+C encerra.');
+  let lastError = '';
+  for (;;) {
+    try {
+      const fresh = check();
+      if (fresh.length) {
+        const { titulo, texto } = describeNew(fresh);
+        info(`${new Date().toLocaleTimeString('pt-BR')}  ${titulo}: ${texto}`);
+        await notify(titulo, texto);
+      }
+      lastError = '';
+    } catch (err) {
+      if (err.message !== lastError) warn(safeText(err.message, 160)); // uma vez por problema
+      lastError = err.message;
+    }
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+  }
+}
+
 /**
  * jarvis email <subcomando>
  * @param {string[]} args
@@ -118,11 +146,9 @@ export async function runEmail(args) {
   const [sub, ...rest] = args;
   if (sub === 'clean') return runClean(rest);
   if (sub === 'regras') return runRules();
-  if (PLANNED[sub]) {
-    warn(`jarvis email ${sub} ainda não existe: está previsto para a etapa ${PLANNED[sub]}.`);
-  } else {
-    warn(sub ? `Subcomando desconhecido: ${sub}` : 'Informe um subcomando.');
-  }
-  dim('  Disponível: jarvis email clean [--dry-run] [--limit N] [--categoria nome] [--conta nome] [--imap] | jarvis email regras');
+  if (sub === 'quarentena') return (await import('./email-quarentena.js')).runQuarentena(rest);
+  if (sub === 'watch') return runWatch(rest);
+  warn(sub ? `Subcomando desconhecido: ${sub}` : 'Informe um subcomando.');
+  dim('  Disponível: jarvis email clean [--dry-run] [--limit N] [--categoria nome] [--conta nome] [--imap] | regras | quarentena | watch');
   process.exitCode = 1;
 }

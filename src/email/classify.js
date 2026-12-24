@@ -17,14 +17,14 @@ export const simplify = (s) => String(s ?? '').toLowerCase().normalize('NFD').re
 const SECURITY = new RegExp([
   'codigo de (verificacao|seguranca|acesso|confirmacao)', 'verification code', 'security (alert|code|notice)', 'alerta de seguranca',
   '(redefin|alter|troc|recuper)\\w* (a |de |sua )*senha', 'password (reset|changed)', 'reset your password', 'senha (foi )?(alterada|redefinida)',
-  'nov[oa] (login|acesso|dispositivo)', 'new (login|sign-?in|device)', 'tentativa de (login|acesso)', 'atividade (suspeita|incomum)', 'unusual activity',
+  'nov[oa] (login|acesso|dispositivo)', '(unrecognized|unknown) (device|login)', 'signed in to your', 'new (login|sign-?in|device)', 'tentativa de (login|acesso)', 'atividade (suspeita|incomum)', 'unusual activity',
   'access token', 'api key', 'chave de api', 'secret (detected|exposed|leaked)', 'exposed', 'incidents? (detected|found)', 'vulnerabilit',
   'verifi(que|car) (seu|o) e-?mail', 'verify your (email|account)', 'dados da sua conta', 'files were .{0,20}deleted',
 ].join('|'));
 
 const MONEY = new RegExp([
-  '\\bfatura', '\\bboleto', '\\bvenc(e|imento|ida|eu)\\b', 'comprovante', 'nota fiscal', '\\bnf-?e\\b', 'cobranca', 'invoice', '\\breceipt', 'recibo',
-  'pagamento (recebido|aprovado|recusado|confirmado|pendente|nao)', 'payment (failed|received|due)', 'pix (recebido|enviado)', 'transferencia (recebida|enviada)',
+  '\\bfatura', '\\bboleto', '\\bvenc(e|imento|ida)\\b', 'comprovante', 'nota fiscal', '\\bnf-?e\\b', 'cobranca', 'invoice', '\\breceipt', 'recibo',
+  'pagamento .{0,60}\\b(recebido|aprovado|recusado|confirmado|pendente|nao)', 'seu cartao .{0,25}(chegou|a caminho|entregue|bloqueado)', 'payment (failed|received|due)', 'pix (recebido|enviado)', 'transferencia (recebida|enviada)',
   'assinatura .{0,40}(cancelad|suspens|expir|renovad)', 'subscription .{0,40}(cancel|expir|renew|end)', 'estorno', 'reembolso', 'refund',
 ].join('|'));
 
@@ -36,7 +36,12 @@ const LIFE = new RegExp([
 const PROMO = new RegExp([
   '\\d+ ?% ?(off|de desconto)', '\\boff\\b', 'desconto', 'cupom', 'oferta', 'promoc', 'frete gratis', 'imperdivel', 'ultim[ao]s? (chance|dias?|horas?|unidades)',
   'black friday', 'cyber monday', '\\bsale\\b', 'liquida', 'cashback', 'ganhe\\b', 'gratis\\b', 'aproveite', 'so hoje', 'exclusiv[oa]', 'sorteio', 'premios?\\b', 'limite de credito', 'pre-?aprovado', '\\bbonus\\b',
+  '\\b(emita|cobre|gere|venda) .{0,25}boleto', '\\[[^\\]]*\\bnews(letter)?\\]',
 ].join('|'));
+
+/** Basta o assunto, mesmo sem descadastro nem remetente de campanha. */
+const OBVIOUS_PROMO = /\d+ ?% ?(off|de desconto)|em promocao|\bcupom|frete gratis|black friday/;
+const BROKEN_RUN = /\b(run|build|deploy(ment)?|pipeline|workflow) failed\b|falh(a|ou) (no|na|o|a)? ?(deploy|build|pipeline)/;
 
 /** Subdomínio ou domínio próprio de campanha: "mkt.loja.com", "email-loja.com.br". */
 const MARKETING_HOST = /(^|\.)(mkt|marketing|market|news|newsletter|edm|e|em|email|emails|campanhas?|promo|ofertas?|novidades|info|contato|contatos|updates|learn|t|mc)\.[^.]+\.|^(email-|campanhas|contatovoude|news-)|email\.com(\.br)?$/;
@@ -91,9 +96,11 @@ export function classify(message, rules = DEFAULT_RULES) {
   if (LIFE.test(subject) && !promo && !massive) return { category: 'importante', reason: 'compromisso ou prazo' };
   if (PERSONAL_HOST.test(host) && !massive && !ROBOT.test(user)) return { category: 'importante', reason: 'pessoa' };
 
+  if (WORK_HOST.test(host) && BROKEN_RUN.test(subject)) return { category: 'importante', reason: 'automação falhou' };
   if (WORK_HOST.test(host) && !promo) return { category: 'normal', reason: 'ferramenta de trabalho' };
   if (massive) return { category: 'lixo', reason: promo ? 'promoção' : 'envio em massa' };
   if (promo && (campaign || ROBOT.test(user))) return { category: 'lixo', reason: 'promoção' };
+  if (OBVIOUS_PROMO.test(subject) && !PERSONAL_HOST.test(host)) return { category: 'lixo', reason: 'promoção' };
   if (campaign) return { category: 'lixo', reason: 'endereço de campanha' };
   return { category: 'normal', reason: 'sem sinal especial' };
 }
@@ -111,4 +118,20 @@ export function classifyAll(messages, rules = DEFAULT_RULES) {
     return { ...m, ...result };
   });
   return { items, counts };
+}
+
+/**
+ * Junta avisos repetidos (mesmo remetente e assunto, fora os números) para um
+ * só não ocupar a lista inteira. Fica o primeiro de cada grupo, com `repeated`.
+ * @param {object[]} items
+ */
+export function groupRepeated(items) {
+  const groups = new Map();
+  for (const m of items) {
+    const key = `${m.from}|${simplify(m.subject).replace(/\d+/g, '#').trim()}`;
+    const group = groups.get(key);
+    if (group) group.repeated += 1;
+    else groups.set(key, { ...m, repeated: 1 });
+  }
+  return [...groups.values()];
 }

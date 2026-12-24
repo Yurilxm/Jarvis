@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classify, classifyAll } from '../../src/email/classify.js';
+import { classify, classifyAll, groupRepeated } from '../../src/email/classify.js';
 import { createRulesFile, loadRules } from '../../src/email/rules.js';
 
 const mail = (from, subject, extra = {}) => ({ from, subject, ...extra });
@@ -24,6 +24,22 @@ describe('classificação automática', () => {
     ['lixo', mail('loja@mkt.loja.com', 'Só hoje: 50% OFF')],
     ['lixo', mail('news@email-loja.com.br', 'Fatura do cartão com desconto', bulk)],
   ])('%s: %o', (category, m) => expect(classify(m).category).toBe(category));
+
+  test.each([
+    ['importante', mail('a@openrouter.ai', 'Unrecognized device signed in to your OpenRouter account', bulk)],
+    ['importante', mail('a@stripe.com', 'Seu pagamento Stripe de R$ 66,01 foi confirmado!')],
+    ['importante', mail('a@itau.com.br', 'Seu cartão chegou! Desbloqueie')],
+    ['importante', mail('notifications@github.com', '[x/y] Run failed: Tests - main', bulk)],
+    ['lixo', mail('a@dio.me', 'Iglá da DIO: como ela venceu a insegurança', bulk)],
+    ['lixo', mail('a@ngrok.com', '[ngrok news] your receipt for the year', bulk)],
+    ['lixo', mail('a@nubank.com.br', 'Emita quantos boletos quiser', bulk)],
+    ['lixo', mail('xbox@microsoft.com', '2 jogos da sua lista estão em promoção')],
+  ])('caso real, %s: %o', (category, m) => expect(classify(m).category).toBe(category));
+
+  test('avisos repetidos viram um só, com a contagem', () => {
+    const list = groupRepeated([mail('a@x.com', 'Alerta 1'), mail('a@x.com', 'Alerta 2'), mail('b@x.com', 'Alerta 1')]);
+    expect(list.map((m) => m.repeated)).toEqual([2, 1]);
+  });
 
   test('remetente não confirmado nunca é importante, nem por regra', () => {
     const fake = mail('aviso@banco.com.br', 'Alerta de segurança: redefinir senha', { authFailed: true });

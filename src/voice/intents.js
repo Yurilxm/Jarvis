@@ -998,6 +998,12 @@ export const SIMPLE_INTENTS = [
     ],
   },
   {
+    id: 'checkup',
+    argv: ['checkup'],
+    description: 'Check-up do dia: o que merece atenção',
+    phrases: ['checkup', 'check up', 'check-up', 'checkup do dia', 'check up do dia', 'checkup diario', 'faz o checkup', 'faz um checkup', 'o que precisa de atencao', 'esta tudo em ordem', 'ta tudo em ordem'],
+  },
+  {
     id: 'email-clean',
     argv: ['email', 'clean', '--dry-run'],
     description: 'Analisa a caixa de entrada sem mover nada',
