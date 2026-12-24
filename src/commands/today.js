@@ -62,19 +62,18 @@ export async function runToday() {
   try {
     const projectKey = getProjectConfig('jira.projectKey');
     if (projectKey) {
-      const data = await listIssues(projectKey, `project=${projectKey} AND status not in (Done,Closed,Cancelled,Concluído) ORDER BY updated DESC`);
+      const data = await listIssues(projectKey, `project=${projectKey} AND assignee = currentUser() AND status not in (Done,Closed,Cancelled,Concluído) ORDER BY updated DESC`);
       const issues = data.issues || [];
 
       if (issues.length === 0) {
         await checkProjectAccess(projectKey);
-        printBox('Nenhuma issue ativa.', { title: 'jira' });
+        printBox('Nenhuma issue ativa atribuída a você.', { title: 'jira · minhas issues' });
       } else {
         const lines = [];
         for (const issue of issues.slice(0, 10)) {
           const key = issue.key;
           const summary = issue.fields.summary;
           const statusName = issue.fields.status.name;
-          const assignee = issue.fields.assignee?.displayName || 'Não atribuído';
           const priority = issue.fields.priority?.name || '-';
           const type = issue.fields.issuetype.name;
           
@@ -82,12 +81,12 @@ export async function runToday() {
           const statusColor = isInProgress ? chalk.yellow : (statusName === 'Tarefas pendentes' ? chalk.blue : muted);
           
           lines.push(`${chalk.green(key)}  ${chalk.bold(summary)}`);
-          lines.push(muted(`  ${type} · ${statusColor(statusName)} · Prioridade: ${priority} · ${assignee}`));
+          lines.push(muted(`  ${type} · ${statusColor(statusName)} · Prioridade: ${priority}`));
         }
         if (issues.length > 10) {
           lines.push(muted(`  ... e mais ${issues.length - 10} issue(s)`));
         }
-        printBox(lines.join('\n'), { title: `jira · ${issues.length} issue(s) ativa(s)` });
+        printBox(lines.join('\n'), { title: `jira · ${issues.length} issue(s) ativa(s) sua(s)` });
       }
     }
   } catch (err) {
@@ -112,11 +111,13 @@ export async function runToday() {
         if (prs.length > 5) {
           lines.push(muted(`  ... e mais ${prs.length - 5} PR(s)`));
         }
-        printBox(lines.join('\n'), { title: `pull requests · ${prs.length} aberta(s)` });
+        printBox(lines.join('\n'), { title: `pull requests do repositório · ${prs.length} aberta(s)` });
       }
     }
   } catch (err) {
-    warn(`GitHub indisponível: ${err.message}`);
+    warn(err.status === 401
+      ? 'GitHub indisponível: o GITHUB_TOKEN é inválido ou expirou. Gere outro e rode: jarvis config credentials'
+      : `GitHub indisponível: ${err.message}`);
   }
 
   if (isVoiceRun()) return;

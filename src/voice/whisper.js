@@ -112,9 +112,9 @@ export function transcribeWithWhisper(audioPath, options) {
 }
 
 export const DEFAULT_WHISPER_PROMPT =
-  'Jarvis. Lista do Jira. Minhas tarefas. O que eu tenho hoje. ' +
-  'Status do projeto. Relatório da task. Mover task. Issues do Jira. ' +
-  'Fazer commit. Atualizar repositório.';
+  'Jarvis, quais são as minhas issues? Minhas tarefas. O que eu tenho hoje. ' +
+  'Cancelar. Desligar. Status do projeto. Listar as branches. Lista as PRs abertas. ' +
+  'Faz o commit. Ver a task 71 do Jira. Pausa. Relatório da semana.';
 
 /**
  * Extrai texto puro da saída do whisper.cpp.

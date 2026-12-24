@@ -178,7 +178,7 @@ export async function executeIntent(match, opts = {}) {
 
   // Lista curta: lê os itens. Longa: diz o total e devolve para a sessão perguntar.
   const items = extractListItems(result.lines);
-  const isList = /^(jira-list|pr-list)/.test(intent || "");
+  const isList = /^(jira-list|pr-list|today$)/.test(intent || "");
   const limit = cfg.speakListLimit ?? DEFAULT_LIST_LIMIT;
   if (isList && items.length > 0 && items.length <= limit) {
     await speak(speech + " " + items.join(". ") + ".", { maxChars: 700 });

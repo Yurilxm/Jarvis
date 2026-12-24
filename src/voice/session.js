@@ -370,7 +370,7 @@ export class VoiceSession {
       capture = await deps.capture(deps.mic, SAMPLE_RATE, {
         startTimeoutMs: cfg.sessionTimeoutMs ?? DEFAULT_SESSION_TIMEOUT_MS,
         maxDurationMs: cfg.commandMaxMs ?? DEFAULT_COMMAND_MAX_MS,
-        silenceMs: cfg.commandSilenceMs ?? 1500,
+        silenceMs: cfg.commandSilenceMs ?? 1100,
         threshold: cfg.voiceThreshold,
         noise: this.noise,
         signal: controller.signal,

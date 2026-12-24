@@ -313,6 +313,84 @@ function findBestKeywordMatch(normalized, intents) {
  * @param {{ projectKey?: string }} [opts] - chave do projeto Jira, para entender "task 71"
  */
 export function matchIntent(rawText, opts = {}) {
+  const direct = matchText(rawText, opts);
+  if (direct.intent) return direct;
+
+  const corrected = correctMishearing(rawText);
+  if (corrected !== rawText) {
+    const second = matchText(corrected, opts);
+    // Só com frase do catálogo: por palavra solta, "paredes brancas" viraria branches.
+    if (second.intent && !/keyword|name/.test(second.matchedBy)) return { ...second, matchedBy: 'corrected' };
+  }
+  return matchNearPhrase(corrected) ?? direct;
+}
+
+/** Termos em inglês que o Whisper escreve de ouvido em português. */
+const MISHEARD = [
+  [/\b(eixas?|eixos?|ei[jg][oau]s|ixas?|ixos?|ixar|ixus|ichus|ishus|isses|ísis|isicher)\b/giu, 'issues'],
+  [/\b(brancas|brandes|brentes|branges|bran[çc]hes|branchs)\b/giu, 'branches'],
+  [/\b(comite|comiti|camite|cometi|comit)\b/giu, 'commit'],
+  [/\b(camites|comits|comites)\b/giu, 'commits'],
+  [/\b(gira|jira?e|dira)\b/giu, 'jira'],
+];
+
+/** @param {string} text @returns {string} */
+export function correctMishearing(text) {
+  return MISHEARD.reduce((t, [re, word]) => t.replace(re, word), String(text ?? ''));
+}
+
+/** Distância de edição (Levenshtein). */
+export function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Última tentativa: a frase inteira é quase igual a uma do catálogo
+ * ("conselar" → "cancelar"). Só frases inteiras e com até um quarto das letras
+ * trocadas. Comandos que alteram algo continuam abrindo janela.
+ */
+function matchNearPhrase(rawText) {
+  const said = normalize(stripPoliteness(stripWakeWord(rawText)));
+  const words = said.split(' ');
+  // "Jares, cancelar", "Já, desligar": o nome saiu errado no começo
+  const withoutName = words.length > 1 && (/^(ja|ei)$/.test(words[0]) || editDistance(words[0], 'jarvis') <= 2)
+    ? words.slice(1).join(' ') : null;
+
+  let best = null;
+  let tie = false;
+  for (const text of [withoutName, said].filter(Boolean)) {
+    for (const intent of SIMPLE_INTENTS) {
+      for (const phrase of intent.phrases) {
+        const target = normalize(phrase);
+        const max = target.length < 6 ? 0 : Math.floor(target.length / 4);
+        if (Math.abs(target.length - text.length) > max) continue;
+        const ratio = editDistance(text, target) / target.length;
+        if (ratio * target.length > max) continue;
+        if (!best || ratio < best.ratio) { best = { intent, phrase, ratio }; tie = false; }
+        else if (ratio === best.ratio && intent !== best.intent) tie = true;
+      }
+    }
+  }
+  if (!best || tie) return null;
+  return {
+    intent: best.intent.id,
+    argv: [...best.intent.argv],
+    confidence: 'medium',
+    matchedBy: 'near',
+    matchedPhrase: best.phrase,
+    description: best.intent.description,
+  };
+}
+
+function matchText(rawText, opts) {
   if (!rawText || !String(rawText).trim()) {
     return { intent: null, argv: null, confidence: 'none', reason: 'Texto vazio' };
   }

@@ -158,6 +158,7 @@ export async function runVoice(initialText, opts = {}) {
       model: opts.model,
       engine: opts.engine,
       voskModel: opts.voskModel,
+      gpu: opts.gpu,
     });
     return;
   }

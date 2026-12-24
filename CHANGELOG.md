@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- "O que eu tenho hoje" e `jarvis today` mostravam tarefas de todo o projeto como se fossem suas.
+- Voz: erros comuns de transcrição ("conselar", "eixas") agora são entendidos.
 - Voz: um comando com erro encerrava a escuta; agora roda em processo separado.
 - Voz: detecção de "Jarvis" reforçada com o Whisper base; microfone que cai é reconectado.
 - Voz: o atalho de início com o Windows usa caminhos completos e grava log.
@@ -18,6 +20,8 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- `jarvis voz --setup --gpu`: Whisper na placa de vídeo, com modelo mais preciso.
+- Voz: o modelo fica carregado na memória entre os comandos.
 - `jarvis contexto` (alias `ctx`).
 - `jarvis email clean`, etapa 1: listagem somente leitura do Yahoo.
 - `jarvis voz --cancelar`, `--parar` e `--diagnostico`.

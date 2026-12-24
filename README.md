@@ -347,7 +347,7 @@ Criado automaticamente por `jarvis voz --setup` e `jarvis voz --config`. Edite m
 | `language` | Idioma do whisper | `"pt"` |
 | `whisperThreads` | Threads de CPU para o whisper | `4` |
 | `commandMaxMs` | Tempo máximo de gravação de um comando | `12000` |
-| `commandSilenceMs` | Silêncio (em ms) para encerrar a gravação | `1500` |
+| `commandSilenceMs` | Silêncio (em ms) para encerrar a gravação | `1100` |
 | `sessionTimeoutMs` | Duração da sessão após wake word (em ms) | `30000` |
 | `voiceOutputMode` | `same-terminal`, `new-tab`, `new-window` ou `session-window` | `session-window` |
 | `greetOnWake` | Fala saudação/despedida na ativação/encerramento | `true` |
@@ -498,6 +498,7 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis voz --ouvir` | Push-to-talk: grava, transcreve e executa |
 | `jarvis voz --wake` | Escuta contínua da wake word (Vosk) com modo sessão |
 | `jarvis voz --setup [--engine whisper|vosk|piper]` | Baixa e configura whisper.cpp, Vosk ou Piper |
+| `jarvis voz --setup --gpu` | Whisper na placa de vídeo (Vulkan, Windows x64) com o modelo large-v3-turbo |
 | `jarvis voz --config` | Configura caminhos, microfone e idioma manualmente |
 | `jarvis voz --listar-microfones` | Lista microfones disponíveis (Windows) |
 | `jarvis voz --pausar [30m|2h|...]` | Pausa o listener de voz |
@@ -594,6 +595,7 @@ jarvis tr print.png --local            # força OCR local (offline, sem cota)
 ```bash
 # Primeira vez: baixa e configura
 jarvis voz --setup --engine vosk                     # wake word (~31MB)
+jarvis voz --setup --gpu                             # Windows com placa de vídeo: modelo melhor e mais rápido (~600MB)
 jarvis voz --setup --engine whisper --model base     # reconhecer "Jarvis" (~150MB)
 jarvis voz --setup --engine whisper --model small    # transcrição (~500MB)
 jarvis voz --setup --engine piper                    # TTS neural offline

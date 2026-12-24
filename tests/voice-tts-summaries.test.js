@@ -52,7 +52,7 @@ describe('tts-summaries \u2014 jira list', () => {
 
   it('zero issues', () => {
     const r = summarizeForSpeech('jira-list', ['jira', 'list'], ['Nenhuma issue.']);
-    expect(r).toMatch(/Nenhuma/);
+    expect(r).toMatch(/nenhuma/);
   });
 
   it('uma issue (singular)', () => {

@@ -1,7 +1,8 @@
 import path from "node:path";
 import process from "node:process";
 import { startAudioStream } from "../audioCapture.js";
-import { transcribeWithWhisper, DEFAULT_WHISPER_PROMPT } from "../whisper.js";
+import { DEFAULT_WHISPER_PROMPT } from "../whisper.js";
+import { WhisperServer, createTranscriber, findWhisperServer } from "../whisper-server.js";
 import { readVoiceConfig } from "../config.js";
 import { captureCommandPhrase } from "../capture.js";
 import { handleText, printMissingDependencies } from "../handlers.js";
@@ -96,13 +97,32 @@ export async function runVoskWakeLoop(opts = {}) {
   }
 
   const spotterModel = cfg.wakeAssist === false ? null : findSpotterModel(whisperDeps.model.path);
+  const whisperOptions = {
+    whisperPath: whisperDeps.whisper.path,
+    modelPath: whisperDeps.model.path,
+    language: cfg.language || "pt",
+    threads: cfg.whisperThreads || 4,
+  };
+  const serverPath = findWhisperServer(whisperDeps.whisper.path);
+  let server = serverPath ? new WhisperServer({ ...whisperOptions, serverPath }) : null;
+  if (server) {
+    info("Carregando o modelo de voz...");
+    if (!(await server.start().catch(() => false))) {
+      server.stop();
+      server = null;
+      warn("O servidor do Whisper não subiu. As respostas vão demorar mais.");
+    }
+  }
+  const transcribeCommand = createTranscriber(server, whisperOptions);
+  const useSpotter = cfg.wakeAssist !== false && Boolean(spotterModel || server?.gpu);
+
   const sessionSeconds = Math.round((cfg.sessionTimeoutMs ?? 30000) / 1000);
   printBox(
-    chalk.bold("Engine") + "       " + (spotterModel ? "Vosk + Whisper" : "Vosk") + " (local, sem API)\n" +
+    chalk.bold("Engine") + "       " + (useSpotter ? "Vosk + Whisper" : "Vosk") + " (local, sem API)\n" +
     chalk.bold("Wake word") + "    jarvis\n" +
     chalk.bold("Python") + "       " + voskDeps.python.python.label + "\n" +
     chalk.bold("Modelo") + "       " + path.basename(voskDeps.model.path) + "\n" +
-    chalk.bold("whisper") + "      " + path.basename(whisperDeps.whisper.path) + "\n" +
+    chalk.bold("whisper") + "      " + path.basename(whisperDeps.model.path) + (server?.gpu ? " (placa de vídeo)" : " (processador)") + "\n" +
     chalk.bold("Microfone") + "    " + (whisperDeps.audioDevice || muted("default do sistema")) + "\n" +
     chalk.bold("Sessao") + "       " + sessionSeconds + "s sem falar encerra",
     { title: "wake word ativo", borderColor: "green" }
@@ -114,7 +134,7 @@ export async function runVoskWakeLoop(opts = {}) {
   if (readVoiceState().paused) warn('A escuta está PAUSADA. Diga "Jarvis, volta" ou rode: jarvis voz --voltar');
   blank();
 
-  if (!spotterModel && cfg.wakeAssist !== false) {
+  if (!useSpotter && cfg.wakeAssist !== false) {
     warn("Sem o modelo base do Whisper a detecção de \"Jarvis\" falha bastante. Instale: jarvis voz --setup --model base, e depois --model small para manter o principal");
     blank();
   }
@@ -136,17 +156,12 @@ export async function runVoskWakeLoop(opts = {}) {
     extraVariants: readVoiceConfig().wakeVariants ?? [],
   }));
 
-  if (spotterModel) {
+  if (useSpotter) {
+    const cliOptions = { ...whisperOptions, modelPath: spotterModel ?? whisperOptions.modelPath };
+    // Só na placa de vídeo o modelo principal é rápido o bastante para isto.
+    const spot = createTranscriber(server?.gpu ? server : null, cliOptions);
     attachSpotter(recognizer, new WakeSpotter({
-      transcribe: async (wavPath) => (await transcribeWithWhisper(wavPath, {
-        whisperPath: whisperDeps.whisper.path,
-        modelPath: spotterModel,
-        language: cfg.language || "pt",
-        prompt: SPOTTER_PROMPT,
-        threads: cfg.whisperThreads || 4,
-        timeoutMs: 15000,
-        fast: true,
-      })).text,
+      transcribe: (wavPath) => spot(wavPath, { prompt: SPOTTER_PROMPT, fast: true, timeoutMs: 15000 }),
     }));
   }
 
@@ -154,18 +169,10 @@ export async function runVoskWakeLoop(opts = {}) {
     mic,
     recognizer,
     capture: captureCommandPhrase,
-    async transcribe(wavPath, { signal }) {
-      const current = readVoiceConfig();
-      const { text } = await transcribeWithWhisper(wavPath, {
-        whisperPath: whisperDeps.whisper.path,
-        modelPath: whisperDeps.model.path,
-        language: current.language || "pt",
-        prompt: current.whisperPrompt || DEFAULT_WHISPER_PROMPT,
-        threads: current.whisperThreads || 4,
-        signal,
-      });
-      return text;
-    },
+    transcribe: (wavPath, { signal }) => transcribeCommand(wavPath, {
+      signal,
+      prompt: readVoiceConfig().whisperPrompt || DEFAULT_WHISPER_PROMPT,
+    }),
     handle: (text, stepOpts) => handleText(text, {
       ...stepOpts,
       execute: !opts.confirm,
@@ -214,6 +221,7 @@ export async function runVoskWakeLoop(opts = {}) {
   } finally {
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
+    server?.stop();
     clearVoiceActivity();
   }
 }

@@ -35,6 +35,8 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 `vosk/wake-loop.js` monta as dependências reais e `session.js` (`VoiceSession`) conduz: microfone → chamado → `capture.js` → `whisper.js` → `intentMatcher.js` → `handlers.js` → `runner.js` → `tts-summaries.js` → `sound.js`.
 
 - O Vosk pequeno em português não tem "jarvis" no vocabulário. `spotter.js` usa o Whisper base para reconhecer o chamado, "Jarvis, volta" e "Jarvis, para".
+- `whisper-server.js` mantém o modelo carregado (127.0.0.1, porta sorteada); se falhar, usa o whisper-cli. `gpu-setup.js` monta a versão Vulkan com binários oficiais de versão e hash fixos; não use builds de terceiros.
+- `intentMatcher.js` tenta a frase, depois corrige termos ouvidos errado e por fim aceita frase quase igual.
 - Comandos rodam em processo filho (`JARVIS_VOZ=1`, sem stdin), porque vários chamam `process.exit`. Use `isVoiceRun()` para pular banner e prompts.
 - `supervisor.js` reabre microfone e Vosk. Toda etapa demorada recebe um `AbortSignal`.
 - Estado em `~/.jarvis-dev/`: `voice-state.json` (pausa), `voice-live.json` (atividade), `voice-control.json` (pedidos de `--cancelar` e `--parar`).

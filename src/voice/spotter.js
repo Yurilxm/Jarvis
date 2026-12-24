@@ -17,7 +17,7 @@ const PADDING = Buffer.alloc(9600);
 const SPOTTER_MODELS = ["ggml-base.bin", "ggml-tiny.bin"];
 
 /** Sem a dica, o Whisper escreve "Davis" ou "já vi" no lugar de "Jarvis". */
-export const SPOTTER_PROMPT = "Jarvis, status do projeto.";
+export const SPOTTER_PROMPT = "Jarvis, tá aí? Ei, Jarvis. Oi Jarvis, bom dia.";
 
 const RESUME = /\b(volta|voltar|voltou|acorda|acorde|retoma|retornar)\b/;
 const CANCEL = /\b(para|pare|parar|chega|quieto|quieta|silencio|basta|cancela|cancelar|interrompe)\b/;

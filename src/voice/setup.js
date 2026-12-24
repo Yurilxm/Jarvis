@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { installGpuWhisper } from './gpu-setup.js';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { Readable, Transform } from 'node:stream';
@@ -203,7 +204,7 @@ async function setupWhisperBinary() {
     const size = await downloadWithProgress(asset.browser_download_url, zipPath, (cur, total) => {
       if (total > 0) {
         const pct = Math.round((cur / total) * 100);
-        dl.message = `Baixando ${asset.name}... ${pct}%`;
+        dl.text = `Baixando ${asset.name}... ${pct}%`;
       }
     });
     dl.succeed(`Baixado (${(size / 1024 / 1024).toFixed(1)} MB)`);
@@ -251,7 +252,7 @@ async function setupModel(modelKey) {
     const size = await downloadWithProgress(modelInfo.url, destPath, (cur, total) => {
       if (total > 0) {
         const pct = Math.round((cur / total) * 100);
-        sp.message = `Baixando ${modelInfo.file}... ${pct}%`;
+        sp.text = `Baixando ${modelInfo.file}... ${pct}%`;
       }
     });
     sp.succeed(`Modelo baixado (${(size / 1024 / 1024).toFixed(1)} MB)`);
@@ -310,7 +311,7 @@ async function setupVosk(opts = {}) {
         onProgress: (cur, total) => {
           if (total > 0) {
             const pct = Math.round((cur / total) * 100);
-            sp.message = `Baixando ${modelInfo.name}... ${pct}%`;
+            sp.text = `Baixando ${modelInfo.name}... ${pct}%`;
           }
         },
       });
@@ -460,8 +461,33 @@ async function setupPiper(opts = {}) {
   };
 }
 
+/** jarvis voz --setup --gpu */
+async function runGpuSetup() {
+  info('Whisper na placa de vídeo: mais rápido e com um modelo mais preciso');
+  blank();
+  const spin = spinner('Preparando...');
+  spin.start();
+  try {
+    const installed = await installGpuWhisper({
+      modelsDir: MODELS_DIR,
+      download: downloadWithProgress,
+      extract: extractZip,
+      onStep: (text) => { spin.text = text; },
+    });
+    updateVoiceConfig(installed);
+    spin.succeed('Whisper configurado na placa de vídeo.');
+    dim(`  Modelo: ${path.basename(installed.modelPath)}`);
+    dim('  Se a escuta estiver ligada, reinicie: jarvis voz --parar e depois jarvis voz --wake');
+  } catch (err) {
+    spin.fail(err.message);
+    process.exitCode = 1;
+  }
+  blank();
+}
+
 export async function runVoiceSetup(opts = {}) {
   printBanner();
+  if (opts.gpu) return runGpuSetup();
 
   const engine = opts.engine || 'whisper';
 

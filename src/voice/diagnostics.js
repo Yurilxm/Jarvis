@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { readVoiceConfig } from './config.js';
 import { checkVoiceDependencies, findInPath, listAudioDevices } from './dependencies.js';
 import { checkVoskDependencies } from './vosk/dependencies.js';
@@ -27,12 +29,16 @@ export function collectDiagnostics() {
       'jarvis voz --listar-microfones');
   }
   add('Whisper', base.whisper.ok, base.whisper.ok ? 'ok' : 'não encontrado', 'jarvis voz --setup');
-  add('Modelo do Whisper', base.model.ok, base.model.ok ? 'ok' : 'não encontrado', 'jarvis voz --setup --model small');
+  add('Modelo do Whisper', base.model.ok, base.model.ok ? path.basename(base.model.path) : 'não encontrado', 'jarvis voz --setup --model small');
   add('Wake word (Vosk)', vosk.ok, vosk.ok ? vosk.model.name : `falta: ${vosk.missing.join(', ')}`, 'jarvis voz --setup --engine vosk');
 
+  const onGpu = base.whisper.ok && fs.existsSync(path.join(path.dirname(base.whisper.path), 'ggml-vulkan.dll'));
+  if (process.platform === 'win32' && base.whisper.ok) {
+    add('Whisper na placa de vídeo', onGpu, onGpu ? 'ok' : 'usando só o processador', 'jarvis voz --setup --gpu', 'aviso');
+  }
   if (base.model.ok) {
-    const spotter = cfg.wakeAssist === false ? null : findSpotterModel(base.model.path);
-    add('Reforço da wake word (Whisper base)', Boolean(spotter),
+    const spotter = cfg.wakeAssist === false ? null : onGpu || findSpotterModel(base.model.path);
+    add('Reforço da wake word (Whisper)', Boolean(spotter),
       spotter ? 'ok' : cfg.wakeAssist === false ? 'desligado em voice.json (wakeAssist: false)' : 'modelo base não encontrado',
       'jarvis voz --setup --model base (e depois --model small, para manter o principal)', 'aviso');
   }

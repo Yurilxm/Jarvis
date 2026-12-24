@@ -135,3 +135,12 @@ test('describeResult nunca devolve vazio', () => {
     expect(summaries.describeResult({ intent: 'nada' }, result({ lines: [], ...r })).speech).toBeTruthy();
   }
 });
+
+describe('erros de transcrição', () => {
+  test.each([
+    ['Mas essas não são as minhas ixar.', 'jira-list-mine'], ['Jarvis. Conselar.', 'cancel'], ['Ja, desligar.', 'cancel'],
+    ['Quais são as minhas eixas?', 'jira-list-mine'], ['Listar as brancas.', 'branch-list'],
+    ['as paredes brancas da casa', null], ['os eixos do carro', null], ['comparar preços', null], ['vou comprar pão', null],
+    ['Tem Caio, tem Felipe, não é Yuri que está ali.', null],
+  ])('%s → %s', (text, intent) => expect(matcher.matchIntent(text, { projectKey: 'SDG' }).intent).toBe(intent));
+});

@@ -52,7 +52,9 @@ function summarizeStatus(lines) {
 
 function summarizeJiraList(lines, label, owner = 'Você tem') {
   const n = matchAll(lines, JIRA_LINE).length;
-  return n === 0 ? `Nenhuma tarefa ${label}.` : `${owner} ${plural(n, 'tarefa', 'tarefas')} ${label}.`;
+  const [one, many = one] = label.split('|');
+  label = n > 1 ? many : one;
+  return n === 0 ? `${owner === 'Você tem' ? 'Você não tem' : 'Não há'} nenhuma tarefa ${label}.` : `${owner} ${plural(n, 'tarefa', 'tarefas')} ${label}.`;
 }
 
 function summarizePrList(lines) {
@@ -65,14 +67,19 @@ function summarizeToday(lines) {
   const issues = firstNumber(lines, /(\d+) issue\(s\) ativa/) ?? matchAll(lines, JIRA_LINE).length;
   const prs = firstNumber(lines, /(\d+) aberta\(s\)/) ?? matchAll(lines, PR_LINE).length;
   const parts = [];
-  if (issues > 0) parts.push(plural(issues, 'issue ativa', 'issues ativas'));
-  if (prs > 0) parts.push(plural(prs, 'PR aberta', 'PRs abertas'));
+  if (issues > 0) parts.push(`Você tem ${plural(issues, 'tarefa ativa', 'tarefas ativas')}`);
+  if (prs > 0) parts.push(`${parts.length ? 'o' : 'O'} repositório tem ${plural(prs, 'PR aberta', 'PRs abertas')}`);
 
   const problems = [];
   if (has(lines, /Jira indispon[íi]vel/i)) problems.push('Não consegui consultar o Jira.');
-  if (has(lines, /GitHub indispon[íi]vel/i)) problems.push('Não consegui consultar o GitHub.');
+  if (has(lines, /GitHub indispon[íi]vel/i)) {
+    problems.push(has(lines, /GITHUB_TOKEN [ée] inv[áa]lido/i) ? 'O token do GitHub expirou.' : 'Não consegui consultar o GitHub.');
+  }
 
-  const main = parts.length ? `Você tem ${parts.join(' e ')}.` : problems.length ? '' : 'Resumo do dia pronto. Nada pendente.';
+  const main = parts.length
+    ? `${parts.join(' e ')}.`
+    : has(lines, /Nenhuma issue ativa/i) ? 'Você não tem tarefas ativas.'
+      : problems.length ? '' : 'Resumo do dia pronto. Nada pendente.';
   return [main, ...problems].filter(Boolean).join(' ');
 }
 
@@ -242,10 +249,10 @@ function summarizeVoiceStatus(lines) {
 const SUMMARIES = {
   status: summarizeStatus,
   today: summarizeToday,
-  'jira-list': (l) => summarizeJiraList(l, 'ativas', 'O projeto tem'),
-  'jira-list-mine': (l) => summarizeJiraList(l, 'ativas suas'),
-  'jira-list-of': (l, _raw, argv) => summarizeJiraList(l, 'ativas', `${argv?.slice(3).join(' ') || 'Essa pessoa'} tem`),
-  'jira-list-done': (l) => summarizeJiraList(l, 'concluídas'),
+  'jira-list': (l) => summarizeJiraList(l, 'ativa|ativas', 'O projeto tem'),
+  'jira-list-mine': (l) => summarizeJiraList(l, 'ativa|ativas'),
+  'jira-list-of': (l, _raw, argv) => summarizeJiraList(l, 'ativa|ativas', `${argv?.slice(3).join(' ') || 'Essa pessoa'} tem`),
+  'jira-list-done': (l) => summarizeJiraList(l, 'concluída|concluídas'),
   'jira-list-all': (l) => summarizeJiraList(l, 'no total'),
   'jira-resumo': summarizeJiraResumo,
   'jira-view': summarizeJiraView,
