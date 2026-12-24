@@ -3,16 +3,18 @@ import { getCurrentBranch, listBranches } from '../git/branch.js';
 import { getProtectedBranch } from '../config/branches.js';
 import { getProjectConfig } from '../config/project.js';
 import { getRepoInfo, listPullRequests } from '../github/pr.js';
-import { listIssues } from '../jira/client.js';
+import { listIssues, checkProjectAccess } from '../jira/client.js';
 import { GITHUB_TOKEN } from '../config/env.js';
 import { select } from '@inquirer/prompts';
 import {
   printBanner,
   printBox,
   info,
+  warn,
   chalk,
   muted,
 } from '../ui.js';
+import { isVoiceRun } from '../utils/run-mode.js';
 
 export async function runToday() {
   const protectedBranch = getProtectedBranch();
@@ -64,6 +66,7 @@ export async function runToday() {
       const issues = data.issues || [];
 
       if (issues.length === 0) {
+        await checkProjectAccess(projectKey);
         printBox('Nenhuma issue ativa.', { title: 'jira' });
       } else {
         const lines = [];
@@ -87,8 +90,8 @@ export async function runToday() {
         printBox(lines.join('\n'), { title: `jira · ${issues.length} issue(s) ativa(s)` });
       }
     }
-  } catch {
-    // Jira não configurado ou erro
+  } catch (err) {
+    warn(`Jira indisponível: ${err.message}`);
   }
 
   // ── Pull Requests ────────────────────────────────────────
@@ -112,9 +115,11 @@ export async function runToday() {
         printBox(lines.join('\n'), { title: `pull requests · ${prs.length} aberta(s)` });
       }
     }
-  } catch {
-    // GitHub não configurado ou erro
+  } catch (err) {
+    warn(`GitHub indisponível: ${err.message}`);
   }
+
+  if (isVoiceRun()) return;
 
   // ── Menu interativo ──────────────────────────────────────
   console.log('');

@@ -1,4 +1,4 @@
-import { listIssues, getIssue } from './client.js';
+import { listIssues, getIssue, checkProjectAccess, escapeJql } from './client.js';
 import { adfToText } from './adf.js';
 import { getJiraConfig } from '../config/jira.js';
 import { getProjectConfig } from '../config/project.js';
@@ -41,6 +41,7 @@ async function listByJql(jql, label, projectKey) {
 
   try {
     const data = await listIssues(projectKey, jql);
+    if (!data.issues?.length) await checkProjectAccess(projectKey);
     spin.succeed((data.issues?.length || 0) + ' issues encontradas');
 
     if (!data.issues || data.issues.length === 0) {
@@ -67,6 +68,7 @@ async function listByJql(jql, label, projectKey) {
   } catch (err) {
     spin.fail('Erro ao buscar issues');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -96,7 +98,7 @@ export async function jiraListOf(who, filter = 'active') {
   }
 
   const clean = String(who).replace(/^@/, '').trim();
-  let jql = 'project=' + projectKey + ' AND assignee = "' + clean + '"';
+  let jql = 'project=' + projectKey + ' AND assignee = "' + escapeJql(clean) + '"';
   if (filter === 'done') {
     jql += ' AND status in (Done,Conclu\u00eddo)';
   } else if (filter !== 'all') {
@@ -115,7 +117,7 @@ export async function jiraResumo(who = 'me') {
   const clean = isMe ? null : String(who).replace(/^@/, '').trim();
 
   const jql = clean
-    ? 'project=' + projectKey + ' AND assignee = "' + clean + '" ORDER BY updated DESC'
+    ? 'project=' + projectKey + ' AND assignee = "' + escapeJql(clean) + '" ORDER BY updated DESC'
     : 'project=' + projectKey + ' AND assignee = currentUser() ORDER BY updated DESC';
 
   const spin = spinner('Buscando tasks...');
@@ -123,6 +125,7 @@ export async function jiraResumo(who = 'me') {
 
   try {
     const data = await listIssues(projectKey, jql);
+    if (!data.issues?.length) await checkProjectAccess(projectKey);
     spin.succeed((data.issues?.length || 0) + ' issues encontradas');
 
     if (!data.issues || data.issues.length === 0) {
@@ -165,6 +168,7 @@ export async function jiraResumo(who = 'me') {
   } catch (err) {
     spin.fail('Erro ao buscar issues');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -193,7 +197,7 @@ export async function jiraExport(who = 'me', opts = {}) {
   const whoLabel = clean || 'Voce';
 
   const jql = clean
-    ? 'project=' + projectKey + ' AND assignee = "' + clean + '" ORDER BY updated DESC'
+    ? 'project=' + projectKey + ' AND assignee = "' + escapeJql(clean) + '" ORDER BY updated DESC'
     : 'project=' + projectKey + ' AND assignee = currentUser() ORDER BY updated DESC';
 
   const spin = spinner('Buscando tasks...');
@@ -203,10 +207,12 @@ export async function jiraExport(who = 'me', opts = {}) {
   try {
     const data = await listIssues(projectKey, jql);
     issues = data.issues || [];
+    if (issues.length === 0) await checkProjectAccess(projectKey);
     spin.succeed(issues.length + ' tasks encontradas');
   } catch (err) {
     spin.fail('Erro ao buscar tasks');
     error(err.message);
+    process.exitCode = 1;
     return;
   }
 
@@ -226,7 +232,7 @@ export async function jiraExport(who = 'me', opts = {}) {
     } catch {
       details.push(issues[i]);
     }
-    progress.message = 'Carregando detalhes ' + (i + 1) + '/' + issues.length + '...';
+    progress.text = 'Carregando detalhes ' + (i + 1) + '/' + issues.length + '...';
   }
   progress.succeed('Detalhes carregados');
 

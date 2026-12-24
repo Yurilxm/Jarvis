@@ -5,6 +5,8 @@ const mockGetIssue = jest.fn();
 
 jest.unstable_mockModule('../src/jira/client.js', () => ({
   listIssues: mockListIssues,
+  checkProjectAccess: jest.fn(),
+  escapeJql: (v) => v,
   getIssue: mockGetIssue,
   getTransitions: jest.fn(),
   transitionIssue: jest.fn(),

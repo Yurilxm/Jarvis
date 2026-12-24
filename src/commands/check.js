@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askAI } from '../ai/client.js';
@@ -15,6 +16,43 @@ import {
   spinner,
   chalk,
 } from '../ui.js';
+
+const SCAN_IGNORE = [
+  '**/.git/**', '**/node_modules/**', '**/venv/**', '**/.venv/**', '**/__pycache__/**',
+  '**/migrations/**', '**/staticfiles/**', '**/media/**', '**/dist/**', '**/coverage/**',
+  '**/*.jpg', '**/*.jpeg', '**/*.png', '**/*.gif', '**/*.ico', '**/*.webp', '**/*.woff*', '**/*.ttf', '**/*.eot',
+  '**/*.zip', '**/*.onnx', '**/*.bin', '**/package-lock.json',
+];
+
+/**
+ * Executa um comando e devolve o stdout mesmo com exit code 1, que é como
+ * npm audit e secretlint sinalizam que ENCONTRARAM algo.
+ */
+function captureFindings(command, options) {
+  try {
+    return execSync(command, options);
+  } catch (err) {
+    const stdout = String(err.stdout || '').trim();
+    if (stdout) return stdout;
+    throw err;
+  }
+}
+
+/**
+ * Achata a saída JSON do secretlint: um item por segredo encontrado.
+ * O conteúdo do arquivo (sourceContent) é descartado de propósito.
+ * @param {string} raw
+ * @returns {{ filePath: string, line: number|null, message: string, ruleId: string }[]}
+ */
+export function parseSecretlintOutput(raw) {
+  const files = JSON.parse(raw);
+  return files.flatMap((file) => (file.messages || []).map((m) => ({
+    filePath: file.filePath,
+    line: m.loc?.start?.line ?? null,
+    message: m.messageId || 'segredo detectado',
+    ruleId: String(m.ruleId || '').split('/').pop(),
+  })));
+}
 
 export async function runCheck() {
   printBanner();
@@ -40,8 +78,9 @@ export async function runCheck() {
     const spinAudit = spinner('Executando npm audit...');
     spinAudit.start();
     try {
-      const auditOutput = execSync('npm audit --json', { encoding: 'utf-8', stdio: 'pipe', cwd });
+      const auditOutput = captureFindings('npm audit --json', { encoding: 'utf-8', stdio: 'pipe', cwd, maxBuffer: 20 * 1024 * 1024 });
       const auditJson = JSON.parse(auditOutput);
+      if (auditJson.error) throw new Error(auditJson.error.summary || 'npm audit falhou');
       if (auditJson.vulnerabilities && Object.keys(auditJson.vulnerabilities).length > 0) {
         toolOutputs += `\n\n### npm audit (vulnerabilidades em dependências)\n`;
         for (const [pkg, details] of Object.entries(auditJson.vulnerabilities)) {
@@ -69,63 +108,39 @@ export async function runCheck() {
   const spinSecret = spinner('Executando scanner de segredos (secretlint)...');
   spinSecret.start();
   
-  // Criar configuração temporária no diretório do projeto alvo
-  const tempConfigPath = path.join(cwd, '.secretlintrc-temp.json');
+  // Configuração temporária fora do projeto analisado (o comando é somente leitura).
   const userConfigPath = path.join(cwd, '.secretlintrc.json');
-  let configCreated = false;
+  const userIgnorePath = path.join(cwd, '.secretlintignore');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-check-'));
 
   try {
+    let configPathToUse = userConfigPath;
     if (!fs.existsSync(userConfigPath)) {
-      const ignoreConfig = {
-        rules: [
-          {
-            id: rulesPath, // Usar caminho absoluto para o preset
-          }
-        ],
-        filter: {
-          '**/.git/**': true,
-          '**/node_modules/**': true,
-          '**/venv/**': true,
-          '**/__pycache__/**': true,
-          '**/migrations/**': true,
-          '**/staticfiles/**': true,
-          '**/media/**': true,
-          '**/*.jpg': true,
-          '**/*.png': true,
-          '**/*.gif': true,
-          '**/*.ico': true,
-          '**/*.woff': true,
-          '**/*.ttf': true,
-          '**/*.eot': true,
-          '**/package-lock.json': true,
-        },
-      };
-      fs.writeFileSync(tempConfigPath, JSON.stringify(ignoreConfig, null, 2), 'utf-8');
-      configCreated = true;
+      configPathToUse = path.join(tempDir, 'secretlintrc.json');
+      fs.writeFileSync(configPathToUse, JSON.stringify({ rules: [{ id: rulesPath }] }), 'utf-8');
     }
 
-    // Sempre usa o arquivo temporário se criado, senão o do usuário
-    const configPathToUse = configCreated ? tempConfigPath : userConfigPath;
+    let ignorePathToUse = userIgnorePath;
+    if (!fs.existsSync(userIgnorePath)) {
+      ignorePathToUse = path.join(tempDir, 'secretlintignore');
+      fs.writeFileSync(ignorePathToUse, SCAN_IGNORE.join('\n'), 'utf-8');
+    }
 
     let rawOutput;
     let realFailure = false;
     let failureDetail = '';
 
     try {
-      rawOutput = execSync(`"${secretlintCmd}" "**/*" --format json --secretlintrc "${configPathToUse}"`, {
+      rawOutput = captureFindings(`"${secretlintCmd}" "**/*" --format json --secretlintrc "${configPathToUse}" --secretlintignore "${ignorePathToUse}"`, {
         encoding: 'utf-8',
         stdio: 'pipe',
         cwd,
-        maxBuffer: 10 * 1024 * 1024,
+        maxBuffer: 64 * 1024 * 1024,
         windowsHide: true,
       });
     } catch (execErr) {
-      if (execErr.stdout && execErr.stdout.trim()) {
-        rawOutput = execErr.stdout;
-      } else {
-        realFailure = true;
-        failureDetail = execErr.stderr || execErr.message || 'motivo desconhecido';
-      }
+      realFailure = true;
+      failureDetail = execErr.stderr || execErr.message || 'motivo desconhecido';
     }
 
     if (realFailure) {
@@ -133,16 +148,14 @@ export async function runCheck() {
       toolOutputs += `\n\n### secretlint\nFalha real na execução (não foi possível verificar segredos): ${failureDetail}`;
     } else {
       try {
-        const secretlintJson = JSON.parse(rawOutput);
-        // Filtra apenas os achados com ruleId definido (segredos reais)
-        const realFindings = secretlintJson.filter(f => f.ruleId && f.ruleId !== 'undefined');
+        const realFindings = rawOutput.trim() ? parseSecretlintOutput(rawOutput) : [];
         
         if (realFindings.length > 0) {
           toolOutputs += `\n\n### secretlint (possíveis segredos no código)\n`;
           for (const finding of realFindings) {
-            toolOutputs += `- **${finding.filePath}**: ${finding.message} (regra: ${finding.ruleId})\n`;
+            toolOutputs += `- **${path.relative(cwd, finding.filePath)}${finding.line ? `:${finding.line}` : ''}**: ${finding.message} (regra: ${finding.ruleId})\n`;
           }
-          spinSecret.succeed(`${realFindings.length} segredos ou chaves expostas encontrados.`);
+          spinSecret.warn(`${realFindings.length} segredos ou chaves expostas encontrados.`);
         } else {
           spinSecret.succeed('Nenhum segredo ou chave exposta encontrada.');
           toolOutputs += '\n\n### secretlint\nNenhum segredo ou chave exposta encontrado.';
@@ -156,10 +169,12 @@ export async function runCheck() {
     spinSecret.fail('Scanner de segredos não pôde ser executado.');
     toolOutputs += `\n\n### secretlint\nFalha na execução: ${err.message}`;
   } finally {
-    if (configCreated && fs.existsSync(tempConfigPath)) {
-      fs.unlinkSync(tempConfigPath);
-    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
+
+  // Os achados aparecem mesmo que a IA esteja fora do ar.
+  blank();
+  printBox(toolOutputs.trim(), { title: 'achados', borderColor: 'yellow' });
 
   // Montar prompt para a IA contextualizar os achados
   const prompt = `Você é um especialista em segurança de software. 

@@ -1,8 +1,8 @@
-import { listIssues, getIssue, getTransitions, transitionIssue, createIssue, getAssignableUsers, updateIssue, deleteIssue } from './client.js';
+import { listIssues, getIssue, getTransitions, transitionIssue, createIssue, getAssignableUsers, updateIssue, deleteIssue, checkProjectAccess } from './client.js';
 import { getJiraConfig, getJiraBaseUrl, getJiraAuthHeader } from '../config/jira.js';
 import { getProjectConfig } from '../config/project.js';
 import { confirm, input, select } from '@inquirer/prompts';
-import { execSync } from 'node:child_process';
+import { git, assertBranchName } from '../git/run.js';
 import { askAI } from '../ai/client.js';
 import {
   printBanner,
@@ -79,6 +79,7 @@ export async function jiraList(filter = 'active') {
 
   try {
     const data = await listIssues(projectKey, jql);
+    if (!data.issues?.length) await checkProjectAccess(projectKey);
     spin.succeed(`${data.issues?.length || 0} issues ${label} encontradas`);
 
     if (!data.issues || data.issues.length === 0) {
@@ -105,6 +106,7 @@ export async function jiraList(filter = 'active') {
   } catch (err) {
     spin.fail('Erro ao buscar issues');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -157,6 +159,7 @@ export async function jiraView(issueKey) {
   } catch (err) {
     spin.fail('Erro ao buscar issue');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -191,6 +194,7 @@ export async function jiraStatus(issueKey) {
   } catch (err) {
     spin.fail('Erro');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -246,7 +250,7 @@ export async function jiraMove(issueKey) {
         const branchName = `feature/${issueKey}-${branchSuffix.replace(/\s+/g, '-').toLowerCase()}`;
 
         try {
-          execSync(`git checkout -b ${branchName}`, { encoding: 'utf-8', stdio: 'inherit' });
+          git(['checkout', '-b', assertBranchName(branchName)], { stdio: 'inherit' });
           success(`Branch '${branchName}' criada!`);
         } catch (err) {
           error(`Erro ao criar branch: ${err.message}`);
@@ -255,6 +259,7 @@ export async function jiraMove(issueKey) {
     }
   } catch (err) {
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -562,7 +567,7 @@ DESCRIÇÃO: <descrição aqui>`;
         const branchName = `feature/${issue.key}-${branchSuffix.replace(/\s+/g, '-').toLowerCase()}`;
 
         try {
-          execSync(`git checkout -b ${branchName}`, { encoding: 'utf-8', stdio: 'inherit' });
+          git(['checkout', '-b', assertBranchName(branchName)], { stdio: 'inherit' });
           success(`Branch '${branchName}' criada!`);
         } catch (err) {
           error(`Erro ao criar branch: ${err.message}`);
@@ -572,6 +577,7 @@ DESCRIÇÃO: <descrição aqui>`;
   } catch (err) {
     spin.fail('Erro ao criar task');
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -713,9 +719,11 @@ export async function jiraEdit(issueKey) {
     } catch (err) {
       spin.fail('Erro ao atualizar');
       error(err.message);
+      process.exitCode = 1;
     }
   } catch (err) {
     error(err.message);
+    process.exitCode = 1;
   }
 }
 
@@ -768,8 +776,10 @@ export async function jiraDelete(issueKey) {
     } catch (err) {
       spin.fail('Erro ao excluir');
       error(err.message);
+      process.exitCode = 1;
     }
   } catch (err) {
     error(err.message);
+    process.exitCode = 1;
   }
 }

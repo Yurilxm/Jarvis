@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { git, assertBranchName } from './run.js';
 
 /**
  * Verifica se o diretório atual está dentro de um repositório Git.
@@ -20,10 +21,7 @@ export function isGitRepo() {
  */
 export function initRepo(defaultBranch = 'main') {
   try {
-    execSync(`git init -b ${defaultBranch}`, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    });
+    git(['init', '-b', assertBranchName(defaultBranch)]);
     return {
       success: true,
       message: `Repositório Git inicializado na branch '${defaultBranch}'.`,
@@ -45,10 +43,12 @@ export function initRepo(defaultBranch = 'main') {
 export function unquotePath(str) {
   if (str.startsWith('"') && str.endsWith('"') && str.length >= 2) {
     str = str.slice(1, -1);
-    str = str.replace(/\\([0-7]{3}|["\\abfnrtv])/g, (match, esc) => {
-      if (/^[0-7]{3}$/.test(esc)) {
-        return String.fromCharCode(parseInt(esc, 8));
-      }
+    // Octais são BYTES UTF-8 ("\303\247" = "ç"): decodifica a sequência inteira
+    // de uma vez, senão nomes acentuados viram "Ã§" e o arquivo some do commit.
+    str = str.replace(/(?:\\[0-7]{3})+/g, (seq) =>
+      Buffer.from(seq.slice(1).split('\\').map((o) => parseInt(o, 8))).toString('utf-8')
+    );
+    str = str.replace(/\\(["\\abfnrtv])/g, (match, esc) => {
       const map = { '"': '"', '\\': '\\', a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
       return map[esc] ?? esc;
     });

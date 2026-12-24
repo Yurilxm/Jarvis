@@ -9,6 +9,7 @@ const __dirname = path.dirname(__filename);
 
 export async function runReleaseFromCommit(bump) {
   const rootDir = path.join(__dirname, '..', '..');
+  process.chdir(rootDir); // os comandos git abaixo valem para este repositório
   const pkgPath = path.join(rootDir, 'package.json');
   const readmePath = path.join(rootDir, 'README.md');
   

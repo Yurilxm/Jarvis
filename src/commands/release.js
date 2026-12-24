@@ -21,6 +21,9 @@ export async function runRelease() {
   info('Preparando nova release...\n');
 
   const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  // A versão alterada é a do Jarvis; sem isto, commit, tag e push iriam para
+  // o repositório da pasta em que o comando foi chamado.
+  process.chdir(rootDir);
   const pkgPath = path.join(rootDir, 'package.json');
   const readmePath = path.join(rootDir, 'README.md');
 

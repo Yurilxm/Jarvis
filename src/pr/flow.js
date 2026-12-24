@@ -3,7 +3,8 @@ import { askAI } from '../ai/client.js';
 import { getCurrentBranch, hasUncommittedChanges, switchBranch } from '../git/branch.js';
 import { getProtectedBranch } from '../config/branches.js';
 import { confirm, input } from '@inquirer/prompts';
-import { execSync } from 'node:child_process';
+import { git, assertBranchName } from '../git/run.js';
+import { sanitizeDiff } from '../commit/sanitize.js';
 import chalk from 'chalk';
 import logSymbols from 'log-symbols';
 
@@ -127,6 +128,11 @@ export async function prReview(prNumber) {
     return;
   }
 
+  const { sanitized, warnings } = sanitizeDiff(diff);
+  if (warnings.length > 0) {
+    console.warn(chalk.yellow(`${logSymbols.warning} Conteúdo sensível removido do diff antes do envio à IA.`));
+  }
+
   console.log(chalk.blue(`${logSymbols.info} Enviando para IA analisar...`));
 
   const prompt = `Você é um revisor de código sênior. Analise esta Pull Request e forneça um resumo em português.
@@ -137,7 +143,7 @@ Branch: ${pr.head.ref} → ${pr.base.ref}
 
 Diff:
 \`\`\`
-${diff.substring(0, 15000)}
+${sanitized.substring(0, 15000)}
 \`\`\`
 
 Responda em português, de forma clara e direta:
@@ -155,6 +161,7 @@ NÃO diga se a PR deve ser aprovada ou não. Apenas analise.`;
     analysis = await askAI(prompt);
   } catch (err) {
     console.error(chalk.red(`${logSymbols.error} Erro ao consultar a IA: ${err.message}`));
+    process.exitCode = 1;
     return;
   }
 
@@ -171,7 +178,8 @@ export async function prCheckout(prNumber) {
   const { owner, repo } = requireRepoInfo();
   const pr = await getPullRequest(owner, repo, prNumber);
 
-  const sourceBranch = pr.head.ref;
+  // O nome da branch é escolhido por quem abriu a PR: nunca vai para um shell.
+  const sourceBranch = assertBranchName(pr.head.ref);
   const currentBranch = getCurrentBranch();
 
   console.log(chalk.blue(`\n${logSymbols.info} Preparando checkout da branch '${sourceBranch}'...`));
@@ -192,7 +200,7 @@ export async function prCheckout(prNumber) {
   // Buscar a branch do remote
   console.log(chalk.blue(`${logSymbols.info} Buscando branch do remote...`));
   try {
-    execSync(`git fetch origin ${sourceBranch}`, { encoding: 'utf-8', stdio: 'inherit' });
+    git(['fetch', 'origin', sourceBranch], { stdio: 'inherit' });
   } catch (error) {
     console.error(chalk.red(`${logSymbols.error} Erro ao buscar branch: ${error.message}`));
     process.exit(1);
@@ -204,7 +212,7 @@ export async function prCheckout(prNumber) {
     // Tentar criar branch local a partir do remote
     console.log(chalk.blue(`${logSymbols.info} Tentando criar branch local...`));
     try {
-      execSync(`git checkout -b ${sourceBranch} origin/${sourceBranch}`, { encoding: 'utf-8', stdio: 'inherit' });
+      git(['checkout', '-b', sourceBranch, `origin/${sourceBranch}`], { stdio: 'inherit' });
       console.log(chalk.green(`${logSymbols.success} Branch '${sourceBranch}' criada e ativa.`));
     } catch (error) {
       console.error(chalk.red(`${logSymbols.error} Não foi possível fazer checkout: ${error.message}`));

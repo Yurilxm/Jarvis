@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { git, assertBranchName } from './run.js';
 
 /**
  * Retorna o nome da branch atual.
@@ -26,10 +27,7 @@ export function listBranches() {
  */
 export function getPushRemote(branch) {
   try {
-    return execSync(`git config --get branch.${branch}.remote`, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    }).trim();
+    return git(['config', '--get', `branch.${branch}.remote`]).trim() || null;
   } catch {
     return null;
   }
@@ -51,7 +49,7 @@ export function hasUncommittedChanges() {
  */
 export function switchBranch(branchName) {
   try {
-    execSync(`git checkout ${branchName}`, { encoding: 'utf-8', stdio: 'pipe' });
+    git(['checkout', assertBranchName(branchName)]);
     return { success: true, message: `Troca para '${branchName}' realizada.` };
   } catch (error) {
     return { success: false, message: error.stderr?.trim() || error.message };
@@ -65,11 +63,7 @@ export function switchBranch(branchName) {
  */
 export function createEmptyCommit(message = 'chore: initial commit') {
   try {
-    const escaped = message.replace(/"/g, '\\"');
-    execSync(`git commit --allow-empty -m "${escaped}"`, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    });
+    git(['commit', '--allow-empty', '-m', message]);
     return { success: true, message: 'Commit inicial criado.' };
   } catch (error) {
     return { success: false, message: error.stderr?.trim() || error.message };
@@ -83,7 +77,7 @@ export function createEmptyCommit(message = 'chore: initial commit') {
  */
 export function createBranch(branchName) {
   try {
-    execSync(`git branch ${branchName}`, { encoding: 'utf-8', stdio: 'pipe' });
+    git(['branch', assertBranchName(branchName)]);
     return { success: true, message: `Branch '${branchName}' criada.` };
   } catch (error) {
     return { success: false, message: error.stderr?.trim() || error.message };
@@ -97,15 +91,16 @@ export function createBranch(branchName) {
  */
 export function mergeBranch(sourceBranch) {
   try {
-    const output = execSync(`git merge ${sourceBranch}`, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    });
+    const output = git(['merge', assertBranchName(sourceBranch)]);
     return { success: true, message: output.trim(), conflicted: false };
   } catch (error) {
-    const stderr = error.stderr?.trim() || error.message;
-    const conflicted = stderr.includes('CONFLICT') || stderr.includes('Automatic merge failed');
-    return { success: false, message: stderr, conflicted };
+    // O git escreve "CONFLICT ..." no stdout, não no stderr.
+    const detail = [error.stdout, error.stderr]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .join('\n') || error.message;
+    const conflicted = detail.includes('CONFLICT') || detail.includes('Automatic merge failed');
+    return { success: false, message: detail, conflicted };
   }
 }
 
@@ -116,10 +111,7 @@ export function mergeBranch(sourceBranch) {
  */
 export function hasUnpushedCommits(branch) {
   try {
-    const output = execSync(`git log origin/${branch}..${branch} --oneline`, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    }).trim();
+    const output = git(['log', `origin/${branch}..${branch}`, '--oneline']).trim();
     return output.length > 0;
   } catch {
     // Se o remote não existir, considera que tem commits não enviados

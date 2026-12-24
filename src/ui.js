@@ -5,6 +5,7 @@ import logSymbols from 'log-symbols';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { isVoiceRun } from './utils/run-mode.js';
 
 const accent = chalk.cyan;
 const muted = chalk.dim;
@@ -23,6 +24,7 @@ function getVersion() {
 }
 
 export function printBanner() {
+  if (isVoiceRun()) return;
   const art = [
     '     ██╗ █████╗ ██████╗ ██╗   ██╗██╗███████╗',
     '     ██║██╔══██╗██╔══██╗██║   ██║██║██╔════╝',
@@ -107,6 +109,7 @@ function sleep(ms) {
  * @param {{ steps?: string[], durationMs?: number }} [options]
  */
 export async function showLoading(label = 'Carregando', { steps, durationMs = 900 } = {}) {
+  if (isVoiceRun()) return;
   const stages = steps ?? [
     'Preparando ambiente',
     'Lendo configuração',

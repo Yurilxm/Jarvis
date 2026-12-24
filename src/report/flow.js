@@ -6,6 +6,7 @@ import { getIssue } from '../jira/client.js';
 import { getJiraConfig } from '../config/jira.js';
 import { readHistory } from '../history/store.js';
 import { sanitizeDiff } from '../commit/sanitize.js';
+import { isVoiceRun } from '../utils/run-mode.js';
 import { buildReportPrompt } from './promptBuilder.js';
 import { askAI } from '../ai/client.js';
 import { ensureGitignoreEntry } from '../utils/gitignore.js';
@@ -178,7 +179,8 @@ export async function runReport(issueKey, opts = {}) {
   blank();
 
   // 5. Salvar
-  const saveChoice = await select({
+  // Por voz não há teclado: salva no caminho padrão.
+  const saveChoice = isVoiceRun() ? 'save' : await select({
     message: 'O que deseja fazer com o relatório?',
     choices: [
       { name: 'Salvar em arquivo .md', value: 'save' },
@@ -205,7 +207,7 @@ export async function runReport(issueKey, opts = {}) {
   const stamp = new Date().toISOString().slice(0, 10);
   const defaultName = path.join('reports', `${suffix}-${stamp}.md`);
 
-  const fileName = await input({
+  const fileName = isVoiceRun() ? defaultName : await input({
     message: 'Caminho do arquivo:',
     default: defaultName,
     validate: (v) => (v.trim().length > 0 ? true : 'Informe um caminho.'),

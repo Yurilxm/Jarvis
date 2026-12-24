@@ -1,16 +1,82 @@
 import { getJiraBaseUrl, getJiraAuthHeader } from '../config/jira.js';
 
-function getBaseUrl() {
-  return getJiraBaseUrl();
+/**
+ * Erro da API do Jira com mensagem que diz o que fazer. O status HTTP fica em
+ * `status` e também no texto, para quem procura por "Jira API: 401".
+ */
+export class JiraError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} [status]
+   */
+  constructor(message, status = 0) {
+    super(message);
+    this.name = 'JiraError';
+    this.status = status;
+  }
 }
 
-function getAuth() {
-  return getJiraAuthHeader();
+/** Extrai as mensagens de erro do corpo JSON do Atlassian (ou o texto cru). */
+function readErrorDetail(body) {
+  try {
+    const parsed = JSON.parse(body);
+    const messages = [
+      ...(parsed.errorMessages || []),
+      ...Object.values(parsed.errors || {}),
+      parsed.message,
+    ].filter((m) => typeof m === 'string' && m.trim());
+    return messages.join(' ').slice(0, 200);
+  } catch {
+    const text = String(body || '').trim();
+    return text.startsWith('<') ? '' : text.slice(0, 200);
+  }
 }
+
+/**
+ * @param {number} status
+ * @param {string} body
+ * @param {string} endpoint
+ * @returns {JiraError}
+ */
+export function buildJiraError(status, body, endpoint = '') {
+  const detail = readErrorDetail(body);
+  const suffix = `(Jira API: ${status}${detail ? ` — ${detail}` : ''})`;
+
+  if (status === 401) {
+    return new JiraError(
+      `Token do Jira inválido ou expirado. Gere um novo em id.atlassian.com e rode: jarvis config credentials ${suffix}`,
+      status
+    );
+  }
+  if (status === 403) {
+    return new JiraError(`Sem permissão no Jira para esta ação. ${suffix}`, status);
+  }
+  if (status === 404) {
+    const what = endpoint.includes('/issue/')
+      ? 'Issue não encontrada'
+      : endpoint.includes('/project/') ? 'Projeto não encontrado' : 'Endereço não encontrado no Jira';
+    return new JiraError(`${what} ou sem permissão de acesso. ${suffix}`, status);
+  }
+  if (status === 429) {
+    return new JiraError(`Muitas requisições ao Jira. Aguarde um minuto. ${suffix}`, status);
+  }
+  if (status === 400 && /project/i.test(detail) && /(does not exist|não existe)/i.test(detail)) {
+    return new JiraError(`Projeto não encontrado ou sem permissão de acesso. ${suffix}`, status);
+  }
+  return new JiraError(`Falha na consulta ao Jira. ${suffix}`, status);
+}
+
+const REQUEST_TIMEOUT_MS = 30000;
 
 async function jiraRequest(endpoint, options = {}) {
+  const baseUrl = getJiraBaseUrl();
+  const auth = getJiraAuthHeader();
+  if (!baseUrl || !auth) {
+    throw new JiraError('Configuração do Jira incompleta. Rode: jarvis config credentials');
+  }
+
   const headers = {
-    'Authorization': getAuth(),
+    'Authorization': auth,
     'Accept': 'application/json',
     ...(options.headers || {}),
   };
@@ -20,14 +86,28 @@ async function jiraRequest(endpoint, options = {}) {
     options = { ...options, body: JSON.stringify(options.body) };
   }
 
-  const response = await fetch(`${getBaseUrl()}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${baseUrl}${endpoint}`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    if (err.name === 'TimeoutError') throw new JiraError('O Jira não respondeu em 30 segundos.');
+    throw new JiraError(`Não foi possível conectar ao Jira. Verifique a internet e o JIRA_DOMAIN. (${err.cause?.code || err.message})`);
+  }
 
+  // Com token inválido, alguns endpoints respondem 200 como usuário anônimo e
+  // lista vazia. O motivo só aparece neste header.
+  const loginReason = response.headers?.get?.('x-seraph-loginreason') || '';
+  if (/AUTHENTICATED_FAILED|AUTHENTICATION_DENIED/i.test(loginReason)) {
+    throw buildJiraError(401, '', endpoint);
+  }
+
+  if (response.status === 204) return undefined;
   if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Jira API: ${response.status} — ${body.substring(0, 200)}`);
+    throw buildJiraError(response.status, await response.text(), endpoint);
   }
 
   return response.json();
@@ -67,13 +147,36 @@ async function searchJql(jql, fields = SEARCH_FIELDS, maxResults = 100) {
   return { issues, total: issues.length };
 }
 
+/**
+ * Confere se o token é válido e se o projeto é visível. A busca por JQL pode
+ * devolver "0 issues" nos dois casos; chame isto quando a lista vier vazia.
+ *
+ * @param {string} projectKey
+ * @throws {JiraError} 401 (token) ou 404 (projeto)
+ */
+export async function checkProjectAccess(projectKey) {
+  await jiraRequest('/rest/api/3/myself');
+  await jiraRequest(`/rest/api/3/project/${encodeURIComponent(projectKey)}`);
+}
+
+/**
+ * Escapa um valor para uso entre aspas em JQL.
+ * @param {string} value
+ * @returns {string}
+ */
+export function escapeJql(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 export async function listIssues(projectKey, jql = null) {
   const query = jql || `project=${projectKey} ORDER BY updated DESC`;
   return searchJql(query);
 }
 
+const issuePath = (issueKey) => `/rest/api/3/issue/${encodeURIComponent(issueKey)}`;
+
 export async function getIssue(issueKey) {
-  return jiraRequest(`/rest/api/3/issue/${issueKey}?fields=summary,description,status,priority,issuetype,assignee,reporter,created,updated`);
+  return jiraRequest(`${issuePath(issueKey)}?fields=summary,description,status,priority,issuetype,assignee,reporter,created,updated`);
 }
 
 export async function searchIssues(jql) {
@@ -81,28 +184,18 @@ export async function searchIssues(jql) {
 }
 
 export async function getTransitions(issueKey) {
-  return jiraRequest(`/rest/api/3/issue/${issueKey}/transitions`);
+  return jiraRequest(`${issuePath(issueKey)}/transitions`);
 }
 
 export async function getAssignableUsers(projectKey) {
-  return jiraRequest(`/rest/api/3/user/assignable/search?project=${projectKey}`);
+  return jiraRequest(`/rest/api/3/user/assignable/search?project=${encodeURIComponent(projectKey)}`);
 }
 
 export async function transitionIssue(issueKey, transitionId) {
-  const response = await fetch(`${getBaseUrl()}/rest/api/3/issue/${issueKey}/transitions`, {
+  await jiraRequest(`${issuePath(issueKey)}/transitions`, {
     method: 'POST',
-    headers: {
-      'Authorization': getAuth(),
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ transition: { id: String(transitionId) } }),
+    body: { transition: { id: String(transitionId) } },
   });
-
-  if (!response.ok && response.status !== 204) {
-    const body = await response.text();
-    throw new Error(`Jira API: ${response.status} — ${body.substring(0, 200)}`);
-  }
 }
 
 function toADF(text) {
@@ -130,22 +223,7 @@ export async function createIssue(projectId, summary, description, issueTypeId, 
   }
   if (assigneeId) fields.assignee = { id: assigneeId };
 
-  const response = await fetch(`${getBaseUrl()}/rest/api/3/issue`, {
-    method: 'POST',
-    headers: {
-      'Authorization': getAuth(),
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ fields }),
-  });
-
-  if (!response.ok && response.status !== 201) {
-    const body = await response.text();
-    throw new Error(`Jira API: ${response.status} — ${body.substring(0, 200)}`);
-  }
-
-  return response.json();
+  return jiraRequest('/rest/api/3/issue', { method: 'POST', body: { fields } });
 }
 
 export async function updateIssue(issueKey, fields) {
@@ -158,36 +236,9 @@ export async function updateIssue(issueKey, fields) {
     body.fields.assignee = fields.assigneeId ? { id: fields.assigneeId } : null;
   }
 
-  const response = await fetch(`${getBaseUrl()}/rest/api/3/issue/${issueKey}`, {
-    method: 'PUT',
-    headers: {
-      'Authorization': getAuth(),
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok && response.status !== 204) {
-    const text = await response.text();
-    throw new Error(`Jira API: ${response.status} — ${text.substring(0, 200)}`);
-  }
-
-  if (response.status === 204) return undefined;
-  return response.json();
+  return jiraRequest(issuePath(issueKey), { method: 'PUT', body });
 }
 
 export async function deleteIssue(issueKey) {
-  const response = await fetch(`${getBaseUrl()}/rest/api/3/issue/${issueKey}`, {
-    method: 'DELETE',
-    headers: {
-      'Authorization': getAuth(),
-      'Accept': 'application/json',
-    },
-  });
-
-  if (!response.ok && response.status !== 204) {
-    const text = await response.text();
-    throw new Error(`Jira API: ${response.status} — ${text.substring(0, 200)}`);
-  }
+  await jiraRequest(issuePath(issueKey), { method: 'DELETE' });
 }

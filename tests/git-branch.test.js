@@ -17,12 +17,12 @@ describe('git branch wrappers', () => {
 
   it('switchBranch retorna success false em erro', async () => {
     jest.unstable_mockModule('node:child_process', () => ({
-      execSync: jest.fn(() => {
+      execSync: jest.fn(),
+      execFileSync: jest.fn(() => {
         const err = new Error('fail');
         err.stderr = 'pathspec did not match';
         throw err;
       }),
-      execFileSync: jest.fn(),
     }));
 
     const { switchBranch } = await import('../src/git/branch.js');
@@ -33,12 +33,12 @@ describe('git branch wrappers', () => {
 
   it('mergeBranch detecta conflito', async () => {
     jest.unstable_mockModule('node:child_process', () => ({
-      execSync: jest.fn(() => {
+      execSync: jest.fn(),
+      execFileSync: jest.fn(() => {
         const err = new Error('merge failed');
-        err.stderr = 'CONFLICT (content): Merge conflict in a.js';
+        err.stdout = 'CONFLICT (content): Merge conflict in a.js';
         throw err;
       }),
-      execFileSync: jest.fn(),
     }));
 
     const { mergeBranch } = await import('../src/git/branch.js');

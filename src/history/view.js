@@ -14,6 +14,7 @@ import {
   muted,
   accent,
 } from '../ui.js';
+import { isVoiceRun } from '../utils/run-mode.js';
 
 /**
  * @param {string} iso
@@ -87,6 +88,8 @@ export async function runHistoryView(options = {}) {
     .join('\n\n');
 
   printBox(summary, { title: `histórico · ${entries.length} evento(s)` });
+
+  if (isVoiceRun()) return;
 
   const choice = await select({
     message: 'Ver detalhes?',

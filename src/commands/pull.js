@@ -3,6 +3,7 @@ import { getCurrentBranch, hasUncommittedChanges } from '../git/branch.js';
 import { confirm } from '@inquirer/prompts';
 import { execSync } from 'node:child_process';
 import { showLoading, info, success, warn, error, dim, blank, printBox, chalk } from '../ui.js';
+import { isVoiceRun } from '../utils/run-mode.js';
 
 export async function runPull() {
   if (!isGitRepo()) {
@@ -13,6 +14,10 @@ export async function runPull() {
   const branch = getCurrentBranch();
 
   if (hasUncommittedChanges()) {
+    if (isVoiceRun()) {
+      error('Existem alterações não commitadas. Faça o pull pelo terminal para confirmar.');
+      process.exit(1);
+    }
     warn('Existem alterações não commitadas.');
     const proceed = await confirm({
       message: 'Fazer pull mesmo assim? (pode causar conflitos)',

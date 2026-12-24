@@ -36,7 +36,8 @@ describe('gemini client', () => {
     expect(global.fetch).toHaveBeenCalled();
     const url = global.fetch.mock.calls[0][0];
     expect(url).toContain('generateContent');
-    expect(url).toContain('key=');
+    expect(url).not.toContain('key=');
+    expect(global.fetch.mock.calls[0][1].headers['x-goog-api-key']).toBe(process.env.GEMINI_API_KEY);
   });
 
   it('falha quando response não ok', async () => {
