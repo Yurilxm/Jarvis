@@ -132,16 +132,19 @@ Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne '
   if ($_.ProcessName -eq $q -or $d -eq $q -or (" $d " -like "* $q *") -or $_.MainWindowTitle -eq $q -or ($_.MainWindowTitle -like "*- $q")) { if ($_.CloseMainWindow()) { $n++ } }
 }; $n`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') })));
 
-const KEY = (code, times = 1) => `$k=Add-Type -PassThru -Name K -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b,byte s,uint f,UIntPtr e);'; 1..${times} | ForEach-Object { $k::keybd_event(${code},0,1,[UIntPtr]::Zero); $k::keybd_event(${code},0,3,[UIntPtr]::Zero) }`;
-const VOL = { mudo: 0xad, menos: 0xae, mais: 0xaf, proxima: 0xb0, anterior: 0xb1, tocar: 0xb3 };
+const KEY = (code) => `$k=Add-Type -PassThru -Name K -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b,byte s,uint f,UIntPtr e);'; $k::keybd_event(${code},0,1,[UIntPtr]::Zero); $k::keybd_event(${code},0,3,[UIntPtr]::Zero)`;
+const MEDIA = { proxima: 0xb0, anterior: 0xb1, tocar: 0xb3 };
 
-/** Teclas de som e música. Cada toque de volume vale 2%. */
-export const mediaKey = (name, times = 1, { run = powershell } = {}) => run(KEY(VOL[name], Math.max(1, Math.min(50, Math.round(times)))));
+/** Teclas de música. O volume fica em volume.js. */
+export const mediaKey = (name, { run = powershell } = {}) => run(KEY(MEDIA[name]));
 export const setVolume = (percent, { run = powershell } = {}) => run(`${KEY(VOL.menos, 50)}${percent >= 2 ? `; 1..${Math.min(50, Math.round(percent / 2))} | ForEach-Object { $k::keybd_event(${VOL.mais},0,1,[UIntPtr]::Zero); $k::keybd_event(${VOL.mais},0,3,[UIntPtr]::Zero) }` : ''}`);
 export const lockScreen = ({ run = start } = {}) => run('rundll32.exe', ['user32.dll,LockWorkStation']);
 export const showDesktop = ({ run = powershell } = {}) => run('(New-Object -ComObject Shell.Application).MinimizeAll()');
 /** Com um minuto para desistir: "cancela o desligamento". */
 export const power = (what, { run = start } = {}) => run('shutdown.exe', what === 'cancelar' ? ['/a'] : [what === 'reiniciar' ? '/r' : '/s', '/t', '60']);
+
+/** Deixa a imagem pronta para colar em outro programa. */
+export const copyImage = (file, { run = powershell } = {}) => run("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=[Drawing.Image]::FromFile($env:JARVIS_ARQUIVO); [Windows.Forms.Clipboard]::SetDataObject($i,$true); $i.Dispose()", { JARVIS_ARQUIVO: file });
 
 /** Foto da tela, só quando a pessoa pede. Não é gravada em disco. @returns {Promise<Buffer>} JPEG */
 export const launchUri = (uri, { run = start } = {}) => (/^(ms-settings:[a-z-]*|Taskmgr\.exe|control\.exe|devmgmt\.msc)$/.test(uri) ? run('explorer.exe', [uri]) : Promise.resolve(false));

@@ -1,4 +1,5 @@
 import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
+import { volumeRequest } from './volume.js';
 
 /** "Abre o Chrome", "aumenta o volume", "bloqueia o PC": o que fazer no computador. */
 
@@ -13,18 +14,27 @@ const NOT_APP = /\b(emails?|branch(es)?|commits?|prs?|pull|tasks?|tarefas?|issue
 
 const clean = (s) => { let t = s.trim(); for (let p = ''; p !== t;) { p = t; t = t.replace(TAIL, '').trim(); } return t; };
 
+/** O que se diz antes do pedido: "tá, você consegue agora…". */
+const HEAD = /^(ta bom|ta|ok|entao|agora|ai|beleza|certo|bom|olha|escuta|sim|por favor|faz (um|o) favor( para mim)?|voce|(consegue|pode|poderia|da para|tem como)( me)?|(eu )?(quero|queria|gostaria|preciso)( que voce| que| de)?|me)\s+/;
+export const stripHead = (t) => { for (let p = ''; p !== t;) { p = t; t = t.replace(HEAD, ''); } return t; };
+
+const LAST_MS = 3 * 60 * 1000;
+let lastOpen = { at: 0 };
+/** O último programa aberto, para "não, eu quero no PC". */
+export const rememberOpen = (alvo, now = Date.now()) => { lastOpen = { alvo, at: now }; };
+export const lastOpened = (now = Date.now()) => (now - lastOpen.at < LAST_MS ? lastOpen.alvo : null);
+/** Só corrige o lugar: "não, no computador", "era para abrir no PC". */
+const WRONG_PLACE = /^(nao )?((eu )?(quero|queria|quis dizer|falei|disse|era)( (que|para) (voce )?)?( ?(abr\w+|isso))? ?)?(e )?n?[oa] (meu )?(pc|computador)( nao no (celular|telefone))?$/;
+
 /** @returns {{ acao: string, alvo?: string, tipo?: 'pasta'|'jogo'|'app', url?: string, valor?: number, claro?: boolean }|null} */
 export function pcRequest(text) {
-  const t = normalize(stripPoliteness(stripWakeWord(text)) || text).replace(/^(voce )?(consegue|pode|poderia|quero que voce|quero que|eu quero|quero)\s+/, '').replace(/^(me )?(ai )?/, '');
+  const volume = volumeRequest(text);
+  if (volume) return volume;
+  const plain = normalize(stripWakeWord(text));
+  if (lastOpened() && WRONG_PLACE.test(plain) && /^(nao|era|eu|quero|queria)\b/.test(plain)) return pcRequest(`abre ${lastOpened()}`);
+  const t = stripHead(normalize(stripPoliteness(stripWakeWord(text)) || text));
   if (/\bnao\b/.test(t)) return null;
 
-  if (/\bvolume\b|\b(som|audio)\b/.test(t)) {
-    const level = Number(t.match(/\b(\d{1,3})\b/)?.[1]);
-    if (/\bvolume\b/.test(t) && level <= 100 && /\b(em|para|a|no|na)\s+\d/.test(t)) return { acao: 'volume', valor: level };
-    if (/\b(aument\w+|sobe|subir|suba|mais alto)\b/.test(t)) return { acao: 'mais' };
-    if (/\b(abaix\w+|diminu\w+|baixa\w*|desce|mais baixo)\b/.test(t)) return { acao: 'menos' };
-    if (/\b(mut\w+|tira\w*|corta|desliga\w*|silenci\w+|volta\w*|liga)\b.*\b(som|audio|volume)\b/.test(t)) return { acao: 'mudo' };
-  }
   if (/\b(musica|video|faixa)\b/.test(t) && t.split(' ').length <= 6) {
     if (/\b(proxim\w+|pula\w*|passa\w*|avanca)\b/.test(t)) return { acao: 'proxima' };
     if (/\b(anterior|volta a musica|musica de antes)\b/.test(t)) return { acao: 'anterior' };

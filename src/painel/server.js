@@ -138,6 +138,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   const countPhones = () => onPhones(streams.size - windows());
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
+  hub.on('emails', (e) => broadcast('emails', e));
   hub.on('ocupado', () => broadcast('status', status()));
   voice.on('status', () => broadcast('status', status()));
   const heartbeat = setInterval(() => {
@@ -293,6 +294,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (url.pathname === '/api/voz') {
         if (!['ligar', 'desligar', 'cancelar'].includes(body.acao)) throw new HttpError(400, 'Ação desconhecida.');
         return json(res, 200, voice.command(body.acao));
+      }
+      if (url.pathname === '/api/email-excluir') {
+        const what = body.grupo === 'lixo' ? { grupo: 'lixo' } : Number.isInteger(body.id) && body.id > 0 ? { uid: body.id } : null;
+        if (!what) throw new HttpError(400, 'E-mail inválido.');
+        if (!hub.trashMail(what)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true });
       }
       if (url.pathname === '/api/email-fechado') {
         openEmail = null;

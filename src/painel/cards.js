@@ -18,19 +18,23 @@ const SHOWN = 40;
 export async function emailCard() {
   const { messages, totalUnread, updatedAt, indexError } = readUnread(findInbox());
   const { items, counts } = classifyAll(messages, loadRules());
+  const list = (category) => groupRepeated(items.filter((m) => m.category === category)).slice(0, SHOWN).map((m) => ({
+    id: m.uid,
+    de: safeText(m.fromName || m.from, 40),
+    assunto: safeText(m.subject, 120) || '(sem assunto)',
+    motivo: m.reason,
+    marca: brandOf(m),
+    suspeito: Boolean(m.authFailed),
+    iguais: m.repeated,
+    estrela: Boolean(m.starred),
+    data: m.date?.getTime() ?? null,
+  }));
+  const grupos = { importante: list('importante'), normal: list('normal'), lixo: list('lixo') };
   return {
     total: totalUnread,
     contagem: counts,
-    importantes: groupRepeated(items.filter((m) => m.category === 'importante')).slice(0, SHOWN).map((m) => ({
-      id: m.uid,
-      de: safeText(m.fromName || m.from, 40),
-      assunto: safeText(m.subject, 120) || '(sem assunto)',
-      motivo: m.reason,
-      marca: brandOf(m),
-      suspeito: Boolean(m.authFailed),
-      iguais: m.repeated,
-      data: m.date?.getTime() ?? null,
-    })),
+    importantes: grupos.importante,
+    grupos,
     atualizadoEm: updatedAt.getTime(),
     aviso: indexError ? 'Não consegui ler o índice do Thunderbird. A contagem pode estar errada.' : null,
   };

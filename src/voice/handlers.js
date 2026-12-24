@@ -27,6 +27,7 @@ import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
 import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
+import { newProjectRequest } from "../workspace/new-project.js";
 import { findMention } from "../workspace/mention.js";
 import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
@@ -318,7 +319,8 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
   if (argv[0] === "__local__") {
     try {
-      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, deps: opts.local });
+      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, deps: opts.local });
+      if (match.local.tipo === "projeto-novo") projectsCache.at = 0;
       return { ...result, intent, ...(result.match ? { match: { ...result.match, intent } } : {}) };
     } catch (err) {
       await speak(err.message);
@@ -487,6 +489,11 @@ function asksPhone(text) {
   return /\b(celular|telefone|smartphone)\b/.test(t) && /\b(codigo|conect\w*|pare(ar|ia|amento)|emparelh\w*|vincul\w*)\b/.test(t) && !/\b(nao|desconect\w*|projeto|emails?)\b/.test(t);
 }
 
+const LONG = 12;
+const JIRA_WORDS = /\b(taref\w+|tasks?|jira|issues?|tickets?|cards?|chamados?|sprint|pendenc\w+|pendentes?|(para|a|que) fazer|andamento|atribuid\w+|backlog)\b/;
+/** A IA leu "tudo que eu já trabalhei" numa frase sobre arquivos e escolheu as tarefas. */
+const farFetched = (match, said) => /^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said));
+
 /** O que sobra de "abre o projeto X", "como está o projeto X", "é o projeto X". */
 const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entrar|sobre|fala|fale|falar|detalhes|resumo|o que e|o que tem|como (esta|ta|anda)|me (fala|conta)( sobre)?|vai|ir)( (para|pra|em|sobre|o|a))?)?$/;
 
@@ -533,6 +540,7 @@ async function runSteps(steps, opts) {
 }
 
 export async function handleText(text, opts = {}) {
+  if (opts.mailRequest) return executeIntent({ intent: "email-lixeira", argv: ["__mail__", "lixeira"], request: opts.mailRequest, description: "Pedido sobre e-mail" }, opts);
   if (opts.confirmed) {
     const { depois, daIA, ...accepted } = opts.confirmed;
     const result = await executeIntent(accepted, { ...opts, confirmed: accepted });
@@ -547,7 +555,8 @@ export async function handleText(text, opts = {}) {
   const speak = opts.speak || speakAndWait;
   const cfg = readRuntimeVoiceConfig();
   const mention = findMention(stripWakeWord(text), opts.projects ?? workspaceProjects());
-  if (mention.ambiguous && pcRequest(text)?.tipo !== "pasta" && !reminderRequest(text)) {
+  const fresh = newProjectRequest(text);
+  if (mention.ambiguous && !fresh && pcRequest(text)?.tipo !== "pasta" && !reminderRequest(text)) {
     await speak(`Mais de um projeto combina: ${mention.ambiguous.map((p) => p.name).join(", ")}. Diga o nome completo.`);
     return { action: "done", intent: "project-ambiguous" };
   }
@@ -555,9 +564,9 @@ export async function handleText(text, opts = {}) {
   const said = text;
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
-  const explained = explainCommands(text);
-  const extension = explained ? null : extensionRequest(text);
-  const phone = explained || extension ? false : asksPhone(said);
+  const explained = fresh ? null : explainCommands(text);
+  const extension = explained || fresh ? null : extensionRequest(text);
+  const phone = explained || extension || fresh ? false : asksPhone(said);
   const panel = !explained && !extension && !project && opensPanel(said);
   const local = explained || extension || phone || panel ? null : localRequest(said, { project, projects: opts.projects ?? workspaceProjects(), fromPhone: opts.fromPhone });
   const site = explained || extension || phone || panel || local ? null : webRequest(said);
@@ -589,6 +598,12 @@ export async function handleText(text, opts = {}) {
     return { action: "done", intent: "project-unknown" };
   }
 
+  // Em frase comprida, uma palavra-chave não diz nada: "tenho dois arquivos" não é Jira
+  if (match.matchedBy === "keyword" && tokenize(text).length > LONG) match = { intent: null };
+  // "Como eu crio um projeto?" quer explicação; e uma frase pronta perdida no meio de outra é só palpite
+  if (match.matchedBy === "phrase" && match.matched && /^como (eu|a gente|se)\b/.test(normalize(stripWakeWord(text)))) match = { intent: null };
+  else if (match.matchedBy === "phrase" && match.matched && normalize(text).split(" ").length > Math.max(20, 5 * match.matched.split(" ").length)) match = { ...match, matchedBy: "keyword" };
+
   // Palavra-chave solta é palpite, não frase pronta: a IA decide, e o palpite
   // fica de reserva para quando ela não estiver disponível.
   const guessed = !match.intent || match.matchedBy === "keyword";
@@ -604,11 +619,14 @@ export async function handleText(text, opts = {}) {
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.steps) {
+      // "Abre o WhatsApp" sem falar do celular é aqui: a IA às vezes acrescenta
+      if (!opts.fromPhone && !/\b(celular|telefone|smartphone|aparelho|android)\b/.test(normalize(said))) reply.steps = reply.steps.map((s) => s.replace(/\s+(?:l[aá] )?no (?:meu )?(?:celular|telefone)\b/i, ""));
       if (reply.steps.every((s) => isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true });
       await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };
     }
-    if (reply?.match) match = reply.match;
+    if (reply?.match && !farFetched(reply.match, said)) match = reply.match;
+    else if (reply?.match) match = { intent: null };
     else if (project && !match.intent) match = matchIntent("detalhes do projeto");
     if (reply?.error) {
       dim("[voz] IA indisponível: " + reply.error);

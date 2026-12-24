@@ -1,4 +1,4 @@
-import { classifyAll } from '../email/classify.js';
+import { classifyAll, groupRepeated } from '../email/classify.js';
 import { ensureContact, installedState } from '../email/extension-status.js';
 import { approveMove, approveTrash, approveUndo, lastUndoable, listOrders, MAX_ORDER, pendingOrder, pickCandidates, quarantined, readOrder } from '../email/quarantine.js';
 import { safeText } from '../email/report.js';
@@ -111,6 +111,23 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
 
   const items = d.load();
 
+  // Pelo painel: a lixeirinha de um e-mail ou o "Excluir todos" do filtro lixo
+  if (acao === 'lixeira' && request.grupo === 'lixo') {
+    const junk = items.filter((m) => m.category === 'lixo' && m.messageId);
+    const selected = junk.filter((m) => !m.starred).slice(0, MAX_ORDER);
+    if (!selected.length) return say('Não há e-mails no lixo para excluir.');
+    const kept = junk.length - selected.length;
+    return ask(`Mando os ${n(selected.length)} do filtro lixo para a lixeira? ${topNames(selected)}${kept ? ` ${kept} com estrela ${kept === 1 ? 'fica' : 'ficam'} de fora.` : ''} ${TRASH_NOTE}`, 'Exclui os e-mails do filtro lixo', { tipo: 'lixeira', ids: selected.map((m) => m.messageId), uids: selected.map((m) => m.uid), de: 'entrada' });
+  }
+  if (acao === 'lixeira' && Number.isInteger(request.uid)) {
+    const chosen = items.find((m) => m.uid === request.uid);
+    if (!chosen) return say('Esse e-mail não está mais entre os não lidos. Clique em Atualizar.');
+    // Iguais aparecem como um só na lista. Importante sai sempre um por vez
+    const group = chosen.category === 'importante' ? [] : groupRepeated(items.filter((m) => m.category === chosen.category && !m.starred && m.messageId), { members: true }).find((g) => g.members.some((m) => m.uid === chosen.uid))?.members ?? [];
+    if (group.length > 1) return ask(`Mando os ${group.length} e-mails iguais a este para a lixeira? ${label(chosen)}. ${TRASH_NOTE}`, 'Exclui e-mails iguais', { tipo: 'lixeira', ids: group.map((m) => m.messageId), uids: group.map((m) => m.uid), de: 'entrada' });
+    request.escolhido = chosen;
+  }
+
   if (varios && (acao === 'quarentena' || acao === 'lixeira')) {
     const chosen = Boolean(busca.remetente || busca.projeto);
     let selected; let left = 0;
@@ -130,7 +147,8 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
 
   // Daqui em diante, um e-mail só: o citado, o aberto no painel ou o da conversa
   let message; let similar = 0;
-  if (request.ultimo) {
+  if (request.escolhido) message = request.escolhido;
+  else if (request.ultimo) {
     [message] = [...items].sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
     if (!message) return say('Você não tem e-mails não lidos.');
   } else if (atual || (acao === 'agente' && !busca.palavras.length && !busca.projeto)) {
@@ -177,7 +195,7 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
   if (message.starred) return say('Esse e-mail tem estrela. Tire a estrela no Thunderbird se quiser mover.');
   const warn = message.category === 'importante' ? ' Ele parece importante.' : '';
   return acao === 'lixeira'
-    ? ask(`Mando para a lixeira? ${label(message)}.${warn} ${TRASH_NOTE}`, 'Exclui um e-mail', { tipo: 'lixeira', ids: [message.messageId], de: 'entrada', escolhido: true })
+    ? ask(`Mando para a lixeira? ${label(message)}.${warn} ${TRASH_NOTE}`, 'Exclui um e-mail', { tipo: 'lixeira', ids: [message.messageId], uids: [message.uid], de: 'entrada', escolhido: true })
     : ask(`Tiro da entrada e guardo na quarentena? ${label(message)}.${warn}`, 'Leva um e-mail para a quarentena', { tipo: 'mover', ids: [message.messageId], escolhido: true });
 }
 
@@ -217,12 +235,15 @@ export async function runApprovedMail(run, { speak, openWindow, mail = {} }) {
   const stayed = order.ids.length - moved;
   if (!moved) return fail(`Nada foi movido. ${order.erro ? 'O Thunderbird relatou um erro.' : `Motivo: ${safeText(order.ignorados?.[0]?.motivo ?? 'não encontrei os e-mails', 80)}.`}`);
   if (run.tipo === 'mover') talkAbout({ quarentena: true });
+  const gone = new Set((order.movidos ?? []).map(String));
+  const bare = (id) => String(id).replace(/^<|>$/g, '');
+  const uids = (run.uids ?? []).filter((_, i) => gone.has(run.ids[i]) || gone.has(bare(run.ids[i])));
   const text = {
     mover: `Pronto, ${n(moved)} na quarentena. Se for tudo lixo mesmo, diga: exclui tudo.`,
     lixeira: `Pronto, ${n(moved)} na lixeira.`,
     desfazer: `Pronto, ${n(moved)} de volta.`,
   }[run.tipo];
   await speak(`${text}${stayed ? ` ${stayed} ${stayed === 1 ? 'ficou onde estava' : 'ficaram onde estavam'}.` : ''}`);
-  return DONE;
+  return { ...DONE, emails: { uids, desfeito: run.tipo === 'desfazer' } };
 }
 

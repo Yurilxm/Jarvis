@@ -97,7 +97,7 @@ export function wantsExplanation(text) {
 /** Cada molde é entendido sem IA; o que não casar é recusado. */
 export const STEP_FORMS = [
   'abre o PROGRAMA', 'fecha o PROGRAMA', 'abre a pasta NOME', 'abre o arquivo NOME', 'acha o arquivo NOME', 'abre o último download', 'entra no SITE', 'pesquisa TERMO no SITE', 'pesquisa TERMO no Google',
-  'coloca o volume em NÚMERO', 'aumenta o volume', 'abaixa o volume', 'tira o som', 'pausa a música', 'próxima música', 'minimiza tudo', 'tira um print', 'bloqueia o computador', 'desliga o computador', 'reinicia o computador', 'coloca o computador para dormir', 'apaga a tela', 'esvazia a lixeira do Windows',
+  'coloca o volume em NÚMERO', 'aumenta o volume', 'abaixa o volume', 'aumenta o volume em NÚMERO', 'quanto está o volume', 'tira um print e manda no WhatsApp', 'abre o calendário', 'coloca TEXTO no calendário no dia NÚMERO', 'anota na minha base de contexto que TEXTO', 'cria um projeto que TEXTO', 'tira o som', 'pausa a música', 'próxima música', 'minimiza tudo', 'tira um print', 'bloqueia o computador', 'desliga o computador', 'reinicia o computador', 'coloca o computador para dormir', 'apaga a tela', 'esvazia a lixeira do Windows',
   'liga o modo escuro', 'liga o modo claro', 'abre as configurações de ASSUNTO', 'abre o gerenciador de tarefas', 'quanto espaço tem no disco', 'quanta memória está em uso', 'como está o processador', 'quais programas estão mais pesados', 'quais programas estão abertos', 'a internet está funcionando',
   'que horas são', 'que dia é hoje', 'me lembra em NÚMERO minutos de TEXTO', 'me lembra às HORA de TEXTO', 'quais são meus lembretes', 'abre o APLICATIVO no celular', 'toca o meu celular', 'bateria do celular', 'liga a lanterna do celular', 'abre o painel',
 ].map((f) => `- ${f}`).join('\n');
@@ -105,6 +105,8 @@ export const STEP_FORMS = [
 const example = (frase, passos) => `Frase: "${frase}" → {"tipo":"passos","comando":"","argumento":"","texto":"","passos":${JSON.stringify(passos)}}`;
 const EXAMPLES = [
   example('bota o zap pra abrir ali no telefone', ['abre o WhatsApp no celular']),
+  example('será que dá pra você deixar o zap aberto aí', ['abre o WhatsApp']),
+  example('tive uma ideia de um aplicativo para organizar receitas, me ajuda a começar', ['cria um projeto que organiza receitas em um aplicativo']),
   example('tô indo almoçar, tranca tudo aí', ['bloqueia o computador']),
   example('quero estudar ouvindo música clássica', ['pesquisa música clássica no YouTube']),
   example('deixa tudo escuro e o som bem baixinho', ['liga o modo escuro', 'coloca o volume em 10']),
@@ -141,6 +143,9 @@ Regras:
 - Você, a IA, não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados. Mas o Jarvis vê: para e-mail, tarefa, projeto ou README, escolha o comando. Nunca diga que não tem acesso ao que um comando da lista mostra.
 - Se perguntarem o que um comando faz, use só a descrição da lista. Não invente funções.
 - Em "passos", um pedido é um passo. Nunca acrescente o que a pessoa não disse nem deixe palavra do molde em MAIÚSCULAS. Programa ou jogo descrito vira o nome dele: "aquele jogo de tiro da Riot" é Valorant.
+- "No celular" só entra em um passo se a pessoa falou celular ou telefone. Sem isso, é no computador.
+- Pergunta ("quanto está", "qual é") nunca vira ajuste. Não invente números que a pessoa não disse.
+- Procurar um arquivo não é procurar uma tarefa.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
 
 Comandos:
@@ -180,6 +185,13 @@ const PROMISE = new RegExp(`\\b(vou|irei|ja vou|estou|to) (te |lhe |ja |agora |a
 /** Uma resposta só de texto não executa nada: "vou gerar o resumo" seria mentira. */
 export const promisesAction = (answer) => PROMISE.test(normalize(answer));
 
+/** Número deste computador dito pela IA é chute: quem lê o valor de verdade é o Jarvis. */
+const INVENTED = [
+  [/\b(volume|som)( do (seu )?(computador|pc|sistema))?( atual)? (esta|ta|e)( atualmente)?( em| de| no)? ?\d/, 'quanto está o volume'],
+  [/\bbateria( do (seu )?celular)? (esta|ta)( com| em)? ?\d/, 'bateria do celular'],
+  [/\b(voce tem|ha|restam|sobram)\b.*\b\d+ ?(gb|gigas|gigabytes)\b.*\b(livres?|em uso)\b/, 'quanto espaço tem no disco'],
+];
+
 // eslint-disable-next-line no-control-regex
 const plain = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f*_`#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -202,6 +214,8 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
   if (data?.tipo === 'resposta') {
     const answer = plain(data.texto, MAX_ANSWER);
     if (DENIES.test(normalize(answer))) return { answer: NOT_LINKED };
+    const invented = INVENTED.find(([re]) => re.test(normalize(answer)));
+    if (invented) return { steps: [invented[1]] };
     if (promisesAction(answer)) return { answer: NO_ACTION };
     return answer ? { answer } : null;
   }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { dataPath } from '../config/paths.js';
 import { normalize } from '../voice/intentMatcher.js';
+import { dateOf, without } from './dates.js';
 
 /** Lembretes e timers. Quem avisa é o painel, que fica ligado em segundo plano. */
 const file = () => dataPath('lembretes.json');
@@ -22,24 +23,33 @@ export function listReminders() {
 }
 const save = (list) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list), { encoding: 'utf-8', mode: 0o600 }); };
 
+/** "Às 15h30", "às nove da manhã". @returns {{ hora: number, minuto: number, vago: boolean }|null} */
+export function timeOf(t) {
+  const clock = t.match(new RegExp(`\\b(?:as|a|para as|pras) ${NUM}(?:(?::| ?h ?)(\\d{2})| ?h\\b| horas?| e (meia|${Object.keys(WORDS).join('|')}|\\d{1,2}))?(?: da (manha|tarde|noite))?\\b`));
+  if (!clock) return /\bmeio dia\b/.test(t) ? { hora: 12, minuto: 0, vago: false } : null;
+  let hora = num(clock[1]);
+  const minuto = clock[2] ? Number(clock[2]) : clock[3] === 'meia' ? 30 : clock[3] ? num(clock[3]) : 0;
+  if (hora > 23 || minuto > 59) return null;
+  if (/tarde|noite/.test(clock[4] ?? '') && hora < 12) hora += 12;
+  return { hora, minuto, vago: !clock[4] };
+}
+
+const MORNING = 9; // "me lembra dia 25", sem hora
+
 function when(t, now) {
   if (/\bmeia hora\b/.test(t) && !/\be meia hora\b/.test(t)) return now + 30 * 6e4;
   const rel = t.match(new RegExp(`\\b(?:em|daqui a?|de|por|daqui) ${NUM} (segundo|minuto|hora|dia)s?( e meia)?\\b`));
   if (rel) return now + num(rel[1]) * UNIT[rel[2]] + (rel[3] ? UNIT[rel[2]] / 2 : 0);
-  const clock = t.match(new RegExp(`\\b(?:as|a|para as|pras) ${NUM}(?:(?::| ?h ?)(\\d{2})| horas?| e (meia|${Object.keys(WORDS).join('|')}|\\d{1,2}))?(?: da (manha|tarde|noite))?\\b`));
-  if (!clock) return /\bmeio dia\b/.test(t) ? at(now, 12, 0, t) : null;
-  let hour = num(clock[1]);
-  const minute = clock[2] ? Number(clock[2]) : clock[3] === 'meia' ? 30 : clock[3] ? num(clock[3]) : 0;
-  if (hour > 23 || minute > 59) return null;
-  if (/tarde|noite/.test(clock[4] ?? '') && hour < 12) hour += 12;
-  return at(now, hour, minute, t, !clock[4]);
+  const time = timeOf(t);
+  const day = dateOf(t, now)?.data;
+  if (day && day.toDateString() !== new Date(now).toDateString()) return day.setHours(time?.hora ?? MORNING, time?.minuto ?? 0);
+  return time && at(now, time.hora, time.minuto, time.vago);
 }
-function at(now, hour, minute, t, guess = false) {
+function at(now, hour, minute, guess) {
   const d = new Date(now);
-  if (/\bamanha\b/.test(t)) d.setDate(d.getDate() + 1);
   d.setHours(hour, minute, 0, 0);
   // "Às 3", dito às 14h, é 15h
-  if (guess && d <= now && hour < 12 && !/\bamanha\b/.test(t)) d.setHours(hour + 12);
+  if (guess && d <= now && hour < 12) d.setHours(hour + 12);
   if (d <= now) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
@@ -53,7 +63,9 @@ export function reminderRequest(text, now = Date.now()) {
   const verb = /\b(me (lembr\w+|avis\w+|acord\w+)|lembr\w+ (me|de)|lembrar)\b/;
   if (!verb.test(t) && !(noun.test(t) && /\b(coloc\w+|bot\w+|cri\w+|marc\w+|poe|faz|inici\w+|program\w+|lig\w+|de|para)\b/.test(t))) return null;
   const em = when(t, now);
-  const said = String(text).replace(/[.!?]+$/, '');
+  const day = dateOf(t, now);
+  const plain = String(text).replace(/[.!?]+$/, '');
+  const said = day && !/^(hoje|amanha)$/.test(day.trecho) ? without(plain, day.trecho) : plain;
   // O que lembrar: depois do "de/que/para", sem a parte da hora
   const what = said.replace(/(?<!\p{L})(?:amanh[ãa]|hoje)(?!\p{L})/giu, (w, i, s) => (/\bda\s+$/i.test(s.slice(0, i)) ? w : ' ')).replace(new RegExp(`(?:\\b(?:em|daqui a?|por|de)\\s+)(?:\\d{1,3}|\\p{L}+)\\s+(?:segundo|minuto|hora|dia)s?(?:\\s+e meia)?`, 'giu'), ' ')
     .replace(/(?:^|\s)(?:daqui a |em )?meia hora(?=\s|$)/gi, ' ').replace(/(?:^|\s)(?:para )?(?:[àa]s|pras)\s+(?:\d{1,2}|\p{L}+)(?:(?::| ?h ?)\d{2}| horas?| e \p{L}+)?(?:\s+da (?:manh[ãa]|tarde|noite))?/giu, ' ')

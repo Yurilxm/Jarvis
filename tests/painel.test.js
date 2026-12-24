@@ -364,3 +364,21 @@ test('voz: liga um processo só e avisa se ele cair', async () => {
   expect(voice.status()).toMatchObject({ voz: 'desligado', problema: expect.stringContaining('--diagnostico') });
   await voice.close();
 });
+
+test('lixeirinha: só aceita um id ou o grupo lixo, e nada sai sem o "Sim"', async () => {
+  handle.mockImplementation(async (_t, o) => (o.confirmed ? (await o.speak('na lixeira'), { action: 'done', emails: { uids: [7], desfeito: false } }) : { action: 'confirm', question: 'Mando para a lixeira?', match: { run: { tipo: 'lixeira' } } }));
+  for (const body of [{}, { id: '7' }, { id: -1 }, { grupo: 'importante' }]) expect((await post('/api/email-excluir', body)).status).toBe(400);
+  expect((await call('/api/email-excluir', { method: 'POST', body: { id: 7 }, headers: auth({ origin: 'https://fora.example' }) })).status).toBe(403);
+  expect(handle).not.toHaveBeenCalled();
+  const sairam = jest.fn();
+  ctx.hub.on('emails', sairam);
+  expect((await post('/api/email-excluir', { id: 7 })).status).toBe(202);
+  await settle();
+  expect(handle.mock.calls[0][1].mailRequest).toMatchObject({ acao: 'lixeira', uid: 7 });
+  const pergunta = ctx.hub.messages.at(-1);
+  expect(pergunta).toMatchObject({ confirmar: true });
+  expect(sairam).not.toHaveBeenCalled();
+  await post('/api/confirmar', { id: pergunta.id, aceitar: true });
+  await settle();
+  expect(sairam).toHaveBeenCalledWith({ uids: [7], desfeito: false });
+});

@@ -94,7 +94,10 @@ function saveUserEnv(data) {
     JIRA_API_TOKEN: data.jiraToken || '',
   });
   
-  fs.writeFileSync(envPath, content, 'utf-8');
+  // Grava ao lado e troca: uma queda no meio não apaga as credenciais
+  const partial = `${envPath}.novo`;
+  fs.writeFileSync(partial, content, { encoding: 'utf-8', mode: 0o600 });
+  fs.renameSync(partial, envPath);
   try { fs.chmodSync(envPath, 0o600); } catch { /* Windows */ }
 }
 

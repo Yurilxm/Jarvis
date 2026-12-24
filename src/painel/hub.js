@@ -14,7 +14,7 @@ const MAX_OUTPUT_LINES = 200;
  * Conversa do painel. O que é digitado passa pelo mesmo handleText da voz:
  * mesmas frases, mesma IA e mesmas confirmações. Só existe na memória.
  *
- * Eventos: "mensagem" (nova ou atualizada) e "ocupado" (boolean).
+ * Eventos: "mensagem" (nova ou atualizada), "ocupado" (boolean) e "emails" (saíram da entrada).
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
@@ -92,6 +92,15 @@ export class PanelHub extends EventEmitter {
     return true;
   }
 
+  /** Lixeirinha do painel: a pergunta e o "Sim" são os mesmos da voz. @param {{ uid?: number, grupo?: 'lixo' }} what */
+  trashMail(what) {
+    if (this.busy) return false;
+    this._forget();
+    this.add('voce', what.grupo ? 'Excluir todos os e-mails do lixo' : 'Excluir este e-mail');
+    this._run('', undefined, { mailRequest: { acao: 'lixeira', busca: { palavras: [], falha: false }, ...what } });
+    return true;
+  }
+
   /**
    * Comando do catálogo (ver painel/commands.js). O que não é só consulta
    * pergunta antes e abre uma janela, onde o próprio comando confirma.
@@ -138,7 +147,7 @@ export class PanelHub extends EventEmitter {
     this.pending = null;
   }
 
-  async _run(text, confirmed, { fromPhone = false, waiting = null } = {}) {
+  async _run(text, confirmed, { fromPhone = false, waiting = null, mailRequest } = {}) {
     this.busy = true;
     this.emit('ocupado', true);
     let spoke = false;
@@ -153,7 +162,9 @@ export class PanelHub extends EventEmitter {
         ...(this.toPhone ? { toPhone: this.toPhone } : {}),
         fromPhone,
         ...(confirmed ? { confirmed } : {}),
+        ...(mailRequest ? { mailRequest } : {}),
       });
+      if (result.emails) this.emit('emails', result.emails);
       if (result.action === 'confirm') {
         this.pending = { match: result.match, message: this.add('jarvis', result.question, { confirmar: true }) };
       } else if (result.action === 'pause') {

@@ -1,5 +1,6 @@
 import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { listDevices, showApp } from './adb.js';
+import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
@@ -13,6 +14,9 @@ const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHO
  * @returns {{ acao: string, alvo?: string }|null}
  */
 export function phoneRequest(text, { fromPhone = false } = {}) {
+  // Abriu no computador, e a pessoa corrige: "não, no celular"
+  const wrong = normalize(stripWakeWord(text)).match(/^(?:nao |era |eu ){1,2}(?:(?:quero|queria|quis dizer|falei|disse) )?(?:(?:que|para) )?(?:voce )?(?:abr\w+ )?(?:isso )?(?:n?o) (?:meu )?(?:celular|telefone)$/);
+  if (wrong && lastOpened()) return { acao: 'abrir', alvo: lastOpened() };
   let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
   if (/\bnao\b|\b(projetos?|emails?|codigo|pare(ar|ia)|conect\w+)\b/.test(t) || /\bn[oa] (meu )?(computador|pc|notebook)\b/.test(t)) return null;
   const here = fromPhone && /\baqui$/.test(t);
@@ -37,6 +41,7 @@ const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connecte
 /** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
 export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
+  if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
   let answer = await d.send(order);
   if (answer && answer !== '@fundo') return answer;

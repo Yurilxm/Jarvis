@@ -640,7 +640,9 @@ Opções: `--porta N` e `--sem-navegador`. Ctrl+C fecha. O botão "Encerrar" tam
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. Pelo celular, o aplicativo mostra o mesmo painel, com botão de falar e a tela do computador: veja [docs/celular.md](docs/celular.md).
 
-Clique em um e-mail de "Importantes sem ler" para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
+Clique em "importantes", "normais" ou "lixo" para filtrar a lista. A lixeirinha exclui um e-mail, e no lixo há "Excluir todos"; os dois perguntam antes e mandam para a lixeira da conta, onde dá para desfazer.
+
+Clique em um e-mail da lista para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
 
 O botão **Comandos** lista tudo o que o Jarvis faz, com busca, copiar e executar. Consultas rodam direto; o resto pergunta antes e abre uma janela. O detalhe de um projeto mostra o resumo do README, as branches e os últimos commits; **Ler README** abre o arquivo inteiro.
 
@@ -663,7 +665,10 @@ Por voz, no painel ou pelo celular:
 - **Abrir e fechar:** "abre a Steam", "abre o jogo Terraria", "abre o YouTube", "fecha o Brave". Só abre o que o Windows e a Steam já listam; o nome falado nunca vira caminho nem comando. Fechar é como clicar no X: o programa ainda pergunta se quer salvar.
 - **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
-- **Som e música:** "aumenta o volume", "volume em 30", "tira o som", "próxima música", "pausa a música".
+- **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
+- **Calendário:** "coloca no calendário dentista dia 3 às 15h" abre o Google Agenda preenchido, e você clica em Salvar. O Jarvis ainda não lê os compromissos.
+- **Print no WhatsApp:** "manda o print no WhatsApp" copia a imagem e abre o aplicativo. Você cola com Ctrl+V e envia.
+- **Lugar errado:** "não, no PC" ou "não, no celular" repete o último "abre" no outro aparelho.
 - **Computador:** "bloqueia o computador", "minimiza tudo". Desligar e reiniciar perguntam antes e dão um minuto: "cancela o desligamento".
 
 ### Falar com naturalidade
@@ -695,6 +700,21 @@ Por voz, no painel ou pelo celular:
 Os nomes dos projetos da pasta entram na dica do Whisper e são corrigidos pelo som (`Nixite` vira `Nick_site`). Um nome que não existe não roda no projeto atual.
 
 Para interromper, **fale por cima**: a fala para e o começo da sua frase é aproveitado. A pergunta "Posso fazer?" só para com "Jarvis, para". Se a caixa de som muito alta atrapalhar, use `"bargeIn": false` em `~/.jarvis-dev/voice.json`.
+
+### Base de contexto e projeto novo
+
+A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa) e vai junto em toda tarefa do agente de código. Ela fica em `~/.jarvis-dev/base`, fora do repositório.
+
+| Comando ou frase | O que faz |
+| :--- | :--- |
+| `jarvis base adicionar <arquivo.md>` | Copia um `.md` ou `.txt` para a base |
+| `jarvis base` | Lista os arquivos |
+| "Abre a minha base de contexto" | Abre a pasta, para arrastar arquivos |
+| "Anota na minha base que eu uso Next.js" | Acrescenta uma linha às anotações |
+| "Quero criar um projeto que controla os meus gastos" | Com o seu "sim", cria a pasta com Git e abre o agente planejando |
+
+- Arquivo com "mobile", "android" ou "ios" no nome só entra em projeto de celular ou aplicativo.
+- O texto vai para o provedor de IA do seu proxy quando o agente abre. Senhas e chaves conhecidas são removidas antes, mas não coloque dados sensíveis na base.
 
 ### Projetos e agente de código
 

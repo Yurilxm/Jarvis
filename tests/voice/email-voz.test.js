@@ -197,3 +197,23 @@ test('"sim, manda para a lixeira" confirma; com "não", nega', async () => {
   expect(parseConfirmation('não manda para a lixeira')).toBe(false);
   expect(parseConfirmation('pode não, para a lixeira')).not.toBe(true);
 });
+
+describe('lixeirinha e filtro do painel', () => {
+  const pedir = (o, what) => h.handleText('', { ...o, execute: true, hasTerminal: false, mailRequest: { acao: 'lixeira', busca: { palavras: [], falha: false }, ...what } });
+
+  test('"excluir todos" do lixo pergunta com o número e deixa estrela e importante de fora', async () => {
+    const { o } = talk([mail(1), mail(2, { date: new Date() }), mail(3, { starred: true }), mail(4, { category: 'importante' }), mail(5, { category: 'normal' })]);
+    const r = await pedir(o, { grupo: 'lixo' });
+    expect(r.action).toBe('confirm');
+    expect(r.question).toMatch(/2 e-mails do filtro lixo.*1 com estrela fica de fora/);
+    expect(r.match.run).toMatchObject({ tipo: 'lixeira', ids: ['<m1>', '<m2>'], uids: [1, 2], de: 'entrada' });
+  });
+
+  test('um e-mail: os iguais vão juntos, mas importante vai sempre sozinho', async () => {
+    const { o } = talk([mail(1), mail(2), mail(7, { category: 'importante', subject: 'Conta 1' }), mail(8, { category: 'importante', subject: 'Conta 2' })]);
+    expect((await pedir(o, { uid: 2 })).match.run.ids).toEqual(['<m1>', '<m2>']);
+    const importante = await pedir(o, { uid: 7 });
+    expect(importante.question).toMatch(/parece importante/);
+    expect(importante.match.run).toMatchObject({ ids: ['<m7>'], escolhido: true });
+  });
+});

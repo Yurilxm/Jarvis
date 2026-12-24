@@ -11,9 +11,21 @@ const OPENABLE = /\.(pdf|docx?|xlsx?|pptx?|odt|ods|txt|md|csv|rtf|png|jpe?g|gif|
 const KINDS = { foto: /\.(png|jpe?g|gif|webp|bmp|heic)$/i, print: /\.(png|jpe?g)$/i, video: /\.(mp4|mkv|mov|avi|webm)$/i, musica: /\.(mp3|wav|m4a|flac)$/i, pdf: /\.pdf$/i, planilha: /\.(xlsx?|csv|ods)$/i, documento: /\.(docx?|pdf|odt|txt)$/i, download: /./ };
 const MAX_FILES = 80000;
 
-/** @returns {{ acao: 'achar'|'abrir', palavras: string[], tipo?: string, ultimo?: boolean }|null} */
+const LITTLE = /^(de|da|do|o|a|os|as|que|com|meu|minha|chamado|chamada|nome|alguma?|coisa|assim|acho|tipo|um|uma|outro|outra|e|eu|esta|ta|algum|lugar)$/;
+const NAMED = /(?:chamad[oa]s?(?: de)?|com o nome(?: de)?|nome (?:e|eh)|outr[oa] (?:e|eh))\s+(.+?)(?=\s+(?:e )?alguma coisa|\s+(?:e )?(?:o )?outr[oa]\b|\s+um fala|\s+(?:tipo|que)\b|$)/g;
+
+/** "Dois arquivos: um chamado contexto, outro é contexto mobile". @returns {string[][]} */
+function severalNames(t) {
+  if (!/\barquivos\b/.test(t)) return [];
+  const names = [...t.matchAll(NAMED)].map((m) => m[1].split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !LITTLE.test(w)).slice(0, 4)).filter((w) => w.length);
+  return [...new Map(names.map((n) => [n.join(' '), n])).values()].slice(0, 4);
+}
+
+/** @returns {{ acao: 'achar'|'abrir', palavras: string[], nomes?: string[][], tipo?: string, ultimo?: boolean }|null} */
 export function fileRequest(text) {
   const t = normalize(stripWakeWord(text));
+  const nomes = severalNames(t);
+  if (nomes.length && /\b(ach\w+|encontr\w+|procur\w+|busc\w+|cade|onde)\b/.test(t)) return { acao: 'achar', palavras: nomes[0], ...(nomes.length > 1 ? { nomes } : {}) };
   if (/\b(emails?|projetos?|commits?|branch(es)?|repositorio|celular|telefone|extensao|quarentena|codigo)\b|\bnao\b/.test(t)) return null;
   const last = t.match(/\bultim[oa] (foto|imagem|print|video|musica|pdf|planilha|documento|download|arquivo)( (?:que|baixad\w).*)?/);
   const verb = t.match(/\b(abr\w+|mostr\w+|ach\w+|encontr\w+|procur\w+|busc\w+|cade|onde (?:esta|ta|fica|foi))\b/);
@@ -60,8 +72,14 @@ const start = (args) => new Promise((resolve) => {
 });
 
 /** @returns {Promise<string>} a resposta */
-export async function runFile(r, { search = searchFiles, run = start, windows = process.platform === 'win32', extra = [] } = {}) {
+export async function runFile(r, deps = {}) {
+  const { search = searchFiles, run = start, windows = process.platform === 'win32', extra = [] } = deps;
   if (!windows) return 'Isso só funciona no Windows.';
+  if (r.nomes) {
+    const answers = [];
+    for (const palavras of r.nomes) answers.push(await runFile({ acao: 'achar', palavras }, deps));
+    return answers.join(' ');
+  }
   const found = await search(r, { extra });
   const [first] = found;
   if (!first) return `Não achei ${r.ultimo ? 'nada desse tipo' : `arquivo com ${r.palavras.join(' ')} no nome`} nas suas pastas.`;

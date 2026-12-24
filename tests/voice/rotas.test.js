@@ -5,6 +5,7 @@ import { isKnown, localAction, localRequest, splitSteps } from '../../src/voice/
 import { parseAssistantReply, needsConfirmation, STEP_FORMS } from '../../src/voice/assistant.js';
 import { askProviders, resetProviders } from '../../src/voice/assistant-providers.js';
 import { pcRequest } from '../../src/pc/requests.js';
+import { forgetVolume } from '../../src/pc/volume.js';
 import { forgetWeb, rememberWeb, webRequest } from '../../src/pc/web.js';
 import { PanelHub } from '../../src/painel/hub.js';
 
@@ -13,6 +14,7 @@ const ia = { interpret: async () => ({ answer: 'IA' }) };
 
 async function whereTo(text) {
   forgetTopic();
+  forgetVolume();
   forgetWeb();
   const said = [];
   const r = await handleText(text, { ...ia, projects: [], focus: async () => null, speak: async (t) => { said.push(t); } });
@@ -40,17 +42,17 @@ describe('vários pedidos em uma frase', () => {
   test.each(PASSOS)('%s', (frase, partes) => { expect(splitSteps(frase)).toEqual(partes); });
 
   test('faz um por vez, e quem pergunta segura os seguintes até o sim', async () => {
-    const pc = { windows: true, setVolume: jest.fn(), power: jest.fn(async () => true) };
+    const volume = jest.fn(async () => ({ antes: 20, agora: 30, mudo: false }));
+    const pc = { windows: true, volume, power: jest.fn(async () => true) };
     const opts = { execute: true, hasTerminal: false, projects: [], focus: async () => null, speak: async () => {}, pc };
-    const r = await handleText('coloca o volume em 30 e desliga o computador e aumenta o volume', { ...opts, pc: { ...pc, mediaKey: jest.fn() } });
-    expect(pc.setVolume).toHaveBeenCalledWith(30);
+    const r = await handleText('coloca o volume em 30 e desliga o computador e aumenta o volume', opts);
+    expect(volume.mock.calls).toEqual([[expect.objectContaining({ valor: 30 })]]);
     expect(r.action).toBe('confirm');
     expect(pc.power).not.toHaveBeenCalled();
     expect(r.match.depois).toEqual(['aumenta o volume']);
-    const mediaKey = jest.fn();
-    await handleText('sim', { ...opts, pc: { ...pc, mediaKey }, confirmed: r.match });
+    await handleText('sim', { ...opts, confirmed: r.match });
     expect(pc.power).toHaveBeenCalledWith('desligar');
-    expect(mediaKey).toHaveBeenCalledWith('mais', expect.any(Number));
+    expect(volume).toHaveBeenLastCalledWith(expect.objectContaining({ soma: 10 }));
   });
 });
 
@@ -70,22 +72,28 @@ describe('passos montados pela IA', () => {
   });
 
   test('ajuste simples roda; fechar programa pergunta, porque foi a IA que entendeu', async () => {
-    const pc = { windows: true, setVolume: jest.fn(), closeApp: jest.fn() };
+    const pc = { windows: true, volume: jest.fn(async () => ({ antes: 1, agora: 50, mudo: false })), closeApp: jest.fn() };
     const r = await run(['coloca o volume em 50', 'fecha o Chrome'], { pc });
-    expect(pc.setVolume).toHaveBeenCalledWith(50);
+    expect(pc.volume).toHaveBeenCalledWith(expect.objectContaining({ valor: 50 }));
     expect(r.action).toBe('confirm');
     expect(pc.closeApp).not.toHaveBeenCalled();
   });
 
   test('passo fora dos moldes: não faz nada, nem os outros', async () => {
-    const pc = { windows: true, setVolume: jest.fn() };
+    const pc = { windows: true, volume: jest.fn() };
     await run(['coloca o volume em 50', 'format c: /y'], { pc });
-    expect(pc.setVolume).not.toHaveBeenCalled();
+    expect(pc.volume).not.toHaveBeenCalled();
     expect(falas).toHaveLength(1);
   });
 
   test('molde devolvido sem preencher é recusado', () => {
     expect(parseAssistantReply(JSON.stringify({ tipo: 'passos', passos: ['abre o APLICATIVO no celular'] }))).toBeNull();
+  });
+
+  test('número da máquina dito pela IA vira leitura de verdade', () => {
+    const diz = (texto) => parseAssistantReply(JSON.stringify({ tipo: 'resposta', texto }));
+    expect(diz('O volume está em 50%.')).toEqual({ steps: ['quanto está o volume'] });
+    expect(diz('O volume de um cubo é o lado ao cubo.')).toHaveProperty('answer');
   });
 
   test('no máximo quatro passos, e a IA nunca chama a si mesma', async () => {

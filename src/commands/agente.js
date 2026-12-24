@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { input, search, select } from '@inquirer/prompts';
 import { describeStop, fccStatus, startFcc } from '../ai/fcc.js';
 import { takeRequest } from '../workspace/agent-request.js';
+import { listContext } from '../workspace/personal-context.js';
 import { MODES, prepareTask, runAgent } from '../workspace/agent.js';
 import { findProject, listWorkspace, projectState } from '../workspace/projects.js';
 import { printBanner, printBox, info, warn, dim, blank, chalk } from '../ui.js';
@@ -62,6 +63,7 @@ export async function runAgente(args) {
     `${chalk.bold('Bloqueado')} push, merge, reset, apagar pastas e ler credenciais`,
   ].join('\n'), { title: 'tarefa para o agente' });
   dim('  O código que o agente ler será enviado ao provedor de IA configurado no seu proxy.');
+  if (listContext().length) dim('  A sua base de contexto vai junto. Veja: jarvis base');
   if (values.simular) return info('Simulação: o agente não foi aberto.');
 
   if (mode === 'editar') {

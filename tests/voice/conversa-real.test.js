@@ -18,7 +18,7 @@ const base = (over = {}) => ({
   speak: async (t) => { spoken.push(t); }, show: async () => true, focus: async () => null, interpret: jest.fn(async () => null),
   mail: { load: () => items, installed: () => 'ativa', failure: async (f) => ({ registro: f.repo }), localProject: async (f, ps) => ps.find((p) => p.name === f.repo) }, ...over,
 });
-const pc = () => ({ windows: true, listApps: async () => [{ nome: 'Steam', appId: 's' }, { nome: 'VALORANT', arquivo: 'v.lnk' }], launchApp: jest.fn(async () => true), openFolder: jest.fn(async () => true), openUrl: jest.fn(async () => true), power: jest.fn(async () => true), closeApp: jest.fn(async () => 1), mediaKey: jest.fn(), setVolume: jest.fn(), lockScreen: jest.fn(async () => true), showDesktop: jest.fn() });
+const pc = () => ({ windows: true, listApps: async () => [{ nome: 'Steam', appId: 's' }, { nome: 'VALORANT', arquivo: 'v.lnk' }], launchApp: jest.fn(async () => true), openFolder: jest.fn(async () => true), openUrl: jest.fn(async () => true), power: jest.fn(async () => true), closeApp: jest.fn(async () => 1), mediaKey: jest.fn(), volume: jest.fn(async () => ({ antes: 1, agora: 2, mudo: false })), lockScreen: jest.fn(async () => true), showDesktop: jest.fn() });
 beforeEach(() => { spoken = []; forgetMail(); forgetWeb(); jest.spyOn(console, 'log').mockImplementation(() => {}); });
 
 test('o erro levado ao agente é o do e-mail que acabou de ser achado', async () => {

@@ -9,7 +9,17 @@
 - `.dockerignore` passa a excluir o `.env` da imagem.
 - Dependências vulneráveis atualizadas.
 
+### Adicionado nesta rodada
+- Painel: filtro de e-mails por grupo, lixeirinha em cada um e "Excluir todos" no lixo, sempre com confirmação.
+- Base de contexto pessoal (`jarvis base`), que vai junto para o agente de código, e "quero criar um projeto que faça X".
+- Voz: ler o volume, somar ou tirar um valor exato, preencher o Google Agenda, lembrete com data ("dia 25", "sexta") e print pronto para colar no WhatsApp.
+
 ### Corrigido
+- Voz: "aumenta só 5" punha o volume em 5, e perguntar o volume mudava o volume.
+- Voz: "abre o WhatsApp" abria no celular sem ninguém ter pedido.
+- Voz: uma frase longa sobre arquivos listava tarefas do Jira.
+- Voz: "sim, pode parar" não vale mais como confirmação.
+- `jarvis config`: uma queda no meio da gravação não apaga mais as credenciais.
 - Voz: "quanto de espaço eu tenho" listava tarefas do Jira, e "essa mesma pesquisa com React na frente" abria os comandos.
 - Voz e painel: uma consulta no meio de uma pergunta fazia a pergunta ser esquecida.
 - Celular: parear de novo duplicava o aparelho. `jarvis celular tailscale` abre a página quando falta ativar o Serve.

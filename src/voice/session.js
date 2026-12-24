@@ -42,7 +42,7 @@ const YES_WORDS = /^(sim|pode|confirm\w+|claro|isso|quero|favor|por|para|pra|mim
 export function parseConfirmation(text, question = "") {
   const t = normalize(text);
   if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && /\b(mas|porem|antes|depois|outr[oa]|talvez|acho)\b/.test(t)) return null;
-  if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|porem|antes|depois|outr[oa]|errado|talvez|acho)\b|\b(para|pare)$/.test(t)) {
+  if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|porem|antes|depois|outr[oa]|errado|talvez|acho|parar|desist\w*)\b|\b(para|pare)$/.test(t)) {
     // Frase longa vale se só repete a pergunta: "sim, pode abrir o agente nesse projeto".
     // Palavra nova é outro pedido, e o "sim" não pode valer para ele.
     const asked = normalize(question).split(/[^\p{L}\p{N}]+/u);

@@ -204,6 +204,10 @@ async function main() {
     const { runAgente } = await import('./commands/agente.js');
     await runAgente(process.argv[2] === 'agente' ? process.argv.slice(3) : []);
   }
+  else if (command === 'base') {
+    const { runBase } = await import('./commands/base.js');
+    runBase(process.argv[2] === 'base' ? process.argv.slice(3) : []);
+  }
   else if (command === 'atalho') {
     const { runAtalho } = await import('./commands/atalho.js');
     runAtalho(process.argv[2] === 'atalho' ? process.argv.slice(3) : []);
@@ -427,6 +431,7 @@ function showHelpText() {
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],
       ['jarvis ia configurar', 'Define um servidor de IA local, usado antes do Gemini'],
       ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],
+      ['jarvis base [adicionar <arquivo>|anotar "texto"|abrir]', 'Seus textos sobre você, que vão junto para o agente'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],

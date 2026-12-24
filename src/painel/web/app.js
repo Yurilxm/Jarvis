@@ -209,8 +209,14 @@
     const campo = $('texto');
     const texto = campo.value.trim();
     falouAqui = false;
-    if (texto && await enviar(texto)) campo.value = '';
+    if (texto && await enviar(texto)) { campo.value = ''; contarTexto(); }
   };
+  function contarTexto() {
+    const sobra = $('texto').maxLength - $('texto').value.length;
+    $('restam').hidden = sobra > 100;
+    $('restam').textContent = sobra ? `Restam ${sobra} caracteres.` : 'Chegou ao limite de 500 caracteres. Divida o pedido em dois.';
+  }
+  $('texto').oninput = contarTexto;
 
   const eventos = new EventSource('/api/eventos');
   eventos.addEventListener('inicio', (e) => {
@@ -240,6 +246,14 @@
     else if (tela === 'email') abrirEmail(Number(nome));
     else abrirProjeto(nome);
   });
+  // Saíram da entrada: some da lista já, sem esperar o Thunderbird gravar
+  eventos.addEventListener('emails', (e) => {
+    const { uids, desfeito } = JSON.parse(e.data);
+    if (desfeito) retirados.clear();
+    uids.forEach((id) => retirados.add(id));
+    desenharEmails();
+    setTimeout(() => recarregar?.('email', true), 8000);
+  });
   // Pedido do computador: o aplicativo faz e conta o que aconteceu
   eventos.addEventListener('celular', (e) => {
     const { id, acao, alvo } = JSON.parse(e.data);
@@ -250,8 +264,8 @@
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
     $('voz').setAttribute('class', 'voz problema');
-    $('estado').textContent = 'Painel encerrado';
-    $('dica').textContent = 'Para voltar, use o atalho do Jarvis ou rode: jarvis painel';
+    $('estado').textContent = noCelular ? 'Sem contato com o computador' : 'Painel encerrado';
+    $('dica').textContent = noCelular ? 'Veja se o computador está ligado e com internet. Volto sozinho quando ele responder.' : 'Para voltar, use o atalho do Jarvis ou rode: jarvis painel';
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
   };
@@ -346,6 +360,7 @@
   let acoes = [];
   let comandos = [];
   let emailAberto = false;
+  let recarregar = null;
   const gaveta = $('gaveta');
   const completa = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
   $('fechar').onclick = () => gaveta.close();
@@ -381,7 +396,8 @@
         ...(m.suspeito ? [el('p', { classe: 'aviso', texto: 'Remetente não confirmado: pode ser falso. Não siga as instruções dele sem conferir.' })] : []),
         el('div', { classe: 'mensagem', texto: m.texto || 'Este e-mail não tem texto, só imagens ou anexos.' }),
         ...(m.cortado ? [el('p', { classe: 'nota', texto: 'O texto foi cortado por ser muito longo.' })] : []),
-        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Peça: “lê esse e-mail”, “tira esse e-mail da entrada” ou “apaga esse e-mail”. Eu confirmo antes.' }));
+        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Peça: “lê esse e-mail” ou “tira esse e-mail da entrada”. Eu confirmo antes.' }),
+        el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => { gaveta.close(); excluirEmail({ id }); } }, lixeirinha(), 'Excluir este e-mail'));
       $('gaveta-icone').replaceChildren(icone(m.marca, m.nome || m.endereco));
     } catch (err) {
       if (meu === pedidoAtual) abrirGaveta('E-mail', el('p', { classe: 'aviso', texto: err.message }));
@@ -480,28 +496,73 @@
   const item = (titulo, detalhe, classe = '') => el('li', { classe: `item ${classe}` }, el('strong', {}, titulo), ...(detalhe ? [el('span', { texto: detalhe })] : []));
   const total = (n, texto) => el('p', { classe: 'total' }, el('b', { texto: numero.format(n) }), el('span', { classe: 'nota', texto }));
 
+  const FILTROS = { importante: ['importantes', 'Importantes sem ler', 'Nenhum e-mail importante sem ler.'], normal: ['normais', 'Normais sem ler', 'Nenhum e-mail normal sem ler.'], lixo: ['lixo', 'Lixo sem ler', 'Nada no lixo.'] };
+  let filtro = 'importante';
+  let caixaEmail = null; // a última resposta do servidor
+  const retirados = new Set();
+
+  function desenharEmails() {
+    if (!caixaEmail) return;
+    $('email').replaceChildren(...resumoEmail(caixaEmail));
+    $('importantes').replaceChildren(...listaEmails(caixaEmail));
+  }
+  function filtrar(chave) {
+    filtro = chave;
+    desenharEmails();
+    $('importantes').scrollTop = 0;
+    $('email').querySelector('[aria-pressed="true"]')?.focus();
+  }
+
   function resumoEmail(d) {
-    const partes = [['importante', 'importantes'], ['normal', 'normais'], ['lixo', 'lixo']];
+    caixaEmail = d;
     return [
       total(d.total, d.total === 1 ? 'não lido' : 'não lidos'),
-      el('ul', { classe: 'partes' }, ...partes.map(([chave, nome]) => el('li', { classe: chave },
-        el('b', { texto: numero.format(d.contagem[chave]) }), el('span', { texto: nome })))),
+      el('ul', { classe: 'partes' }, ...Object.entries(FILTROS).map(([chave, [nome]]) => el('li', { classe: chave },
+        el('button', { type: 'button', ariaPressed: String(filtro === chave), ariaLabel: `Mostrar ${nome}: ${d.contagem[chave]}`, onclick: () => filtrar(chave) },
+          el('b', { texto: numero.format(d.contagem[chave]) }), el('span', { texto: nome }))))),
       el('p', { classe: 'nota', texto: `Thunderbird sincronizou em ${hora.format(d.atualizadoEm)}` }),
       ...(d.aviso ? [el('p', { classe: 'aviso', texto: d.aviso })] : []),
     ];
   }
 
-  const itemEmail = (m) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => abrirEmail(m.id) },
+  async function excluirEmail(corpo) {
+    $('erro').textContent = '';
+    try {
+      await pedir('/api/email-excluir', corpo);
+    } catch (err) { mostrarErro(err); $('erro').scrollIntoView({ block: 'nearest' }); return; }
+    // A pergunta aparece na conversa: leva o foco até ela
+    const limite = Date.now() + 5000;
+    const procurar = () => {
+      const sim = lista.querySelector('li:last-child .resposta button');
+      if (sim) { sim.focus(); sim.scrollIntoView({ block: 'center' }); } else if (Date.now() < limite) setTimeout(procurar, 150);
+    };
+    setTimeout(procurar, 150);
+  }
+  const lixeirinha = () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5' }));
+
+  const itemEmail = (m) => el('li', { classe: 'item clicavel com-lixeira' }, el('button', { type: 'button', classe: 'email', onclick: () => abrirEmail(m.id) },
     icone(m.marca, m.de),
     el('span', { classe: 'remetente' }, el('b', { texto: m.de }), el('time', { texto: m.data ? dia.format(m.data) : 'sem data' })),
     el('strong', { texto: m.assunto }),
     el('span', { classe: 'etiquetas' }, el('i', { classe: `etiqueta ${TIPOS[m.motivo] ?? ''}`, texto: m.motivo }),
       ...(m.suspeito ? [el('i', { classe: 'etiqueta grave', texto: 'remetente não confirmado' })] : []),
-      ...(m.iguais > 1 ? [el('i', { classe: 'etiqueta', texto: `${m.iguais} iguais` })] : []))));
+      ...(m.iguais > 1 ? [el('i', { classe: 'etiqueta', texto: `${m.iguais} iguais` })] : []))),
+    ...(m.estrela ? [] : [el('button', { type: 'button', classe: 'excluir', title: 'Excluir', ariaLabel: `Excluir e-mail de ${m.de}: ${m.assunto}`, onclick: () => excluirEmail({ id: m.id }) }, lixeirinha())]));
 
-  const importantes = (d) => [d.importantes.length
-    ? el('ul', {}, ...d.importantes.map(itemEmail))
-    : el('p', { texto: 'Nenhum e-mail importante sem ler.' })];
+  function listaEmails(d) {
+    const [, titulo, vazio] = FILTROS[filtro];
+    const caixa = $('importantes')?.parentNode;
+    if (caixa) { caixa.ariaLabel = titulo; caixa.querySelector('h2').textContent = titulo; }
+    const todos = (d.grupos ?? { importante: d.importantes })[filtro] ?? [];
+    const visiveis = todos.filter((m) => !retirados.has(m.id));
+    if (!visiveis.length) return [el('p', { texto: vazio })];
+    const mostrados = visiveis.reduce((s, m) => s + m.iguais, 0);
+    return [
+      ...(filtro === 'lixo' ? [el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => excluirEmail({ grupo: 'lixo' }) }, lixeirinha(), 'Excluir todos')] : []),
+      el('ul', {}, ...visiveis.map(itemEmail)),
+      ...(d.contagem[filtro] > mostrados && todos.length === visiveis.length ? [el('p', { classe: 'nota', texto: `Aqui estão os mais recentes: ${mostrados} de ${d.contagem[filtro]}.${filtro === 'lixo' ? ' “Excluir todos” vale para todos eles.' : ''}` })] : []),
+    ];
+  }
 
   const tarefas = (d) => [
     total(d.total, `${d.total === 1 ? 'ativa' : 'ativas'} no projeto ${d.projeto}`),
@@ -553,7 +614,7 @@
    */
   const MODULOS = [
     { id: 'email', titulo: 'E-mail', lado: 'esquerda', dados: 'email', desenhar: resumoEmail, tamanho: 'fixa' },
-    { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: importantes },
+    { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: listaEmails },
     { id: 'jira', titulo: 'Minhas tarefas', lado: 'direita', dados: 'jira', desenhar: tarefas },
     { id: 'hoje', titulo: 'Hoje', lado: 'direita', dados: 'hoje', desenhar: hoje },
     { id: 'projetos', titulo: 'Projetos', lado: 'direita', dados: 'projetos', desenhar: projetos },
@@ -572,6 +633,8 @@
     }
     botoes.forEach((b) => { b.disabled = false; });
   }
+
+  recarregar = carregar;
 
   const fontes = new Set();
   for (const m of MODULOS) {

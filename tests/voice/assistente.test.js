@@ -33,7 +33,7 @@ const parse = (o, opts) => assistant.parseAssistantReply(JSON.stringify(o), opts
 describe('o que sai do computador', () => {
   test('só o texto falado e o catálogo, sem segredos nem projeto', async () => {
     const generate = jest.fn(async () => '{"tipo":"nada"}');
-    await assistant.interpretWithAI('minha chave é ghp_abcdefghijklmnopqrstuvwxyz0123456789 guarda aí', { projectKey: 'SIGILO', providers: fake(generate) });
+    await assistant.interpretWithAI(`minha chave é ${'ghp_'}abcdefghijklmnopqrstuvwxyz0123456789 guarda aí`, { projectKey: 'SIGILO', providers: fake(generate) });
     const [prompt] = generate.mock.calls[0];
     expect(typeof prompt).toBe('string'); // nada de áudio
     expect(prompt).toContain('minha chave');

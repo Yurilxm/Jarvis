@@ -1,9 +1,10 @@
-import { closeApp, findApp, findFolder, launchApp, listApps, lockScreen, mediaKey, openFolder, power, setVolume, showDesktop } from '../pc/apps.js';
+import { closeApp, findApp, findFolder, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { rememberOpen } from '../pc/requests.js';
+import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, mediaKey, setVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
-const STEP = 5; // 10%
+const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -18,10 +19,7 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
 
   switch (r.acao) {
     case 'qual': return say(`Qual ${r.tipo}? Diga o nome, por exemplo: abre ${r.tipo === 'pasta' ? 'a pasta Downloads' : 'a Steam'}.`);
-    case 'volume': await d.setVolume(r.valor); return say(`Volume em ${r.valor}.`);
-    case 'mais': await d.mediaKey('mais', STEP); return say('Aumentei.');
-    case 'menos': await d.mediaKey('menos', STEP); return say('Abaixei.');
-    case 'mudo': await d.mediaKey('mudo'); return say('Pronto.');
+    case 'volume': case 'mais': case 'menos': case 'mudo': case 'volume-atual': return { ...(await say(await runVolume(r, d))), aside: r.acao === 'volume-atual' };
     case 'proxima': case 'anterior': case 'tocar': await d.mediaKey(r.acao); return say('Pronto.');
     case 'minimizar': await d.showDesktop(); return say('Minimizei tudo.');
     case 'bloquear': return (await d.lockScreen()) ? say('Bloqueei o computador.') : say('Não consegui bloquear.', 'error');
@@ -32,6 +30,7 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
     default:
   }
 
+  if (r.acao === 'abrir' && r.tipo !== 'pasta') rememberOpen(r.alvo);
   if (r.tipo === 'site') return (await d.openUrl(r.url)) ? say(`Abri o ${capital(r.alvo)}.`) : say('Não consegui abrir o navegador.', 'error');
 
   if (r.acao === 'fechar') {

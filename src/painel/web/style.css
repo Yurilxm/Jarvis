@@ -68,7 +68,11 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300p
 .total b { font: 600 46px/1 var(--numeros); font-variant-numeric: tabular-nums; }
 .total + ul:not(.partes), .total + .nota { margin-top: 14px; }
 .partes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 10px; }
-.partes li { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 3px; background: var(--caixa-2); }
+.partes li { display: flex; }
+.partes button { display: flex; flex: 1; flex-direction: column; align-items: flex-start; padding: 8px 10px; border: 1px solid transparent; background: var(--caixa-2); color: var(--tinta); font-weight: 400; text-align: left; }
+.partes button:hover { border-color: #4d6675; }
+.partes button[aria-pressed="true"] { border-color: var(--sinal); }
+.partes button[aria-pressed="true"] span { color: var(--tinta); }
 .partes b { font: 600 24px/1.2 var(--numeros); font-variant-numeric: tabular-nums; }
 .partes span { color: var(--suave); font-size: 14px; }
 .partes .importante b { color: var(--alerta); }
@@ -174,6 +178,13 @@ form .erro:not(:empty) { margin-top: 6px; }
 .item.clicavel.estado { position: relative; }
 .item.clicavel.estado::before { position: absolute; top: 10px; left: 0; }
 .item.clicavel.estado button { width: calc(100% - 10px); margin: 0 -8px 0 18px; }
+
+.item.com-lixeira { display: flex; align-items: flex-start; }
+.item.com-lixeira button.email { flex: 1; min-width: 0; width: auto; margin-right: 0; }
+.item.com-lixeira button.excluir { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; margin: 4px -8px 0 0; padding: 0; color: var(--suave); }
+.item.com-lixeira button.excluir:hover, .item.com-lixeira button.excluir:focus-visible { color: #ff9484; }
+.excluir svg, .excluir-todos svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.excluir-todos { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 
 /* ─── E-mail: ícone, remetente, assunto e motivo ─── */
 .icone { display: block; width: 36px; height: 36px; }

@@ -124,14 +124,15 @@ export function classifyAll(messages, rules = DEFAULT_RULES) {
  * Junta avisos repetidos (mesmo remetente e assunto, fora os números) para um
  * só não ocupar a lista inteira. Fica o primeiro de cada grupo, com `repeated`.
  * @param {object[]} items
+ * @param {{ members?: boolean }} [opts] - com `members`, cada grupo lista os seus e-mails
  */
-export function groupRepeated(items) {
+export function groupRepeated(items, { members = false } = {}) {
   const groups = new Map();
   for (const m of items) {
     const key = `${m.from}|${simplify(m.subject).replace(/\d+/g, '#').trim()}`;
     const group = groups.get(key);
-    if (group) group.repeated += 1;
-    else groups.set(key, { ...m, repeated: 1 });
+    if (group) { group.repeated += 1; group.members?.push(m); }
+    else groups.set(key, { ...m, repeated: 1, ...(members ? { members: [m] } : {}) });
   }
   return [...groups.values()];
 }

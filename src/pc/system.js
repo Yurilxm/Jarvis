@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
-import { launchUri, powershell, screenshot } from './apps.js';
+import { copyImage, findApp, launchApp, launchUri, listApps, powershell, screenshot } from './apps.js';
 
 /** Perguntas sobre o computador, telas de configuração e ajustes. Tudo de listas fixas. */
 
@@ -97,6 +97,10 @@ export function systemRequest(text) {
 
   if (/\bmodo (escuro|noturno|dark)\b|\btema escuro\b/.test(t) && about) return { acao: 'tema', valor: /\b(tir\w+|deslig\w+|desativ\w+)\b/.test(t) ? 'claro' : 'escuro' };
   if (/\b(modo|tema) claro\b/.test(t) && about) return { acao: 'tema', valor: 'claro' };
+  // Enviar de verdade é com a pessoa: a imagem fica copiada e o WhatsApp, aberto
+  const shows = /\b(print|imagem|foto|captura|screenshot)\b/.test(t);
+  if (shows && /\b(mand\w+|envi\w+|compartilh\w+|pass(a|ar|e)|jog(a|ar|ue))\b/.test(t) && /\b(whats ?app|zap|whats)\b/.test(t)) return { acao: 'print-whatsapp', valor: /\b(tir\w+|bat[ae]\w*|captur\w+|faz|fazer)\b/.test(t) ? 'novo' : 'ultimo' };
+  if (/\b(copi\w+)\b.*\b(print|captura|screenshot)\b/.test(t)) return { acao: 'copiar-print' };
   if (/\b(tira|tirar|tire|bate|faz|salva|captura)\w* .*\b(print|printscreen|captura de tela|foto da (minha )?tela|screenshot)\b/.test(t)) return { acao: 'print' };
   if (/\b(esvazi\w+|limp\w+) .*lixeira\b/.test(t) && MACHINE.test(t)) return { acao: 'esvaziar-lixeira' };
   if (/\b(suspend\w+|hibern\w+)\b/.test(t) && (MACHINE.test(t) || t.split(' ').length <= 2)) return { acao: 'suspender' };
@@ -125,18 +129,28 @@ export function systemRequest(text) {
   if (/\b(memoria|ram)\b/.test(t) && (MACHINE.test(t) || /\b(uso|usando|livre|quanto|quanta)\b/.test(t)) && !/\b(o que e|serve|voce tem|sua)\b/.test(t)) return info('memoria');
   if (/\b(processador|cpu)\b/.test(t) && !/\b(o que e|serve|melhor|preco)\b/.test(t)) return info('processador');
   if (/\b(programas?|janelas?|aplicativos?|o que)\b.*\babert[oa]s?\b/.test(t) && !/\bpr\b/.test(t)) return info('abertos');
-  if (/\bbateria\b/.test(t)) return info('bateria');
+  if (/\bbateria\b/.test(t) && !/\bbateria nao\b/.test(t)) return info('bateria');
   if (/\b(quanto tempo|desde quando)\b.*\bligad\w\b/.test(t)) return info('ligado');
   if (/\b(internet|wi-? ?fi|rede)\b.*\b(funciona\w*|caiu|conectad\w|normal|ligad\w|boa)\b|\b(meu|o) ip\b/.test(t)) return info('rede');
   if (/\b(configurac(ao|oes)|pecas|hardware|placa de video|especificac\w+)\b/.test(t) && MACHINE.test(t)) return info('pecas');
   return null;
 }
 
+const SHOTS = () => path.join(os.homedir(), 'Pictures', 'Jarvis');
+
 const DEFAULTS = {
+  copy: copyImage,
+  lastShot: () => {
+    let names;
+    try { names = fs.readdirSync(SHOTS()); } catch { return null; }
+    const last = names.filter((n) => /^tela-[\dT-]+\.jpg$/.test(n)).sort().at(-1);
+    return last ? path.join(SHOTS(), last) : null;
+  },
+  openWhatsApp: async () => { const [app] = findApp('whatsapp', await listApps()); return app ? launchApp(app) : false; },
   run: powershell, os, drives, now: () => new Date(), uri: launchUri, shot: screenshot, windows: process.platform === 'win32',
   online: () => fetch('https://www.google.com/generate_204', { signal: AbortSignal.timeout(4000) }).then((r) => r.status === 204, () => false),
   save: (image) => {
-    const dir = path.join(os.homedir(), 'Pictures', 'Jarvis');
+    const dir = SHOTS();
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `tela-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.jpg`);
     fs.writeFileSync(file, image);
@@ -162,6 +176,13 @@ export async function runSystem(r, { confirmed = false, ...deps } = {}) {
     case 'ferramenta': return { fala: (await d.uri(r.valor)) ? `Abri o ${r.assunto}.` : `Não consegui abrir o ${r.assunto}.` };
     case 'tema': await d.run(THEME(r.valor === 'claro' ? 1 : 0)); return { fala: `Modo ${r.valor} ligado.` };
     case 'print': return { fala: `Salvei o print em Imagens, na pasta Jarvis: ${path.basename(d.save(await d.shot()))}.` };
+    case 'print-whatsapp': case 'copiar-print': {
+      const file = r.valor === 'novo' ? d.save(await d.shot()) : d.lastShot();
+      if (!file) return { fala: 'Ainda não tirei nenhum print. Diga: tira um print.' };
+      await d.copy(file);
+      if (r.acao === 'copiar-print') return { fala: 'Copiei o último print. É só colar.' };
+      return { fala: (await d.openWhatsApp()) ? 'Copiei o print e abri o WhatsApp. Entre na sua conversa, aperte Control V e depois Enter. O envio fica com você, porque eu não mando mensagens.' : 'Copiei o print, mas não achei o WhatsApp neste computador. Abra a conversa e aperte Control V.' };
+    }
     case 'esvaziar-lixeira': await d.run('Clear-RecycleBin -Force -ErrorAction SilentlyContinue'); return { fala: 'Esvaziei a lixeira do Windows.' };
     case 'suspender': d.run('Start-Sleep 4; Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.Application]::SetSuspendState(\'Suspend\',$false,$false)').catch(() => {}); return { fala: 'Boa noite. Dormindo em alguns segundos.' };
     case 'apagar-tela': await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null"); return { fala: 'Apaguei a tela. Mexa no mouse para voltar.' };
