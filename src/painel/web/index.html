@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Painel do Jarvis</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <section class="cartao email" aria-labelledby="t-email">
+    <header><h2 id="t-email">E-mail</h2><button type="button" class="quieto" data-atualizar="email">Atualizar</button></header>
+    <div id="email" aria-live="polite"><p class="nota">Lendo a caixa de entrada…</p></div>
+  </section>
+
+  <section class="jarvis" aria-label="Jarvis">
+    <div class="topo">
+      <div id="voz" class="voz desligado" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div>
+        <h1 id="estado" role="status">Conectando…</h1>
+        <p id="dica" class="nota"></p>
+        <div class="acoes">
+          <button type="button" id="microfone" disabled>Ligar microfone</button>
+          <button type="button" id="cancelar" class="quieto" hidden>Interromper</button>
+        </div>
+      </div>
+    </div>
+    <ol id="conversa" aria-live="polite" tabindex="0" aria-label="Conversa"></ol>
+    <form id="pedido">
+      <label for="texto">Escreva um pedido</label>
+      <div><input id="texto" name="texto" maxlength="500" autocomplete="off" placeholder="O que eu tenho hoje?"><button type="submit">Enviar</button></div>
+      <p id="erro" class="erro" role="alert"></p>
+    </form>
+  </section>
+
+  <section class="cartao jira" aria-labelledby="t-jira">
+    <header><h2 id="t-jira">Minhas tarefas</h2><button type="button" class="quieto" data-atualizar="jira">Atualizar</button></header>
+    <div id="jira" aria-live="polite"><p class="nota">Consultando o Jira…</p></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

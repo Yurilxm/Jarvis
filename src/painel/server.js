@@ -1,0 +1,185 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+
+/**
+ * Servidor do painel. Escuta só em 127.0.0.1, então a rede não o alcança.
+ *
+ * Sites abertos no navegador, porém, alcançam o localhost. Por isso todo
+ * pedido passa por três barreiras: o Host precisa ser o próprio painel (DNS
+ * rebinding), a página precisa do cookie entregue pelo link do terminal, e
+ * quem altera algo precisa vir da mesma origem (CSRF).
+ */
+
+const COOKIE = 'jarvis_painel';
+const MAX_BODY = 16 * 1024;
+const HEARTBEAT_MS = 20000;
+
+const web = (name) => new URL(`./web/${name}`, import.meta.url);
+const STATIC = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+};
+
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Cache-Control': 'no-store',
+};
+
+const newToken = () => randomBytes(24).toString('base64url');
+
+function sameToken(given, expected) {
+  const a = Buffer.from(String(given ?? ''));
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function readJson(req) {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Esperava JSON.');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, 'Mensagem grande demais.');
+    chunks.push(chunk);
+  }
+  try {
+    const data = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+    if (data && typeof data === 'object') return data;
+  } catch { /* cai no erro abaixo */ }
+  throw new HttpError(400, 'JSON inválido.');
+}
+
+/**
+ * @param {{
+ *   hub: import('./hub.js').PanelHub,
+ *   cards: Record<string, (force: boolean) => Promise<object>>,
+ *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
+ * }} deps
+ */
+export function createPanelServer({ hub, cards, voice }) {
+  const accessToken = newToken();
+  const eventToken = newToken();
+  const streams = new Set();
+
+  const broadcast = (event, data) => {
+    for (const res of streams) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+  const status = () => ({ ...voice.status(), ocupado: hub.busy });
+  hub.on('mensagem', (m) => broadcast('mensagem', m));
+  hub.on('ocupado', () => broadcast('status', status()));
+  voice.on('status', () => broadcast('status', status()));
+  const heartbeat = setInterval(() => { for (const res of streams) res.write(': vivo\n\n'); }, HEARTBEAT_MS);
+  heartbeat.unref();
+
+  const json = (res, code, data) => {
+    res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(data));
+  };
+
+  async function route(req, res) {
+    const { port } = server.address();
+    const { host, origin } = req.headers;
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw new HttpError(403, 'Endereço não permitido.');
+    const url = new URL(req.url, `http://${host}`);
+
+    if (req.method === 'POST' && url.pathname === '/interno/mensagem') {
+      if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
+      const { de, texto, titulo } = await readJson(req);
+      if (!['voce', 'jarvis', 'saida'].includes(de) || typeof texto !== 'string') throw new HttpError(400, 'Mensagem inválida.');
+      hub.add(de, texto, typeof titulo === 'string' ? { titulo: titulo.slice(0, 200) } : {});
+      return json(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('chave')) {
+      if (!sameToken(url.searchParams.get('chave'), accessToken)) throw new HttpError(403, 'Link antigo. Rode de novo: jarvis painel');
+      // Troca o link por cookie e tira a chave da barra de endereço
+      res.writeHead(302, { ...HEADERS, Location: '/', 'Set-Cookie': `${COOKIE}=${accessToken}; HttpOnly; SameSite=Strict; Path=/` });
+      return res.end();
+    }
+
+    const cookies = Object.fromEntries((req.headers.cookie ?? '').split(/;\s*/).map((c) => c.split(/=(.*)/s).slice(0, 2)));
+    if (!sameToken(cookies[COOKIE], accessToken)) throw new HttpError(403, 'Abra o painel pelo terminal: jarvis painel');
+
+    if (req.method === 'GET') {
+      if (Object.hasOwn(STATIC, url.pathname)) {
+        const [file, type] = STATIC[url.pathname];
+        res.writeHead(200, { ...HEADERS, 'Content-Type': type });
+        return res.end(fs.readFileSync(web(file)));
+      }
+      if (url.pathname === '/api/eventos') {
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status() })}\n\n`);
+        streams.add(res);
+        res.on('close', () => streams.delete(res));
+        return undefined;
+      }
+      const card = url.pathname.match(/^\/api\/cartao\/(\w+)$/)?.[1];
+      if (card && Object.hasOwn(cards, card)) {
+        try {
+          return json(res, 200, await cards[card](url.searchParams.get('forcar') === '1'));
+        } catch (err) {
+          return json(res, 502, { erro: err.message });
+        }
+      }
+      throw new HttpError(404, 'Não encontrado.');
+    }
+
+    if (req.method === 'POST') {
+      if (origin !== `http://${host}`) throw new HttpError(403, 'Origem não permitida.');
+      const body = await readJson(req);
+      if (url.pathname === '/api/falar') {
+        const texto = typeof body.texto === 'string' ? body.texto.trim() : '';
+        if (!texto || texto.length > 500) throw new HttpError(400, 'Escreva até 500 caracteres.');
+        if (!hub.say(texto)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true });
+      }
+      if (url.pathname === '/api/confirmar') {
+        if (!hub.answer(body.id, body.aceitar === true)) throw new HttpError(409, 'Essa pergunta não vale mais.');
+        return json(res, 202, { ok: true });
+      }
+      if (url.pathname === '/api/voz') {
+        if (!['ligar', 'desligar', 'cancelar'].includes(body.acao)) throw new HttpError(400, 'Ação desconhecida.');
+        return json(res, 200, voice.command(body.acao));
+      }
+      throw new HttpError(404, 'Não encontrado.');
+    }
+    throw new HttpError(405, 'Método não permitido.');
+  }
+
+  const server = http.createServer((req, res) => {
+    route(req, res).catch((err) => {
+      if (res.headersSent) return res.end();
+      return json(res, err.status ?? 500, { erro: err.status ? err.message : 'Erro interno do painel.' });
+    });
+  });
+
+  return {
+    /** @param {number} port - 0 escolhe uma livre */
+    async listen(port) {
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', resolve);
+      });
+      const actual = server.address().port;
+      return { port: actual, eventToken, url: `http://127.0.0.1:${actual}/?chave=${accessToken}` };
+    },
+    async close() {
+      clearInterval(heartbeat);
+      for (const res of streams) res.end();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}

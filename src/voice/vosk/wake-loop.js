@@ -3,7 +3,8 @@ import process from "node:process";
 import { startAudioStream } from "../audioCapture.js";
 import { DEFAULT_WHISPER_PROMPT } from "../whisper.js";
 import { WhisperServer, createTranscriber, findWhisperServer } from "../whisper-server.js";
-import { readVoiceConfig } from "../config.js";
+import { readRuntimeVoiceConfig, readVoiceConfig } from "../config.js";
+import { notifyPanel, readPanelLink } from "../../painel/link.js";
 import { captureCommandPhrase } from "../capture.js";
 import { handleText, printMissingDependencies } from "../handlers.js";
 import {
@@ -29,6 +30,7 @@ import { buildGreeting } from "../greeting.js";
 import { createVoskListener } from "./listener.js";
 import { createMicrophone, createRecognizer } from "../supervisor.js";
 import { VoiceSession } from "../session.js";
+import { isAssistantEnabled } from "../assistant.js";
 import { WakeSpotter, attachSpotter, findSpotterModel, SPOTTER_PROMPT } from "../spotter.js";
 import { getLastProjectPath } from "../../config/preferences.js";
 import { printBox, info, warn, dim, blank, chalk, muted } from "../../ui.js";
@@ -119,6 +121,7 @@ export async function runVoskWakeLoop(opts = {}) {
   const sessionSeconds = Math.round((cfg.sessionTimeoutMs ?? 30000) / 1000);
   printBox(
     chalk.bold("Engine") + "       " + (useSpotter ? "Vosk + Whisper" : "Vosk") + " (local, sem API)\n" +
+    chalk.bold("IA") + "           " + (isAssistantEnabled(cfg) ? "Gemini, só o texto das frases fora da lista" : muted("desligada")) + "\n" +
     chalk.bold("Wake word") + "    jarvis\n" +
     chalk.bold("Python") + "       " + voskDeps.python.python.label + "\n" +
     chalk.bold("Modelo") + "       " + path.basename(voskDeps.model.path) + "\n" +
@@ -178,12 +181,13 @@ export async function runVoskWakeLoop(opts = {}) {
       execute: !opts.confirm,
       confirm: opts.confirm,
       cwd: enterCurrentProject(),
+      onOutput: (command, lines) => notifyPanel({ de: "saida", titulo: command, texto: lines.join("\n").slice(0, 4000) }),
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     speak: speakTextControllable,
     chime: () => playWakeSound(),
     greeting: (current) => current.wakeGreeting || buildGreeting({ name: current.greetingName || null }),
-    readConfig: readVoiceConfig,
+    readConfig: readRuntimeVoiceConfig,
     state: {
       read: readVoiceState,
       pause: pauseVoice,
@@ -194,6 +198,7 @@ export async function runVoskWakeLoop(opts = {}) {
     },
     window: { open: openSessionTerminal, close: closeSessionTerminal },
     log: (message) => dim("  " + message),
+    onMessage: (from, text) => notifyPanel({ de: from === "user" ? "voce" : "jarvis", texto: text }),
   });
 
   // Primeiro Ctrl+C encerra com despedida; o segundo sai na hora.
@@ -209,6 +214,11 @@ export async function runVoskWakeLoop(opts = {}) {
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
+  // Ligada pelo painel: se ele fechar, mesmo de repente, o microfone desliga junto.
+  const panelWatch = process.env.JARVIS_PAINEL
+    ? setInterval(() => { if (!readPanelLink()) session.stop("panel"); }, 2000)
+    : null;
+
   try {
     const reason = await session.run();
     blank();
@@ -219,6 +229,7 @@ export async function runVoskWakeLoop(opts = {}) {
       info("Wake word encerrado.");
     }
   } finally {
+    clearInterval(panelWatch);
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
     server?.stop();

@@ -22,6 +22,9 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- `jarvis painel`: painel local com o Jarvis, o e-mail e as tarefas do Jira.
+- Voz: pedidos fora das frases prontas são interpretados pelo Gemini, só com o texto da frase.
+- `jarvis email clean`, etapa 2: classificação em importante, normal e lixo, com regras próprias (`jarvis email regras`).
 - `jarvis voz --setup --gpu`: Whisper na placa de vídeo, com modelo mais preciso.
 - Voz: o modelo fica carregado na memória entre os comandos.
 - `jarvis contexto` (alias `ctx`).
@@ -34,6 +37,7 @@
 - Novos testes unitários cobrindo as operações de edição e exclusão de issues no Jira (expandindo a suíte para 31 suítes e 125 testes).
 
 ### Alterado
+- Voz: `git pull`, sincronizar histórico e adicionar projeto pedem confirmação falada.
 - Node.js mínimo: 20.
 - Catálogo de comandos e menu interativo da CLI atualizados com as novas opções de gerenciamento de issues do Jira (`jira-edit` e `jira-delete`).
 - Documentação no `README.md` atualizada com instruções, tabela de comandos e exemplos de uso para edição e remoção de tasks no Jira.

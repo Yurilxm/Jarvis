@@ -1,4 +1,4 @@
-import { GEMINI_API_KEY } from '../config/env.js';
+import { GEMINI_API_KEY, GEMINI_MODEL } from '../config/env.js';
 import { generateWithGeminiParts } from '../ai/gemini.js';
 import { sanitizeText } from '../contexto/sanitize.js';
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from './intents.js';
@@ -16,7 +16,9 @@ import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from './intents.js';
 
 const MAX_TEXT = 500;
 const MAX_ANSWER = 400;
-const TIMEOUT_MS = 12000;
+const TIMEOUT_MS = 6000;
+/** Responde em cerca de 1 s. O modelo principal, mais lento, fica de reserva. */
+const FAST_MODEL = 'gemini-flash-lite-latest';
 const QUOTA_PAUSE_MS = 10 * 60 * 1000;
 
 /** O que a IA pode executar direto. Item novo no catálogo pede confirmação até entrar aqui. */
@@ -51,7 +53,8 @@ const SCHEMA = {
     argumento: { type: 'STRING' },
     texto: { type: 'STRING' },
   },
-  required: ['tipo'],
+  required: ['tipo', 'comando', 'argumento', 'texto'],
+  propertyOrdering: ['tipo', 'comando', 'argumento', 'texto'],
 };
 
 /** @param {string} text */
@@ -61,11 +64,13 @@ export function buildAssistantPrompt(text) {
 
 Escolha UMA opção e responda em JSON:
 - "comando": a pessoa pediu algo da lista. Preencha "comando" com o id exato e "argumento" se a lista pedir.
-- "pesquisa": precisa de informação atual ou da internet (clima, preço, notícia, horário). "texto" é o que pesquisar no Google.
+- "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. Conhecimento geral você mesmo responde. "texto" é o que pesquisar no Google.
 - "resposta": conversa, dúvida geral ou pergunta sobre o que você faz. "texto" é a resposta em português, em até duas frases curtas, sem formatação, porque será lida em voz alta.
 - "nada": frase sem sentido ou que não foi dirigida a você.
 
 Regras:
+- Campo que não se aplica fica "".
+- Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
 - Você não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
@@ -134,23 +139,29 @@ export const isAssistantEnabled = (cfg) => cfg.aiFallback !== false && Boolean(G
 
 /**
  * @param {string} text - frase transcrita
- * @param {{ projectKey?: string, signal?: AbortSignal, generate?: typeof generateWithGeminiParts }} [opts]
- * @returns {Promise<{ match: object }|{ answer: string }|null>} null se a IA não ajudou
+ * @param {{ projectKey?: string, signal?: AbortSignal, model?: string, generate?: typeof generateWithGeminiParts }} [opts]
+ * @returns {Promise<{ match: object }|{ answer: string }|{ error: string }|null>} null se a IA não ajudou
  */
-export async function interpretWithAI(text, { projectKey, signal, generate = generateWithGeminiParts } = {}) {
-  if (Date.now() < quotaUntil) return null;
+export async function interpretWithAI(text, { projectKey, signal, model = FAST_MODEL, generate = generateWithGeminiParts } = {}) {
+  if (Date.now() < quotaUntil) return { error: 'limite de uso atingido' };
   const safe = sanitizeText(String(text).slice(0, MAX_TEXT)).text;
-  try {
-    const raw = await generate([{ text: buildAssistantPrompt(safe) }], {
-      signal,
-      timeoutMs: TIMEOUT_MS,
-      retries: 1,
-      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
-    });
-    return parseAssistantReply(raw, { projectKey });
-  } catch (err) {
-    if (err.status !== 429) return null;
-    quotaUntil = Date.now() + QUOTA_PAUSE_MS;
-    return { answer: 'O limite de uso da IA acabou por enquanto. Os comandos prontos continuam funcionando.' };
+  let lastError;
+  for (const name of new Set([model, GEMINI_MODEL])) {
+    try {
+      const raw = await generate([{ text: buildAssistantPrompt(safe) }], {
+        model: name,
+        signal,
+        timeoutMs: TIMEOUT_MS,
+        retries: 1,
+        generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
+      });
+      return parseAssistantReply(raw, { projectKey });
+    } catch (err) {
+      if (signal?.aborted) return null;
+      lastError = err;
+    }
   }
+  if (lastError.status !== 429) return { error: lastError.message };
+  quotaUntil = Date.now() + QUOTA_PAUSE_MS;
+  return { answer: 'O limite de uso da IA acabou por enquanto. Os comandos prontos continuam funcionando.' };
 }

@@ -115,11 +115,20 @@ describe('execução', () => {
   });
 });
 
+test('modelo rápido fora do ar: tenta o principal; os dois fora: diz que falhou', async () => {
+  const generate = jest.fn(async (_p, { model }) => {
+    if (/lite/.test(model)) throw Object.assign(new Error('sobrecarga'), { status: 503 });
+    return '{"tipo":"resposta","texto":"Oi!"}';
+  });
+  expect(await assistant.interpretWithAI('oi tudo bem', { generate })).toEqual({ answer: 'Oi!' });
+  expect(await assistant.interpretWithAI('oi tudo bem', { generate: async () => { throw new Error('sem rede'); } })).toEqual({ error: 'sem rede' });
+});
+
 test('cota esgotada: avisa uma vez e para de insistir', async () => {
   const generate = jest.fn(async () => { throw Object.assign(new Error('cota'), { status: 429 }); });
   expect((await assistant.interpretWithAI('oi tudo bem', { generate })).answer).toMatch(/limite de uso/);
-  expect(await assistant.interpretWithAI('oi tudo bem', { generate })).toBeNull();
-  expect(generate).toHaveBeenCalledTimes(1);
+  expect(await assistant.interpretWithAI('oi tudo bem', { generate })).toHaveProperty('error');
+  expect(generate).toHaveBeenCalledTimes(2); // um por modelo
 });
 
 test.each([

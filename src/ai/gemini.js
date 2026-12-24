@@ -2,7 +2,7 @@
 import { checkUsage, incrementUsage } from './usage-tracker.js';
 import { warn } from '../ui.js';
 
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const geminiUrl = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
 const MAX_RETRIES = 3;
 const MAX_TIMEOUT_ATTEMPTS = 2; // cada tentativa já espera um minuto
@@ -42,11 +42,11 @@ function formatErrorMessage(status, bodyText) {
  *   [{ text: "..." }, { inlineData: { mimeType, data } }]
  *
  * @param {Array<object>} parts
- * @param {{ generationConfig?: object, signal?: AbortSignal, timeoutMs?: number, retries?: number }} [opts]
+ * @param {{ model?: string, generationConfig?: object, signal?: AbortSignal, timeoutMs?: number, retries?: number }} [opts]
  * @returns {Promise<string>}
  */
 export async function generateWithGeminiParts(parts, opts = {}) {
-  const { generationConfig, signal, timeoutMs = REQUEST_TIMEOUT_MS, retries = MAX_RETRIES } = opts;
+  const { model = GEMINI_MODEL, generationConfig, signal, timeoutMs = REQUEST_TIMEOUT_MS, retries = MAX_RETRIES } = opts;
   const timeoutAttempts = Math.min(retries, MAX_TIMEOUT_ATTEMPTS);
   const before = await checkUsage();
   if (before.warning) {
@@ -60,7 +60,7 @@ export async function generateWithGeminiParts(parts, opts = {}) {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetch(GEMINI_URL, {
+      const response = await fetch(geminiUrl(model), {
         method: 'POST',
         // Chave no header, não na URL: URLs acabam em logs e mensagens de erro.
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },

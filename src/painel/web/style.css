@@ -1,0 +1,108 @@
+:root {
+  color-scheme: light dark;
+  --fundo: light-dark(#d5dbe0, #16191c);
+  --painel: light-dark(#f4f6f7, #202529);
+  --centro: light-dark(#16191c, #0c0e10);
+  --tinta: light-dark(#14181b, #e9edf0);
+  --suave: light-dark(#4d5860, #a3afb8);
+  --linha: light-dark(#bcc5cc, #353d43);
+  --alerta: #e8251a;
+  --alerta-texto: light-dark(#b3170e, #ff8a80);
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--fundo); color: var(--tinta); font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; overflow-wrap: anywhere; }
+h1, h2, p, ol, ul, dl, dd, pre { margin: 0; padding: 0; }
+h2 { font-size: 20px; font-weight: 600; }
+ul, ol { list-style: none; }
+a { color: inherit; }
+
+main { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; padding: 16px; }
+.cartao { background: var(--painel); border-radius: 6px; padding: 16px; overflow-y: auto; }
+.cartao header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.nota { color: var(--suave); font-size: 14px; }
+.erro, .aviso { color: var(--alerta-texto); font-size: 14px; }
+
+button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border: 0; border-radius: 4px; background: var(--tinta); color: var(--painel); cursor: pointer; }
+button.quieto { background: none; color: var(--suave); padding: 0 8px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #4b9bff; outline-offset: 2px; }
+
+.total { font-size: 44px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.partes { margin: 12px 0 20px; }
+.partes li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 14px; margin-bottom: 8px; }
+.partes b { font-variant-numeric: tabular-nums; }
+.partes progress { grid-column: 1 / -1; width: 100%; height: 6px; appearance: none; border: 0; background: var(--linha); border-radius: 3px; overflow: hidden; }
+.partes progress::-webkit-progress-bar { background: var(--linha); }
+.partes progress::-webkit-progress-value { background: var(--suave); }
+.partes progress::-moz-progress-bar { background: var(--suave); }
+.partes .importante progress::-webkit-progress-value { background: var(--alerta); }
+.partes .importante progress::-moz-progress-bar { background: var(--alerta); }
+#jira .lista, #jira > p:last-child { margin-top: 16px; }
+.lista li { padding: 10px 0; border-top: 1px solid var(--linha); }
+.lista strong { display: block; font-weight: 600; line-height: 1.35; }
+.lista span { color: var(--suave); font-size: 14px; }
+
+/* O centro é sempre escuro, como o visor de um aparelho. */
+.jarvis { --tinta: #e9edf0; --suave: #a3afb8; --linha: #353d43; --painel: #0c0e10; --alerta-texto: #ff8a80; background: var(--centro); color: var(--tinta); border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.topo { display: flex; gap: 28px; align-items: center; }
+h1 { font-size: clamp(28px, 3vw, 44px); line-height: 1.05; font-weight: 600; }
+.acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 44px; }
+
+.voz { flex: none; width: 168px; height: 168px; border-radius: 50%; border: 6px solid var(--linha); display: flex; align-items: center; justify-content: center; gap: 7px; }
+.voz i { width: 9px; height: 84px; border-radius: 5px; background: var(--suave); transform: scaleY(.11); }
+.voz.ouvindo { border-color: var(--alerta); }
+.voz.ouvindo i { background: var(--alerta); animation: onda 1s ease-in-out infinite alternate; }
+.voz.falando { border-color: var(--tinta); }
+.voz.falando i { background: var(--tinta); animation: onda .42s ease-in-out infinite alternate; }
+.voz.pensando i { background: var(--tinta); animation: passo 1.05s ease-in-out infinite; }
+.voz.esperando { border-color: var(--suave); }
+.voz.problema { border-color: var(--alerta); border-style: dashed; }
+.voz i:nth-child(1), .voz i:nth-child(7) { height: 40px; }
+.voz i:nth-child(2), .voz i:nth-child(6) { height: 62px; }
+.voz i:nth-child(2) { animation-delay: .15s; }
+.voz i:nth-child(3) { animation-delay: .3s; }
+.voz i:nth-child(4) { animation-delay: .45s; }
+.voz i:nth-child(5) { animation-delay: .6s; }
+.voz i:nth-child(6) { animation-delay: .75s; }
+.voz i:nth-child(7) { animation-delay: .9s; }
+@keyframes onda { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
+@keyframes passo { 0%, 60%, 100% { transform: scaleY(.12); } 30% { transform: scaleY(.5); } }
+
+#conversa { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--linha); padding: 16px 4px 4px; }
+#conversa li { max-width: 85%; }
+#conversa .voce { align-self: flex-end; background: #2b3339; border-radius: 6px; padding: 8px 14px; }
+#conversa .jarvis-diz { font-size: 18px; }
+#conversa .saida { max-width: 100%; color: var(--suave); font-size: 14px; }
+#conversa .vazio { color: var(--suave); }
+summary { cursor: pointer; padding: 6px 0; }
+pre { overflow: auto; max-height: 320px; font: 13px/1.45 "Cascadia Mono", Consolas, monospace; overflow-wrap: normal; background: #16191c; border-radius: 4px; padding: 12px; }
+.resposta { display: flex; gap: 8px; margin-top: 8px; }
+.resposta button + button { background: #353d43; color: #e9edf0; }
+
+form label { font-size: 14px; color: var(--suave); }
+form div { display: flex; gap: 8px; margin-top: 4px; }
+input { flex: 1; font: inherit; min-height: 48px; padding: 0 14px; border: 1px solid #59656e; border-radius: 4px; background: #16191c; color: #e9edf0; }
+input::placeholder { color: #8d99a2; }
+form .erro { min-height: 21px; margin-top: 4px; }
+
+@media (max-width: 1080px) {
+  main { height: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jarvis { grid-column: 1 / -1; order: -1; }
+  #conversa { flex: none; height: 320px; }
+}
+@media (max-width: 640px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .jarvis { padding: 16px; }
+  .topo { gap: 16px; }
+  .voz { width: 96px; height: 96px; gap: 4px; border-width: 4px; }
+  .voz i { width: 5px; height: 48px; }
+  .voz i:nth-child(1), .voz i:nth-child(7) { height: 22px; }
+  .voz i:nth-child(2), .voz i:nth-child(6) { height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voz i { animation: none !important; }
+  .voz.ouvindo i, .voz.falando i { transform: scaleY(.7); }
+  .voz.pensando i { transform: scaleY(.3); }
+}
+h3 { margin: 0 0 6px; font-weight: 400; }

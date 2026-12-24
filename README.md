@@ -86,7 +86,10 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
 
 ### E-mail do Yahoo (em construção)
-- Etapa 1 de 5: `jarvis email clean` lista os não lidos pela cópia local do Thunderbird, em modo somente leitura
+- Etapas 1 e 2 de 5: `jarvis email clean` lê os não lidos pela cópia local do Thunderbird e classifica em importante, normal e lixo, em modo somente leitura
+
+### Painel local
+- `jarvis painel` abre no navegador o Jarvis no centro (conversa e estado da voz), o resumo do e-mail e suas tarefas do Jira. Só funciona neste computador
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
@@ -544,17 +547,49 @@ Opções: `--max-chars N` (20000), `--max-commits N` (50), `--out <arquivo>`, `-
 
 | Comando | Descrição |
 | :--- | :--- |
-| `jarvis email clean [--limit N] [--conta nome] [--imap]` | Lista os não lidos e os remetentes mais frequentes. Nada é movido, apagado ou marcado como lido |
+| `jarvis email clean [--limit N] [--categoria nome] [--conta nome] [--imap]` | Classifica os não lidos em importante, normal e lixo. Nada é movido, apagado ou marcado como lido |
+| `jarvis email regras` | Cria e confere o arquivo de regras `~/.jarvis-dev/email-rules.yaml` |
 
 1. Instale o Thunderbird, adicione a conta e espere a caixa de entrada baixar.
 2. Teste com `jarvis email clean --limit 20`.
 
 Nenhuma credencial é necessária: o Jarvis só lê os arquivos do perfil, mesmo com o Thunderbird aberto. O que é lido ou não vem do índice `INBOX.msf`; os cabeçalhos vêm do `INBOX`. E-mails novos aparecem depois que o Thunderbird sincroniza.
 
+A classificação é feita no computador, com base no remetente, no assunto e nos cabeçalhos de envio em massa. Cada e-mail mostra o motivo. Suas regras valem primeiro:
+
+```yaml
+importante:
+  remetentes:
+    - minha-empresa.com.br      # domínio, inclui subdomínios
+  assuntos:
+    - rematrícula               # trecho do assunto
+lixo:
+  remetentes:
+    - loja-que-nao-leio.com
+```
+
+Remetente que não passa na verificação do Yahoo (DMARC) nunca aparece como importante, porque pode ser falso.
+
+- `--categoria lixo`: mostra só uma categoria.
 - `--conta gmail`: escolhe a conta quando há mais de uma.
 - `--imap`: conecta direto ao Yahoo, sem o Thunderbird. Exige `YAHOO_EMAIL` e `YAHOO_APP_PASSWORD` (senha de app) em `~/.jarvis-dev/.env`.
 
-As etapas seguintes (classificação, quarentena, agendamento, IA opcional) ainda não existem.
+As etapas seguintes (quarentena, agendamento, IA opcional) ainda não existem.
+
+### Painel
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis painel` | Abre o painel em `http://127.0.0.1:4747` |
+| `jarvis painel --voz` | Abre e já liga o microfone |
+
+Opções: `--porta N` e `--sem-navegador`. Ctrl+C encerra.
+
+O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória.
+
+### IA na voz
+
+Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para o Gemini, que escolhe um comando, sugere uma pesquisa ou responde. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`).
 
 **⌨️ Atalhos:** `jarvis c` (`commit`), `jarvis s` (`status`), `jarvis m` (`merge`), `jarvis b` (`branch`), `jarvis p` (`pull`), `jarvis u` (`update`), `jarvis r` (`review`), `jarvis d` (`docs`), `jarvis h` (`history`), `jarvis i` (`init`), `jarvis j` (`jira`), `jarvis t` (`today`), `jarvis a` (`analyze`), `jarvis w` (`scan`), `jarvis tr` (`transcrever`), `jarvis ctx` (`contexto`)
 

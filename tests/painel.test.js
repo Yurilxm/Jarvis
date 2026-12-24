@@ -1,0 +1,194 @@
+import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+let home;
+let mods;
+const oldDir = process.env.JARVIS_DEV_DIR;
+beforeAll(async () => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-painel-'));
+  process.env.JARVIS_DEV_DIR = home;
+  mods = {
+    ...(await import('../src/painel/server.js')), ...(await import('../src/painel/hub.js')),
+    ...(await import('../src/painel/link.js')), ...(await import('../src/painel/cards.js')), ...(await import('../src/painel/voice.js')),
+  };
+});
+afterAll(() => {
+  if (oldDir === undefined) delete process.env.JARVIS_DEV_DIR;
+  else process.env.JARVIS_DEV_DIR = oldDir;
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+let ctx;
+const handle = jest.fn();
+beforeEach(async () => {
+  handle.mockReset().mockImplementation(async (_t, { speak }) => { await speak('feito'); return { action: 'done' }; });
+  const hub = new mods.PanelHub({ handle });
+  const voice = Object.assign(new EventEmitter(), { status: () => ({ voz: 'desligado' }), command: jest.fn(() => ({ voz: 'iniciando' })) });
+  const server = mods.createPanelServer({ hub, voice, cards: { email: async () => ({ total: 3 }), jira: async () => { throw new Error('Token do Jira inválido'); } } });
+  const link = await server.listen(0);
+  ctx = { hub, voice, server, ...link, base: `http://127.0.0.1:${link.port}` };
+  const login = await call('/' + new URL(link.url).search);
+  ctx.cookie = login.headers['set-cookie'][0].split(';')[0];
+  ctx.login = login;
+});
+afterEach(() => ctx.server.close());
+
+/** Pedido cru, porque o fetch não deixa trocar Host nem Origin. */
+function call(route, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(ctx.base + route, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; }).on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    req.end(body && JSON.stringify(body));
+  });
+}
+const auth = (extra = {}) => ({ cookie: ctx.cookie, ...extra });
+const post = (route, body, headers = {}) => call(route, { method: 'POST', body, headers: auth({ origin: ctx.base, ...headers }) });
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+describe('acesso', () => {
+  test('o link vira cookie HttpOnly e some do endereço', () => {
+    expect(ctx.login.status).toBe(302);
+    expect(ctx.login.headers.location).toBe('/');
+    expect(ctx.login.headers['set-cookie'][0]).toMatch(/HttpOnly; SameSite=Strict/);
+  });
+
+  test('sem cookie, com chave errada ou Host de outro site: recusado', async () => {
+    for (const route of ['/', '/app.js', '/api/cartao/email', '/api/eventos', '/?chave=errada']) expect((await call(route)).status).toBe(403);
+    expect((await call('/', { headers: auth({ host: 'malicioso.example' }) })).status).toBe(403);
+  });
+
+  test('outro site não consegue mandar pedido (CSRF)', async () => {
+    expect((await post('/api/falar', { texto: 'faz o commit' }, { origin: 'https://malicioso.example' })).status).toBe(403);
+    expect((await call('/api/falar', { method: 'POST', body: { texto: 'x' }, headers: auth() })).status).toBe(403);
+    expect((await post('/api/falar', { texto: 'x' }, { 'content-type': 'text/plain' })).status).toBe(415);
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  test('só escuta em 127.0.0.1 e serve com CSP', async () => {
+    const page = await call('/', { headers: auth() });
+    expect(page.status).toBe(200);
+    expect(page.headers['content-security-policy']).toMatch(/default-src 'none'; script-src 'self'/);
+    expect(page.text).not.toMatch(/<script>|style="|onclick=|https?:\/\//);
+    expect((await call('/../server.js', { headers: auth() })).status).toBe(404);
+  });
+});
+
+describe('conversa', () => {
+  const texts = () => ctx.hub.messages.map((m) => [m.de, m.texto]);
+
+  test('pedido passa pelo mesmo núcleo da voz', async () => {
+    expect((await post('/api/falar', { texto: ' status ' })).status).toBe(202);
+    await settle();
+    expect(handle.mock.calls[0][0]).toBe('status');
+    expect(handle.mock.calls[0][1]).toMatchObject({ execute: true, hasTerminal: false });
+    expect(texts()).toEqual([['voce', 'status'], ['jarvis', 'feito']]);
+  });
+
+  test('ação que altera algo espera o Sim, uma vez só', async () => {
+    const match = { intent: 'pull', argv: ['pull'] };
+    handle.mockImplementationOnce(async () => ({ action: 'confirm', match, question: 'Posso fazer?' }));
+    await post('/api/falar', { texto: 'atualiza' });
+    await settle();
+    const { id } = ctx.hub.messages.at(-1);
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect((await post('/api/confirmar', { id: id + 9, aceitar: true })).status).toBe(409);
+    expect((await post('/api/confirmar', { id, aceitar: true })).status).toBe(202);
+    await settle();
+    expect(handle.mock.calls[1][1].confirmed).toBe(match);
+    expect((await post('/api/confirmar', { id, aceitar: true })).status).toBe(409);
+  });
+
+  test('"Não" ou outro pedido descartam a ação', async () => {
+    handle.mockImplementation(async () => ({ action: 'confirm', match: {}, question: 'Posso fazer?' }));
+    await post('/api/falar', { texto: 'a' });
+    await settle();
+    const first = ctx.hub.messages.at(-1).id;
+    await post('/api/falar', { texto: 'b' });
+    await settle();
+    expect((await post('/api/confirmar', { id: first, aceitar: true })).status).toBe(409);
+    expect((await post('/api/confirmar', { id: ctx.hub.messages.at(-1).id, aceitar: 'true' })).status).toBe(202); // só o booleano true aceita
+    expect(handle).toHaveBeenCalledTimes(2);
+    expect(texts().at(-1)).toEqual(['jarvis', 'Tudo bem, não fiz nada.']);
+  });
+
+  test('um pedido por vez; texto inválido é recusado', async () => {
+    let finish;
+    handle.mockImplementationOnce(() => new Promise((r) => { finish = () => r({ action: 'unknown' }); }));
+    await post('/api/falar', { texto: 'um' });
+    expect((await post('/api/falar', { texto: 'dois' })).status).toBe(409);
+    finish();
+    await settle();
+    expect(texts().at(-1)[1]).toMatch(/Não entendi/);
+    for (const texto of ['', '  ', 'x'.repeat(501), 5]) expect((await post('/api/falar', { texto })).status).toBe(400);
+  });
+
+  test('mensagens da escuta chegam pelo canal interno, sem ir para o disco', async () => {
+    mods.writePanelLink({ port: ctx.port, eventToken: ctx.eventToken, url: 'u' });
+    await mods.notifyPanel({ de: 'voce', texto: 'frase falada' });
+    expect(texts()).toEqual([['voce', 'frase falada']]);
+    expect(fs.readdirSync(home).map((f) => fs.readFileSync(path.join(home, f), 'utf-8')).join()).not.toContain('frase falada');
+    const bad = await call('/interno/mensagem', { method: 'POST', body: { de: 'voce', texto: 'x' }, headers: auth({ 'x-jarvis-token': 'errado' }) });
+    expect(bad.status).toBe(403);
+    mods.clearPanelLink();
+    expect(mods.readPanelLink()).toBeNull();
+    await mods.notifyPanel({ de: 'voce', texto: 'sem painel' }); // não lança
+  });
+
+  test('eventos: histórico ao abrir e novidades em seguida', async () => {
+    ctx.hub.add('jarvis', 'antes');
+    const stream = await new Promise((resolve) => http.get(ctx.base + '/api/eventos', { headers: auth() }, resolve));
+    let text = '';
+    stream.on('data', (c) => { text += c; });
+    await settle();
+    ctx.hub.add('jarvis', 'depois');
+    await settle();
+    expect(text).toMatch(/event: inicio\ndata: .*antes.*desligado/);
+    expect(text).toMatch(/event: mensagem\ndata: .*depois/);
+    stream.destroy();
+  });
+});
+
+test('cartões: dados, erro claro e voz', async () => {
+  expect(JSON.parse((await call('/api/cartao/email', { headers: auth() })).text)).toEqual({ total: 3 });
+  const jira = await call('/api/cartao/jira', { headers: auth() });
+  expect([jira.status, JSON.parse(jira.text)]).toEqual([502, { erro: 'Token do Jira inválido' }]);
+  expect((await call('/api/cartao/constructor', { headers: auth() })).status).toBe(404);
+  await post('/api/voz', { acao: 'ligar' });
+  expect(ctx.voice.command).toHaveBeenCalledWith('ligar');
+  expect((await post('/api/voz', { acao: 'formatar' })).status).toBe(400);
+});
+
+test('cache: divide a leitura, renova quando pedido e não guarda erro', async () => {
+  let n = 0;
+  const get = mods.cached(async () => { n += 1; if (n === 3) throw new Error('caiu'); return n; }, 10000);
+  expect(await Promise.all([get(), get()])).toEqual([1, 1]);
+  expect(await get()).toBe(1);
+  expect(await get(true)).toBe(2);
+  await expect(get(true)).rejects.toThrow('caiu');
+  expect(await get()).toBe(4);
+});
+
+test('escuta fala com o painel certo: link de processo encerrado é ignorado', () => {
+  fs.writeFileSync(path.join(home, 'painel.json'), JSON.stringify({ port: 1, eventToken: 'x', url: 'u', pid: 2 ** 30 }));
+  expect(mods.readPanelLink()).toBeNull();
+  fs.rmSync(path.join(home, 'painel.json'));
+});
+
+test('voz: liga um processo só e avisa se ele cair', async () => {
+  const child = Object.assign(new EventEmitter(), { kill: jest.fn() });
+  const start = jest.fn(() => child);
+  const voice = new mods.VoiceLink({ start });
+  expect(voice.command('ligar')).toEqual({ voz: 'iniciando' });
+  voice.command('ligar');
+  expect(start).toHaveBeenCalledTimes(1);
+  child.emit('exit', 1);
+  expect(voice.status()).toMatchObject({ voz: 'desligado', problema: expect.stringContaining('--diagnostico') });
+  await voice.close();
+});

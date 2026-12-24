@@ -184,6 +184,10 @@ async function main() {
     const { runEmail } = await import('./commands/email.js');
     await runEmail(process.argv[2] === 'email' ? process.argv.slice(3) : [subcommand].filter(Boolean));
   }
+  else if (command === 'painel') {
+    const { runPainel } = await import('./commands/painel.js');
+    await runPainel(process.argv[2] === 'painel' ? process.argv.slice(3) : []);
+  }
   else if (command === 'contexto') {
     const { runContexto } = await import('./commands/contexto.js');
     await runContexto(process.argv[2] === 'contexto' || process.argv[2] === 'ctx' ? process.argv.slice(3) : [arg || '.']);
@@ -377,7 +381,9 @@ function showHelpText() {
       ['jarvis ignore', 'Gerencia lista de ignore (IA + manual)'],
       ['jarvis history', 'Histórico de commits/pushes do Jarvis'],
       ['jarvis history sync', 'Sincroniza commits manuais para o histórico'],
-      ['jarvis email clean [--limit N]', 'Lista os não lidos pela cópia local do Thunderbird, sem alterar nada'],
+      ['jarvis email clean [--limit N]', 'Classifica os não lidos do Thunderbird, sem alterar nada'],
+      ['jarvis email regras', 'Cria e confere suas regras de classificação'],
+      ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],

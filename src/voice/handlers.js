@@ -3,7 +3,7 @@ import path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { matchIntent, tokenize } from "./intentMatcher.js";
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from "./intents.js";
-import { getVoiceConfigPath, readVoiceConfig } from "./config.js";
+import { getVoiceConfigPath, readRuntimeVoiceConfig } from "./config.js";
 import { speakTextControllable } from "./sound.js";
 import { runJarvisCommand } from "./runner.js";
 import {
@@ -145,7 +145,7 @@ export async function executeIntent(match, opts = {}) {
     open = openUrl,
     copy = copyToClipboard,
   } = opts;
-  const cfg = readVoiceConfig();
+  const cfg = readRuntimeVoiceConfig();
   const outputMode = cfg.voiceOutputMode || "same-terminal";
   const command = "jarvis " + argv.join(" ");
 
@@ -277,14 +277,15 @@ export async function handleText(text, opts = {}) {
 
   const projectKey = getProjectConfig("jira.projectKey") || undefined;
   const speak = opts.speak || speakAndWait;
+  const cfg = readRuntimeVoiceConfig();
   let match = matchIntent(text, { projectKey });
 
   // Palavra-chave solta é palpite, não frase pronta: a IA decide, e o palpite
   // fica de reserva para quando ela não estiver disponível.
   const guessed = !match.intent || match.matchedBy === "keyword";
-  if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(readVoiceConfig())) {
+  if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(cfg)) {
     dim("[voz] Frase fora da lista: enviando só o texto ao Gemini...");
-    const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal });
+    const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, model: cfg.aiModel });
     if (opts.signal?.aborted) return { action: "cancelled" };
     if (reply?.answer) {
       info("Jarvis (IA): " + reply.answer);
@@ -292,6 +293,13 @@ export async function handleText(text, opts = {}) {
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.match) match = reply.match;
+    if (reply?.error) {
+      dim("[voz] IA indisponível: " + reply.error);
+      if (!match.intent) {
+        await speak("Não tenho um comando pronto para isso, e a IA não respondeu agora.");
+        return { action: "error", intent: "ai-answer" };
+      }
+    }
   }
 
   if (!match.intent) {

@@ -28,7 +28,9 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/git/run.js`: único jeito de chamar o git. `src/jira/`, `src/github/`, `src/pr/`, `src/ai/`: integrações.
 - `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
 - `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
-- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. Etapa 1 de 5 pronta. Próximas: classificador com `rules.yaml`; quarentena, review e SQLite; agendamento e avisos; IA opcional. Pare ao fim de cada etapa para o usuário testar.
+- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". Etapas 1 e 2 de 5 prontas. Próximas: quarentena, review e SQLite; agendamento e avisos; IA opcional. Pare ao fim de cada etapa para o usuário testar.
+
+- `src/painel/`: `server` (127.0.0.1, checa Host, cookie e Origin), `hub` (conversa, usa `handleText`), `cards`, `voice` (liga e acompanha a escuta), `link` (a escuta manda mensagens ao painel), `web/`. CSP sem inline: nada de `style=` ou `onclick=` no HTML, e dado de terceiros só por `textContent`.
 
 ### Voz
 
@@ -37,6 +39,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - O Vosk pequeno em português não tem "jarvis" no vocabulário. `spotter.js` usa o Whisper base para reconhecer o chamado, "Jarvis, volta" e "Jarvis, para".
 - `whisper-server.js` mantém o modelo carregado (127.0.0.1, porta sorteada); se falhar, usa o whisper-cli. `gpu-setup.js` monta a versão Vulkan com binários oficiais de versão e hash fixos; não use builds de terceiros.
 - `intentMatcher.js` tenta a frase, depois corrige termos ouvidos errado e por fim aceita frase quase igual.
+- `assistant.js`: IA para frases fora do catálogo. Só o texto da frase atual pode ir ao Gemini. A IA escolhe um id do catálogo; o que não está em `READ_ONLY` devolve `action: "confirm"` e só roda com `confirmed`. Comando novo que altera algo fica fora de `READ_ONLY`.
 - Comandos rodam em processo filho (`JARVIS_VOZ=1`, sem stdin), porque vários chamam `process.exit`. Use `isVoiceRun()` para pular banner e prompts.
 - `supervisor.js` reabre microfone e Vosk. Toda etapa demorada recebe um `AbortSignal`.
 - Estado em `~/.jarvis-dev/`: `voice-state.json` (pausa), `voice-live.json` (atividade), `voice-control.json` (pedidos de `--cancelar` e `--parar`).

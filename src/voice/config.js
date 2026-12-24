@@ -4,6 +4,15 @@ import { dataPath } from '../config/paths.js';
 
 let warnedInvalid = false;
 
+/**
+ * Config para executar comandos. Com a escuta ligada pelo painel, a resposta
+ * aparece nele, então nenhuma janela extra de terminal é aberta.
+ */
+export function readRuntimeVoiceConfig() {
+  const cfg = readVoiceConfig();
+  return process.env.JARVIS_PAINEL ? { ...cfg, voiceOutputMode: 'same-terminal' } : cfg;
+}
+
 export function getVoiceConfigPath() {
   return dataPath('voice.json');
 }

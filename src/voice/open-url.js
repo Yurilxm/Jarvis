@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 
 /**
- * Abre um endereço no navegador padrão. Só https, e sem passar por um shell.
+ * Abre um endereço no navegador padrão. Só https ou o painel local, e sem
+ * passar por um shell.
  * @param {string} url
  * @returns {Promise<boolean>}
  */
 export function openUrl(url) {
-  if (new URL(url).protocol !== 'https:') return Promise.resolve(false);
+  const { protocol, hostname } = new URL(url);
+  if (protocol !== 'https:' && !(protocol === 'http:' && hostname === '127.0.0.1')) return Promise.resolve(false);
   const [cmd, args] = process.platform === 'win32'
     ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
     : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
