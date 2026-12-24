@@ -93,6 +93,20 @@ export function findMention(text, projects) {
   return { unknown: lost, text: said, rest: without(start, start + marked[1].length + lost.length) };
 }
 
+/** Nome solto na frase, em qualquer posição: "se esse chess coach já passou". Só com o som exato. */
+export function findAnywhere(text, projects) {
+  const words = String(text ?? '').match(/[\p{L}\p{N}_-]+/gu) ?? [];
+  const keys = projects.map((p) => [soundKey(p.name), p]).filter(([k]) => k.length >= 5);
+  for (let n = MAX_WORDS; n > 0; n--) {
+    for (let i = 0; i + n <= words.length; i++) {
+      const said = soundKey(words.slice(i, i + n).join(''));
+      const found = keys.filter(([k]) => k === said);
+      if (found.length === 1) return found[0][1];
+    }
+  }
+  return null;
+}
+
 /** Dica para o Whisper: os nomes como se fala, sem sublinhado. */
 export function projectsHint(projects, max = 20) {
   const names = projects.slice(0, max).map((p) => p.name.replace(/[_-]+/g, ' '));

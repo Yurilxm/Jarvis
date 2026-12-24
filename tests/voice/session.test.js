@@ -244,3 +244,23 @@ test.each([
 ])('parseYesNo(%s) → %s', (text, expected) => {
   expect(parseYesNo(text)).toBe(expected);
 });
+
+test('consulta no meio de uma pergunta: responde e pergunta de novo; o sim ainda vale', async () => {
+  const pending = { argv: ['x'], description: 'agente' };
+  const accepted = [];
+  const ctx = setup({
+    phrases: ['leva o erro', 'antes vê se já consertaram no GitHub', 'sim', 'tchau'],
+    handle: async (text, { speak: say, confirmed }) => {
+      if (confirmed) { accepted.push(confirmed); await say('Abri.'); return { action: 'done' }; }
+      if (text === 'leva o erro') return { action: 'confirm', question: 'Abro o agente?', match: pending };
+      if (text === 'tchau') return { action: 'cancel' };
+      await say('Está passando.');
+      return { action: 'done', aside: true };
+    },
+  });
+  start(ctx);
+  await wake(ctx);
+  await until(() => accepted.length === 1);
+  expect(accepted[0]).toBe(pending);
+  expect(ctx.spoken.filter((t) => t === 'Abro o agente?')).toHaveLength(2);
+});

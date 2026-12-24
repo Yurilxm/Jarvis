@@ -144,7 +144,7 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
     similar = found.filter((x) => x.score === found[0].score).length - 1;
     if (!message) return say('Não achei esse e-mail entre os não lidos. Diga quem mandou ou uma palavra do assunto.');
   }
-  talkAbout({ uid: message.uid });
+  talkAbout({ uid: message.uid, falha: parseFailure(message) });
   const fake = message.authFailed ? ' Cuidado: o remetente não foi confirmado e pode ser falso.' : '';
 
   if (acao === 'achar') {

@@ -1,0 +1,100 @@
+package com.jarvis.celular
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import java.text.Normalizer
+
+/** O que o computador pode pedir a este celular: uma lista fechada, sem ler nada pessoal. */
+class Aparelho(private val tela: Activity) {
+    private val fila = Handler(Looper.getMainLooper())
+    private var toque: Ringtone? = null
+
+    fun fazer(acao: String, alvo: String, naFrente: Boolean): String = try {
+        when (acao) {
+            "abrir" -> if (naFrente) abrir(alvo) else "@fundo" // o Android ignora, sem avisar, quem abre algo do fundo
+            "tocar" -> tocar()
+            "parar" -> { parar(); "O celular parou de tocar." }
+            "bateria" -> bateria()
+            "volume" -> volume(alvo)
+            "lanterna" -> lanterna(alvo != "desligar")
+            else -> "O celular não sabe fazer isso."
+        }
+    } catch (e: Exception) {
+        "O celular não conseguiu fazer isso."
+    }
+
+    private fun simples(texto: String) = Normalizer.normalize(texto.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun abrir(alvo: String): String {
+        val pedido = simples(alvo)
+        if (pedido.isEmpty()) return "Qual aplicativo?"
+        if (Regex("^(configurac(ao|oes)|ajustes)$").matches(pedido)) {
+            tela.startActivity(Intent(Settings.ACTION_SETTINGS))
+            return "Abri as configurações do celular."
+        }
+        val pacotes = tela.packageManager
+        val iniciais = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pacotes.queryIntentActivities(iniciais, 0).map { it.loadLabel(pacotes).toString() to it.activityInfo.packageName }
+        val junto = pedido.replace(" ", "")
+        val achado = apps.firstOrNull { simples(it.first).replace(" ", "") == junto }
+            ?: apps.filter { " ${simples(it.first)} ".contains(" $pedido ") || (junto.length >= 4 && simples(it.first).replace(" ", "").contains(junto)) }.minByOrNull { it.first.length }
+            ?: return "Não achei $alvo no celular."
+        val abrir = pacotes.getLaunchIntentForPackage(achado.second) ?: return "O celular não deixou abrir ${achado.first}."
+        tela.startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return "Abri ${achado.first} no celular."
+    }
+
+    /** Pelo canal do alarme: toca mesmo no silencioso. */
+    private fun tocar(): String {
+        parar()
+        val som = RingtoneManager.getRingtone(tela, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)) ?: return "O celular está sem toque configurado."
+        som.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        som.play()
+        toque = som
+        fila.postDelayed({ if (toque === som) parar() }, 20000)
+        return "O celular está tocando por vinte segundos."
+    }
+
+    fun parar() {
+        toque?.stop()
+        toque = null
+    }
+
+    private fun bateria(): String {
+        val dados = tela.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        return "A bateria do celular está em ${dados.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} por cento${if (dados.isCharging) ", carregando" else ""}."
+    }
+
+    private fun volume(alvo: String): String {
+        val som = tela.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val canal = AudioManager.STREAM_MUSIC
+        val maximo = som.getStreamMaxVolume(canal)
+        val atual = som.getStreamVolume(canal)
+        val passo = maxOf(1, maximo / 5)
+        val novo = when (alvo) {
+            "mais" -> atual + passo
+            "menos" -> atual - passo
+            else -> (alvo.toIntOrNull() ?: return "Qual volume, de 0 a 100?") * maximo / 100
+        }.coerceIn(0, maximo)
+        som.setStreamVolume(canal, novo, 0)
+        return "Volume do celular em ${novo * 100 / maximo} por cento."
+    }
+
+    private fun lanterna(ligar: Boolean): String {
+        val cameras = tela.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val comLuz = cameras.cameraIdList.firstOrNull { cameras.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return "Este celular não tem lanterna."
+        cameras.setTorchMode(comLuz, ligar)
+        return if (ligar) "Liguei a lanterna do celular." else "Desliguei a lanterna do celular."
+    }
+}

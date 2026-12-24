@@ -632,10 +632,11 @@ Tudo é só leitura. Com o painel aberto, o check-up roda sozinho uma vez por di
 | :--- | :--- |
 | `jarvis painel` | Abre o painel em `http://127.0.0.1:4747` |
 | `jarvis painel --voz` | Abre e já liga o microfone |
+| `jarvis painel --encerrar` | Encerra de vez |
 | `jarvis painel --abrir` | Abre como aplicativo, sem prender o terminal. Se já estiver no ar, só abre a janela |
 | `jarvis atalho` | Cria o ícone do Jarvis na área de trabalho e no menu Iniciar (`--remover` desfaz) |
 
-Opções: `--porta N` e `--sem-navegador`. Ctrl+C ou o botão "Encerrar" fecham. O atalho liga a voz e os avisos. Por voz: "Jarvis, abre o painel".
+Opções: `--porta N` e `--sem-navegador`. Ctrl+C fecha. O botão "Encerrar" também, mas, se houver um celular pareado, o Jarvis para de ouvir e fica em segundo plano, para o celular poder reabrir. O atalho liga a voz e os avisos. Por voz: "Jarvis, abre o painel".
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. Pelo celular, o aplicativo mostra o mesmo painel, com botão de falar e a tela do computador: veja [docs/celular.md](docs/celular.md).
 
@@ -676,6 +677,14 @@ Por voz, no painel ou pelo celular:
 | "Abre o agente no projeto Veto para corrigir o login" | Abre o agente já com a tarefa. Ele planeja antes de alterar |
 | "Tira esse e-mail da entrada" | Vai para a quarentena, depois do seu "sim" |
 | "O que fazem o review, o check e o UX?" | Explica cada comando, sem IA |
+| "Quanto espaço tem no disco?", "o que está pesando no PC?", "a internet caiu?" | Responde na hora, sem IA |
+| "Abre as configurações de bluetooth", "liga o modo escuro", "tira um print" | Mexe no Windows. Esvaziar a lixeira, dormir e desligar perguntam antes |
+| "Acha o arquivo orçamento", "abre o último download" | Procura nas suas pastas. Programas só são mostrados, nunca abertos |
+| "Me lembra em 20 minutos de olhar o forno" | Avisa em voz alta, na tela e no celular |
+| "Abre o YouTube no meu celular", "cadê o meu celular?" | Faz no celular (veja docs/celular.md) |
+| "O workflow do projeto X está passando?" | Consulta o GitHub Actions. Serve no meio de outra pergunta |
+| "Faz a mesma pesquisa com React na frente" | Refaz a última pesquisa |
+| "Fecha o Chrome e aumenta o volume" | Faz um pedido por vez, até quatro |
 | "Quais são os comandos?" | Abre a lista no painel, sem ler tudo |
 | "Roda o comando UX no projeto Nick site" | Roda no projeto citado. O que altera algo pergunta antes |
 | "Mostra o README do Nick site" | Coloca o arquivo inteiro na conversa. "Lê o README" fala o resumo |
@@ -724,7 +733,7 @@ Para não depender da cota do Gemini, configure um servidor próprio compatível
 
 Com o `fcc-server`, basta o endereço `http://127.0.0.1:8082`. Sem modelo definido, o Jarvis escolhe um rápido, porque o padrão do proxy costuma ser grande demais para conversa. Se o estado avisar que ele está aberto na rede, defina `HOST=127.0.0.1` em `~/.fcc/.env` e reinicie o servidor.
 
-A voz tenta o servidor local, depois o Gemini leve e por fim o `GEMINI_MODEL`. Quem falha descansa 1 minuto, ou 10 se a cota acabou. Mude com `"aiProviders": ["local", "gemini"]` em `voice.json`; `["local"]` nunca usa o Gemini. Se o proxy repassa os pedidos a um serviço na nuvem, o texto falado vai para lá.
+Com o `fcc-server`, a voz usa três modelos rápidos dele, um cobrindo o outro, e só depois o Gemini direto. `review`, `docs`, `ux` e `analyze` também usam o servidor, com modelos maiores: o código analisado, sem segredos, vai para os provedores do seu proxy. Para fixar outro modelo na frente, defina `JARVIS_AI_MODEL`. Quem falha descansa 1 minuto, ou 10 se a cota acabou. Mude com `"aiProviders": ["local", "gemini"]` em `voice.json`; `["local"]` nunca usa o Gemini. Se o proxy repassa os pedidos a um serviço na nuvem, o texto falado vai para lá.
 
 **⌨️ Atalhos:** `jarvis c` (`commit`), `jarvis s` (`status`), `jarvis m` (`merge`), `jarvis b` (`branch`), `jarvis p` (`pull`), `jarvis u` (`update`), `jarvis r` (`review`), `jarvis d` (`docs`), `jarvis h` (`history`), `jarvis i` (`init`), `jarvis j` (`jira`), `jarvis t` (`today`), `jarvis a` (`analyze`), `jarvis w` (`scan`), `jarvis tr` (`transcrever`), `jarvis ctx` (`contexto`)
 

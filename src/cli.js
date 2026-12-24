@@ -423,6 +423,7 @@ function showHelpText() {
       ['jarvis celular [instalar|parear]', 'Usa o Jarvis pelo celular (cabo USB ou Tailscale)'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
+      ['jarvis painel --encerrar', 'Encerra de vez, sem ficar em segundo plano para o celular'],
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],
       ['jarvis ia configurar', 'Define um servidor de IA local, usado antes do Gemini'],
       ['jarvis painel', 'Abre o painel local no navegador (só neste computador)'],

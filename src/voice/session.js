@@ -369,6 +369,7 @@ export class VoiceSession {
       }
 
       let confirmed = null;
+      let waiting = null;
       // "Pode, é no projeto X": o alvo mudou, então pergunta de novo
       const moved = pendingAction && deps.retarget?.(heard.text, pendingAction);
       if (moved) {
@@ -378,6 +379,7 @@ export class VoiceSession {
       if (pendingAction) {
         const answer = parseConfirmation(heard.text, this.question);
         if (answer === true) confirmed = pendingAction;
+        else waiting = { match: pendingAction, question: this.question };
         pendingAction = null; // sem um "sim" claro, a ação é esquecida
         if (answer === false) {
           await this.say("Tudo bem, não fiz nada.");
@@ -388,6 +390,12 @@ export class VoiceSession {
       this.interrupted = false;
       const result = await this._execute(heard.text, confirmed);
       if (!this.running) break;
+      // "Antes, vê se já consertaram": respondeu e a pergunta anterior continua valendo
+      if (waiting && result.aside && !this.interrupted) {
+        emptyTurns = 0;
+        pendingAction = await this._ask(waiting);
+        continue;
+      }
       // "Jarvis, para" no meio da resposta: volta a ouvir sem perguntar nada.
       if (this.interrupted && (result.action === "done" || result.action === "error")) continue;
 

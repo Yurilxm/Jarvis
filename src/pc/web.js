@@ -81,6 +81,19 @@ function clean(text) {
   return t;
 }
 
+const SAME = /\b(ess[ae]|est[ae]|mesm[ao]|[uú]ltima|a) (mesma )?(pesquisa|busca)\b/i;
+
+/** "Essa mesma pesquisa, só que com React na frente". @returns {string|null} o termo novo */
+export function refineTerm(said, term) {
+  if (!SAME.test(said) && !/\bpesquis\p{L}+ (de novo|outra vez)\b/iu.test(said)) return null;
+  const t = said.replace(/[.!?]+$/, '').replace(re(`\\s+(?:para mim|pra mim|por favor|agora)$`), '');
+  const swap = t.match(re(`${B}(?:com|troca\\p{L}*|p[oõ]e|coloca\\p{L}*) (?:o |a |por )?(.+?) (?:em vez d[eoa]|no lugar d[eoa]) (.+)$`)) ?? (([, a, b] = t.match(re(`${B}troca\\p{L}* (?:o |a )?(.+?) por (.+)$`)) ?? []) => (a ? [, b, a] : null))();
+  if (swap) return term.toLowerCase().includes(swap[2].toLowerCase()) ? term.replace(re(swap[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), () => swap[1]) : null;
+  const m = t.match(re(`${B}(?:com|coloca\\p{L}*|bota\\p{L}*|p[oõ]e|acrescenta\\p{L}*|adiciona\\p{L}*) (?:o nome |a palavra |o |a )?(.+?)(?: (?:l[aá] |bem )?(na frente|antes|no come[cç]o|no in[ií]cio|no final|no fim|depois|atr[aá]s|junto|tamb[eé]m))?(?: d(?:ess|ist|el|a pesquis).*)?$`));
+  if (!m || m[1].split(' ').length > 8) return null;
+  return /frente|antes|come|in[ií]c/i.test(m[2] ?? '') ? `${m[1]} ${term}` : `${term} ${m[1]}`;
+}
+
 /** @returns {{ acao: 'pesquisar'|'abrir'|'preferir'|'qual', site?: string, termo?: string, navegador?: string, url?: string, preferir?: boolean }|null} */
 export function webRequest(text, now = Date.now()) {
   const said = stripWakeWord(String(text)).trim();
@@ -93,6 +106,12 @@ export function webRequest(text, now = Date.now()) {
   const navegador = t.match(BROWSER) && browserId(t.match(BROWSER)[1]);
   const before = recent(now);
   if (navegador && !site && /\b(usa|use|usar|prefiro|padr[aã]o)\b/i.test(t) && t.split(/\s+/).length <= 12) return { acao: 'preferir', navegador };
+  if (before?.termo) {
+    const place = t.replace(re(SITE.source, 'giu'), ' ').replace(re(BROWSER.source, 'giu'), ' ').replace(/\s+/g, ' ').trim();
+    const termo = refineTerm(place, before.termo);
+    const where = site ?? before.site;
+    if (termo) return { acao: 'pesquisar', site: SITES[where]?.busca ? where : 'google', termo: termo.slice(0, 200), ...(navegador ?? before.navegador ? { navegador: navegador ?? before.navegador } : {}) };
+  }
   if (!site && !navegador) return null;
   const correcting = denied || /\b(eu )?(falei|disse|pedi)\b/i.test(t);
   const extra = { ...(navegador ? { navegador, ...(correcting ? { preferir: true } : {}) } : {}) };
@@ -127,7 +146,7 @@ export async function webAction(r, { open = openWeb, find = findBrowser, prefer 
   if (r.acao === 'qual') return { ok: true, speech: `O que você quer que eu pesquise no ${site.nome}? Diga: pesquisa tal coisa no ${site.nome}.` };
   const url = r.acao === 'pesquisar' ? site.busca + encodeURIComponent(r.termo) : r.url ?? site.url;
   if (!(await open(url, { navegador: r.navegador }))) return { ok: false, speech: 'Não consegui abrir o navegador.' };
-  rememberWeb({ url, site: r.site, termo: r.termo ?? (r.url ? recent()?.termo : undefined) });
+  rememberWeb({ url, site: r.site, navegador: r.navegador, termo: r.termo ?? (r.url ? recent()?.termo : undefined) });
   if (r.preferir) prefer(r.navegador);
   const where = name ? `, no ${name}` : '';
   return { ok: true, speech: `${r.acao === 'pesquisar' ? `Pesquisei ${r.termo} no ${site.nome}${where}` : `Abri ${site ? `o ${site.nome}` : 'a página'}${where}`}.${r.preferir ? ` Daqui em diante uso o ${name}.` : ''}` };

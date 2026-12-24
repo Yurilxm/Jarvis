@@ -2,7 +2,7 @@
 
 O aplicativo mostra no Android o mesmo painel do computador: a conversa, os cartões de e-mail, tarefas e projetos, os comandos e as confirmações. O que você faz em um aparece no outro. Só no celular há o botão **Falar**, que responde em voz alta, e **Ver a tela**, que mostra a tela do computador (só para ver).
 
-O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird e a voz. **O computador precisa estar ligado e com o painel aberto.**
+O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird e a voz. **O computador precisa estar ligado.** A janela do painel não: depois de parear, o botão Encerrar deixa o Jarvis em segundo plano, e você pode pedir do celular "abre o Jarvis no computador". Para ele subir junto com o Windows: `jarvis voz --instalar-startup`.
 
 ## Instalar com o cabo USB
 
@@ -18,11 +18,28 @@ A Depuração USB dá bastante controle a quem conecta o celular em um computado
 ## Usar sem cabo, também fora de casa
 
 1. Instale o [Tailscale](https://tailscale.com) no computador e no celular e entre com a mesma conta.
-2. No computador: `jarvis celular tailscale`. Se pedir, autorize o HTTPS na página que ele indicar.
+2. No computador: `jarvis celular tailscale`. Na primeira vez ele abre uma página do Tailscale: clique em **Enable** e rode de novo.
 3. No aplicativo, digite o endereço mostrado (termina em `.ts.net`) e toque em **Conectar sem cabo**.
 4. Se pedir o código: `jarvis celular parear`, ou diga "Jarvis, conecta meu celular".
 
 O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que publica na internet.
+
+## Do computador para o celular
+
+Peça no computador: "abre o YouTube no meu celular", "cadê o meu celular?" (toca mesmo no silencioso), "bateria do celular", "coloca o volume do celular em 30", "liga a lanterna do celular".
+
+O Android só deixa abrir outro aplicativo se o Jarvis estiver na tela do celular. Com o cabo, o computador o traz para a frente sozinho; sem cabo, ele avisa.
+
+## Ligar e desligar o computador
+
+**Desligar ou dormir:** peça "desliga o computador" ou "coloca o computador para dormir". Ele pergunta antes.
+
+**Ligar:** com o computador desligado, abra o aplicativo e toque em **Ligar o computador**. O botão aparece depois da primeira conexão e usa o Wake-on-LAN:
+
+- O celular precisa estar no Wi-Fi de casa e o computador, no cabo de rede e na tomada. De fora de casa, é preciso outro aparelho sempre ligado nela.
+- Acordar do modo dormir é o mais confiável, e o Jarvis volta na hora. Prefira dormir a desligar.
+- Para ligar do zero, ative na BIOS a opção de ligar pela rede (Wake on LAN, Power On By PCI-E ou parecido) e desative ErP. Se não funcionar, desligue a Inicialização Rápida do Windows.
+- Ligado do zero, o Jarvis só sobe depois que alguém entra no Windows.
 
 ## Perdeu o celular?
 
@@ -39,7 +56,7 @@ O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que p
 
 ## O que ainda não faz
 
-Avisos com o aplicativo fechado, controlar o mouse e funcionar com o computador desligado.
+Avisos com o aplicativo fechado, controlar o mouse e ligar o computador de fora de casa.
 
 ## PhoneBox
 

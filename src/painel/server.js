@@ -2,7 +2,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { PHONE_PORT } from '../phone/adb.js';
-import { findPhone, Pairing } from './phones.js';
+import { findPhone, listPhones, Pairing } from './phones.js';
+import { PHONE_ACTIONS } from '../phone/requests.js';
 
 /**
  * Servidor do painel. Escuta só em 127.0.0.1, então a rede não o alcança.
@@ -21,6 +22,7 @@ const MAX_AUDIO = 4 * 1024 * 1024;
 const TAILNET = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/;
 const MAX_BODY = 16 * 1024;
 const HEARTBEAT_MS = 20000;
+const PHONE_ANSWER_MS = 6000;
 const FOCUS_MS = 15 * 60 * 1000;
 const SCREENS = new Set(['comandos', 'projeto', 'readme', 'email']);
 
@@ -98,7 +100,7 @@ async function readJson(req) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -120,6 +122,20 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   const broadcast = (event, data, only = () => true) => {
     for (const [res, phone] of streams) if (only(phone)) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
+  /** Pede algo ao celular conectado por último e espera ele contar o que fez. */
+  const waiting = new Map();
+  let orders = 0;
+  const toPhone = ({ acao, alvo }) => {
+    const target = [...streams].filter(([, phone]) => phone).at(-1)?.[0];
+    if (!target || !PHONE_ACTIONS.has(acao)) return Promise.resolve(null);
+    const id = ++orders;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, PHONE_ANSWER_MS);
+      waiting.set(id, (texto) => { clearTimeout(timer); waiting.delete(id); resolve(texto); });
+      target.write(`event: celular\ndata: ${JSON.stringify({ id, acao, alvo: String(alvo ?? '').slice(0, 60) })}\n\n`);
+    });
+  };
+  const countPhones = () => onPhones(streams.size - windows());
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
   hub.on('ocupado', () => broadcast('status', status()));
@@ -155,9 +171,10 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       return json(res, 200, { ok: true });
     }
 
-    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear', '/interno/celular'].includes(url.pathname)) {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const body = await readJson(req);
+      if (url.pathname === '/interno/celular') return json(res, 200, { fala: await toPhone(body) });
       if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {
         if (body.fechar === true) broadcast('fechar', {}, (phone) => !phone);
@@ -214,7 +231,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
         res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: { ...info(), ...(phone ? { celular: phone.nome } : {}) } })}\n\n`);
         streams.set(res, phone && { ...phone, key: cookies[PHONE_COOKIE] });
-        res.on('close', () => streams.delete(res));
+        countPhones();
+        res.on('close', () => { streams.delete(res); countPhones(); });
         return undefined;
       }
       const mail = url.pathname.match(/^\/api\/email\/(\d{1,10})$/)?.[1];
@@ -253,15 +271,20 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         let texto;
         try { texto = await hear(audio); } catch (err) { throw new HttpError(502, err.message); }
         if (!texto) throw new HttpError(422, 'Não ouvi nada. Fale mais perto do celular.');
-        if (!hub.say(texto.slice(0, 500))) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        if (!hub.say(texto.slice(0, 500), { fromPhone: Boolean(phone) })) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true, texto });
       }
       const body = await readJson(req);
       if (url.pathname === '/api/falar') {
         const texto = typeof body.texto === 'string' ? body.texto.trim() : '';
         if (!texto || texto.length > 500) throw new HttpError(400, 'Escreva até 500 caracteres.');
-        if (!hub.say(texto)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        if (!hub.say(texto, { fromPhone: Boolean(phone) })) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true });
+      }
+      if (url.pathname === '/api/celular-resposta') {
+        if (!phone) throw new HttpError(403, 'Só o celular responde aqui.');
+        waiting.get(body.id)?.(String(body.texto ?? '').slice(0, 200));
+        return json(res, 200, { ok: true });
       }
       if (url.pathname === '/api/confirmar') {
         if (!hub.answer(body.id, body.aceitar === true)) throw new HttpError(409, 'Essa pergunta não vale mais.');
@@ -297,6 +320,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/encerrar') {
         if (phone) throw new HttpError(403, 'Só dá para encerrar no computador.');
+        // Com celular pareado, fecha as janelas e a escuta e fica em segundo plano, para ele reabrir
+        if (body.tudo !== true && listPhones().length) {
+          voice.command('desligar');
+          json(res, 202, { ok: true, segundoPlano: true });
+          broadcast('fechar', {}, (p) => !p);
+          return undefined;
+        }
         json(res, 202, { ok: true });
         res.once('finish', onQuit);
         return undefined;
@@ -315,6 +345,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
 
   return {
     show,
+    toPhone,
     focus,
     /** @param {number} port - 0 escolhe uma livre */
     async listen(port) {

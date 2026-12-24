@@ -129,3 +129,60 @@ test('o áudio só entra no ffmpeg como WebM, sem abrir outros arquivos', async 
   const args = run.mock.calls[0][1].join(' ');
   expect(args).toContain('-protocol_whitelist pipe -f matroska -i pipe:0');
 });
+
+/** Abre o canal de mensagens, como a página faz. */
+const listen = (cookie) => new Promise((resolve) => {
+  const events = [];
+  const req = http.request({ host: '127.0.0.1', port: link.port, path: '/api/eventos', headers: { host: `127.0.0.1:${link.port}`, cookie } }, (res) => {
+    res.setEncoding('utf-8');
+    res.on('data', (t) => { for (const m of t.matchAll(/event: (\w+)\ndata: (.*)\n/g)) events.push({ tipo: m[1], dados: JSON.parse(m[2]) }); resolve({ events, close: () => req.destroy() }); });
+    res.on('error', () => {});
+  });
+  req.on('error', () => {});
+  req.end();
+});
+const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => { setTimeout(r, 5); }); return check(); };
+
+test('o computador pede, o celular faz e conta o que aconteceu', async () => {
+  const { cookie } = await pair();
+  const phone = await listen(cookie);
+  const asked = call('POST', '/interno/celular', { body: { acao: 'abrir', alvo: 'YouTube' }, origin: null, token: link.eventToken });
+  const order = await until(() => phone.events.find((e) => e.tipo === 'celular'));
+  expect(order.dados).toMatchObject({ acao: 'abrir', alvo: 'YouTube' });
+  expect((await call('POST', '/api/celular-resposta', { cookie, body: { id: order.dados.id, texto: 'Abri YouTube no celular.' } })).status).toBe(200);
+  expect(JSON.parse((await asked).text)).toEqual({ fala: 'Abri YouTube no celular.' });
+  phone.close();
+});
+
+test('pedido ao celular: só ações da lista, só com a chave interna, e null sem celular', async () => {
+  const ask = (body, token = link.eventToken) => call('POST', '/interno/celular', { body, origin: null, token });
+  expect((await ask({ acao: 'abrir' }, 'errada')).status).toBe(403);
+  expect(JSON.parse((await ask({ acao: 'abrir', alvo: 'x' })).text)).toEqual({ fala: null });
+  const { cookie } = await pair();
+  const phone = await listen(cookie);
+  expect(JSON.parse((await ask({ acao: 'apagar-tudo' })).text)).toEqual({ fala: null });
+  expect(phone.events.some((e) => e.tipo === 'celular')).toBe(false);
+  phone.close();
+});
+
+test('Encerrar com celular pareado deixa o servidor em segundo plano; "tudo" encerra de vez', async () => {
+  const windowCookie = (await call('GET', new URL(link.url).pathname + new URL(link.url).search)).headers['set-cookie'][0].split(';')[0];
+  await pair();
+  const res = await call('POST', '/api/encerrar', { cookie: windowCookie, body: {} });
+  expect(JSON.parse(res.text)).toEqual({ ok: true, segundoPlano: true });
+  expect(quit).not.toHaveBeenCalled();
+  await call('POST', '/api/encerrar', { cookie: windowCookie, body: { tudo: true } });
+  await until(() => quit.mock.calls.length);
+  expect(quit).toHaveBeenCalledTimes(1);
+});
+
+test('o mesmo aparelho pareando de novo não aparece duas vezes', () => {
+  const p = new phones.Pairing();
+  p.finish(p.start().codigo, 'moto g17');
+  const key = p.finish(p.start().codigo, 'moto g17');
+  expect(phones.listPhones().map((x) => x.nome)).toEqual(['moto g17']);
+  expect(phones.findPhone(key)).not.toBeNull();
+  p.finish(p.start().codigo, 'Meu celular');
+  p.finish(p.start().codigo, 'Meu celular'); // nome genérico pode ser outro aparelho
+  expect(phones.listPhones()).toHaveLength(3);
+});

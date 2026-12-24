@@ -33,12 +33,12 @@ export function clearPanelLink() {
   } catch { /* já não existe */ }
 }
 
-async function callPanel(route, body) {
+async function callPanel(route, body, timeoutMs = 1500) {
   const link = readPanelLink();
   if (!link) return null;
   try {
     const res = await fetch(`http://127.0.0.1:${link.port}${route}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': link.eventToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(1500),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': link.eventToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
     });
     return res.ok ? await res.json() : null;
   } catch {
@@ -54,6 +54,9 @@ export const panelWindows = async () => (await callPanel('/interno/janelas', {})
 
 /** Quantos celulares estão com o painel aberto agora. */
 export const panelPhones = async () => (await callPanel('/interno/janelas', {}))?.celulares ?? 0;
+
+/** Pede algo ao aplicativo do celular. @returns {Promise<string|null>} o que ele respondeu; null sem celular conectado */
+export const askPhone = async (order) => (await callPanel('/interno/celular', order, 8000))?.fala ?? null;
 
 /** Fecha a janela, não o painel: a escuta continua. @returns {Promise<boolean>} */
 export async function closePanelWindow({ waitMs = 3000 } = {}) {

@@ -72,8 +72,9 @@ export class Pairing {
     }
     this.current = null;
     const key = randomBytes(32).toString('base64url');
-    const list = listPhones();
     let nome = cleanName(name);
+    // O mesmo aparelho pareando de novo fica com uma chave só; nome genérico pode ser de outro
+    const list = listPhones().filter((p) => p.nome !== nome || /celular/i.test(nome));
     for (let i = 2; list.some((p) => p.nome === nome); i++) nome = `${cleanName(name)} ${i}`;
     save([...list, { id: randomBytes(4).toString('hex'), nome, hash: hash(key), em: this.now(), visto: this.now() }]);
     return key;

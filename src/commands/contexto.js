@@ -51,7 +51,7 @@ export function parseContextArgs(args) {
 /** Uma chamada de IA. Qualquer falha mantém o contexto determinístico. */
 async function addNarrative(result, opts) {
   if (opts.noAi) return result.markdown;
-  if (!GEMINI_API_KEY) {
+  if (!GEMINI_API_KEY && !process.env.JARVIS_AI_BASE_URL) {
     dim('  Sem GEMINI_API_KEY: gerado só com os fatos detectados.');
     return result.markdown;
   }
@@ -61,15 +61,15 @@ async function addNarrative(result, opts) {
       dim('  Projeto local ou privado: a IA só é usada com a sua confirmação no terminal.');
       return result.markdown;
     }
-    warn('Este projeto é local ou privado. A interpretação da IA envia o CONTEXT.md ao Gemini.');
+    warn('Este projeto é local ou privado. A interpretação da IA envia o CONTEXT.md à IA configurada.');
     if (!(await confirm({ message: 'Enviar?', default: false }))) return result.markdown;
   }
 
   const spin = spinner('Pedindo a interpretação da IA...');
   spin.start();
   try {
-    const { generateWithGemini } = await import('../ai/gemini.js');
-    const section = renderNarrative(sanitizeText(await generateWithGemini(buildNarrativePrompt(result.markdown))).text);
+    const { askAI } = await import('../ai/client.js');
+    const section = renderNarrative(sanitizeText(await askAI(buildNarrativePrompt(result.markdown))).text);
     spin.succeed('Interpretação da IA adicionada.');
     return result.markdown + section;
   } catch (err) {

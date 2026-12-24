@@ -25,12 +25,17 @@ export async function runningPanel() {
 /** Aberto antes de uma atualização do Jarvis: a tela é nova, mas as respostas são antigas. */
 export const isOutdated = (link, stamp = codeStamp()) => link.versao !== stamp;
 
-/** Encerra o painel pelo mesmo caminho do botão "Encerrar". @returns {Promise<boolean>} */
-export async function closePanel(link, { waitMs = 12000 } = {}) {
+/** Pede algo ao painel como a janela dele pediria. */
+async function callAsWindow(link, route, body) {
   const origin = new URL(link.url).origin;
+  const cookie = (await fetch(link.url, { redirect: 'manual', signal: AbortSignal.timeout(2000) })).headers.get('set-cookie').split(';')[0];
+  return fetch(`${origin}${route}`, { method: 'POST', body: JSON.stringify(body), headers: { cookie, origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(2000) });
+}
+
+/** Encerra o painel de vez, sem ficar em segundo plano. @returns {Promise<boolean>} */
+export async function closePanel(link, { waitMs = 12000 } = {}) {
   try {
-    const cookie = (await fetch(link.url, { redirect: 'manual', signal: AbortSignal.timeout(2000) })).headers.get('set-cookie').split(';')[0];
-    await fetch(`${origin}/api/encerrar`, { method: 'POST', body: '{}', headers: { cookie, origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(2000) });
+    await callAsWindow(link, '/api/encerrar', { tudo: true });
   } catch {
     return false;
   }
@@ -63,7 +68,7 @@ export function openAppWindow(url, { env = process.env, exists = fs.existsSync, 
  * Usado pelo atalho do Windows e por "Jarvis, abre o painel".
  * @returns {Promise<{ link: object, started: boolean, updated: boolean, opened: boolean }>}
  */
-export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, outdated = isOutdated, close = closePanel, waitMs = START_WAIT_MS } = {}) {
+export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, outdated = isOutdated, close = closePanel, listening: isListening = () => Boolean(readVoiceActivity()), listen = (l) => callAsWindow(l, '/api/voz', { acao: 'ligar' }), waitMs = START_WAIT_MS } = {}) {
   let link = await find();
   let updated = false;
   if (link && outdated(link)) {
@@ -75,6 +80,8 @@ export async function openPanel({ flags = [], run = spawn, find = runningPanel, 
     link = null;
   }
   const started = !link;
+  // Estava em segundo plano, com a escuta desligada
+  if (link && flags.includes('--voz') && !isListening()) await Promise.resolve(listen(link)).catch(() => {});
   if (!link) {
     fs.mkdirSync(dataPath(), { recursive: true });
     const log = fs.openSync(dataPath('painel.log'), 'w');

@@ -18,13 +18,14 @@ const MAX_OUTPUT_LINES = 200;
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
-  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd(), show, focus } = {}) {
+  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd(), show, focus, toPhone } = {}) {
     super();
     this.handle = handle;
     this.run = run;
     this.openWindow = openWindow;
     this.enterProject = enterProject;
     this.screen = { show, focus };
+    this.toPhone = toPhone;
     this.messages = [];
     this.nextId = 1;
     this.busy = false;
@@ -50,11 +51,12 @@ export class PanelHub extends EventEmitter {
   }
 
   /** @returns {boolean} false se já há um pedido em andamento */
-  say(text) {
+  say(text, { fromPhone = false } = {}) {
     if (this.busy) return false;
     const moved = this.pending?.match && retarget(text, this.pending.match);
     const answer = this.pending && !moved ? parseConfirmation(text, this.pending.message.texto) : null;
     if (answer !== null) return this.answer(this.pending.message.id, answer, text);
+    const waiting = this.pending?.match && !moved ? { match: this.pending.match, question: this.pending.message.texto } : null;
     this._forget();
     if (moved) {
       this.add('voce', text);
@@ -62,7 +64,7 @@ export class PanelHub extends EventEmitter {
       return true;
     }
     this.add('voce', text);
-    this._run(text);
+    this._run(text, undefined, { fromPhone, waiting });
     return true;
   }
 
@@ -136,7 +138,7 @@ export class PanelHub extends EventEmitter {
     this.pending = null;
   }
 
-  async _run(text, confirmed) {
+  async _run(text, confirmed, { fromPhone = false, waiting = null } = {}) {
     this.busy = true;
     this.emit('ocupado', true);
     let spoke = false;
@@ -148,6 +150,8 @@ export class PanelHub extends EventEmitter {
         ...(this.screen.show ? this.screen : {}),
         speak: async (t) => { spoke = true; this.add('jarvis', t); },
         onOutput: (command, lines) => this.addOutput(command, lines),
+        ...(this.toPhone ? { toPhone: this.toPhone } : {}),
+        fromPhone,
         ...(confirmed ? { confirmed } : {}),
       });
       if (result.action === 'confirm') {
@@ -159,6 +163,8 @@ export class PanelHub extends EventEmitter {
       } else if (!spoke) {
         this.add('jarvis', result.action === 'cancel' || result.action === 'quiet' ? 'Certo.' : 'Não entendi. Pode escrever de outro jeito?');
       }
+      // Só uma consulta no meio: a pergunta anterior continua valendo
+      if (waiting && result.aside) this.pending = { match: waiting.match, message: this.add('jarvis', waiting.question, { confirmar: true }) };
     } catch {
       this.add('jarvis', 'Aconteceu um erro ao executar o comando. O detalhe está no terminal.');
     } finally {

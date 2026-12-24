@@ -20,7 +20,9 @@ import { explainCommands } from "./explain.js";
 import { mailAction, mailTopic, runApprovedMail } from "./mail.js";
 import { extensionRequest, mailRequest } from "../email/requests.js";
 import { pcRequest } from "../pc/requests.js";
+import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
+import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
@@ -28,7 +30,7 @@ import { fullReadme, projectDetails, readReadme } from "../workspace/details.js"
 import { findMention } from "../workspace/mention.js";
 import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
-import { interpretWithAI, isAssistantEnabled, needsConfirmation, rememberTurn } from "./assistant.js";
+import { interpretWithAI, isAssistantEnabled, needsConfirmation, NO_ACTION, rememberTurn } from "./assistant.js";
 import {
   printBox,
   info,
@@ -314,6 +316,15 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
   if (argv[0] === "__emails__") return { action: await speakEmails(speak, emails), intent };
   if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
+  if (argv[0] === "__local__") {
+    try {
+      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, deps: opts.local });
+      return { ...result, intent, ...(result.match ? { match: { ...result.match, intent } } : {}) };
+    } catch (err) {
+      await speak(err.message);
+      return { action: "error", intent };
+    }
+  }
   if (argv[0] === "__web__") {
     const { ok, speech } = await webAction(match.request, opts.web);
     await speak(speech);
@@ -505,14 +516,38 @@ const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entra
  * }} [opts] - `confirmed`: ação já aceita pela pessoa, vinda de um "confirm"
  * @returns {Promise<HandleResult>}
  */
+/** Um pedido por vez. Se um deles pergunta algo, os seguintes esperam o "sim". */
+async function runSteps(steps, opts) {
+  const { confirmed: _c, ...rest } = opts;
+  let result = { action: "none" };
+  for (const [i, step] of steps.entries()) {
+    if (opts.signal?.aborted) return { action: "cancelled" };
+    result = await handleText(step, { ...rest, single: true });
+    if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI } };
+    if (result.action !== "done") {
+      if (result.action === "unknown" || result.action === "none") await (opts.speak || speakAndWait)(`Parei nesta parte: ${step}.`);
+      return result.action === "cancelled" ? result : { ...result, action: "error" };
+    }
+  }
+  return result;
+}
+
 export async function handleText(text, opts = {}) {
-  if (opts.confirmed) return executeIntent(opts.confirmed, opts);
+  if (opts.confirmed) {
+    const { depois, daIA, ...accepted } = opts.confirmed;
+    const result = await executeIntent(accepted, { ...opts, confirmed: accepted });
+    return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA }) : result;
+  }
+  if (!opts.single) {
+    const steps = splitSteps(text, { fromPhone: opts.fromPhone });
+    if (steps.length) return runSteps(steps, opts);
+  }
 
   const projectKey = getProjectConfig("jira.projectKey") || undefined;
   const speak = opts.speak || speakAndWait;
   const cfg = readRuntimeVoiceConfig();
   const mention = findMention(stripWakeWord(text), opts.projects ?? workspaceProjects());
-  if (mention.ambiguous && pcRequest(text)?.tipo !== "pasta") {
+  if (mention.ambiguous && pcRequest(text)?.tipo !== "pasta" && !reminderRequest(text)) {
     await speak(`Mais de um projeto combina: ${mention.ambiguous.map((p) => p.name).join(", ")}. Diga o nome completo.`);
     return { action: "done", intent: "project-ambiguous" };
   }
@@ -523,14 +558,18 @@ export async function handleText(text, opts = {}) {
   const explained = explainCommands(text);
   const extension = explained ? null : extensionRequest(text);
   const phone = explained || extension ? false : asksPhone(said);
-  const site = explained || extension || phone ? null : webRequest(said);
-  const asked = explained || extension || phone || site ? null : pcRequest(said);
+  const panel = !explained && !extension && !project && opensPanel(said);
+  const local = explained || extension || phone || panel ? null : localRequest(said, { project, projects: opts.projects ?? workspaceProjects(), fromPhone: opts.fromPhone });
+  const site = explained || extension || phone || panel || local ? null : webRequest(said);
+  const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
   // "Abre o painel" e outras frases prontas ganham de um programa de nome parecido
   const pc = asked && (!/^(abrir|fechar)$/.test(asked.acao) || !match.intent || match.matchedBy !== "phrase" || asked.claro) ? asked : null;
-  const mail = explained || extension || phone || site || pc ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
+  const mail = explained || extension || phone || site || pc || panel || local ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
   if (explained) match = { intent: "explain", argv: ["__explain__", explained.speech], confidence: "high", matchedBy: "phrase", description: "Explica comandos do Jarvis" };
   else if (extension) match = { intent: extension, argv: ["__system__", extension], confidence: "high", matchedBy: "phrase", description: "Extensão do Thunderbird" };
   else if (phone) match = matchIntent("conecta meu celular");
+  else if (panel) match = matchIntent("abre o painel");
+  else if (local) match = { intent: "local", argv: ["__local__", local.tipo], local, ...(project ? { project } : {}), confidence: "high", matchedBy: "phrase", description: local.descricao };
   else if (site) match = { intent: "web", argv: ["__web__", site.acao], request: site, confidence: "high", matchedBy: "phrase", description: "Abre ou pesquisa em um site" };
   else if (pc) match = { intent: "pc", argv: ["__pc__", pc.acao], request: pc, confidence: "high", matchedBy: "phrase", description: "Abre ou controla algo no computador" };
   else if (mail) match = { intent: `email-${mail.acao}`, argv: ["__mail__", mail.acao], request: mail, confidence: "high", matchedBy: "phrase", description: "Pedido sobre e-mail" };
@@ -538,14 +577,14 @@ export async function handleText(text, opts = {}) {
   const now = Date.now();
   const recent = now - topic.at < TOPIC_MS ? topic.project : undefined;
   let target = project;
-  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && !pc && !extension && !phone && !site && aboutReadme(text, project, now)) {
+  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && !pc && !extension && !phone && !site && !panel && !local && aboutReadme(text, project, now)) {
     match = { ...matchIntent("mostra o readme"), said: text };
     target ??= recent;
   }
   if (target || match.intent) topic = { at: now, project: target ?? recent, readme: match.intent === "project-readme" };
   if (project && !match.intent && PROJECT_QUESTION.test(normalize(stripPoliteness(text)))) match = matchIntent("detalhes do projeto");
   // Rodar no projeto errado seria pior que não rodar
-  if (mention.unknown && !pc && !site && !phone && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
+  if (mention.unknown && !pc && !site && !phone && !local && !panel && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
     await speak(`Não achei o projeto ${mention.unknown}. Diga: meus projetos, para ver a lista.`);
     return { action: "done", intent: "project-unknown" };
   }
@@ -553,6 +592,7 @@ export async function handleText(text, opts = {}) {
   // Palavra-chave solta é palpite, não frase pronta: a IA decide, e o palpite
   // fica de reserva para quando ela não estiver disponível.
   const guessed = !match.intent || match.matchedBy === "keyword";
+  if (guessed && opts.fromAI) return { action: "unknown" }; // a IA não chama a si mesma
   if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(cfg)) {
     dim("[voz] Frase fora da lista: enviando só o texto para a IA...");
     const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, cfg });
@@ -561,6 +601,11 @@ export async function handleText(text, opts = {}) {
       info("Jarvis (IA): " + reply.answer);
       if (reply.provider) dim("[voz] Respondido por: " + reply.provider);
       await speak(reply.answer, { maxChars: 1000 });
+      return { action: "done", intent: "ai-answer" };
+    }
+    if (reply?.steps) {
+      if (reply.steps.every((s) => isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true });
+      await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.match) match = reply.match;
@@ -608,7 +653,7 @@ export async function handleText(text, opts = {}) {
   } else if (!opts.execute) {
     dim("  (modo simulacao - use --run para executar o comando de verdade)");
     return { action: "none", intent: match.intent };
-  } else if (needsConfirmation(match)) {
+  } else if (needsConfirmation(opts.fromAI ? { ...match, matchedBy: "ai" } : match)) {
     const question = confirmQuestion(match);
     const hasTerminal = opts.hasTerminal ?? Boolean(process.stdin.isTTY);
     if (!hasTerminal) return { action: "confirm", intent: match.intent, match, question };

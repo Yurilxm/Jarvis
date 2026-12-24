@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import java.util.Locale
+import kotlin.concurrent.thread
 
 /**
  * O Jarvis roda no computador; aqui fica a tela dele. As telas vêm do painel,
@@ -40,6 +41,9 @@ class MainActivity : Activity() {
     private var origem: String? = null
     private var falhou = false
     private var recemPareado = false
+    @Volatile private var naFrente = false
+    private var tentativas = 0
+    private val aparelho by lazy { Aparelho(this) }
     private var pedidoMicrofone: PermissionRequest? = null
     private val preferencias by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
 
@@ -62,6 +66,8 @@ class MainActivity : Activity() {
             if (rede == null) aviso.text = "Esse não é um endereço do Tailscale. Ele termina em .ts.net e aparece no computador com: jarvis celular tailscale"
             else conectar(rede)
         }
+        findViewById<Button>(R.id.ligar).setOnClickListener { ligarComputador() }
+        mostrarLigar()
         if (parearPeloCabo(intent)) return
         preferencias.getString("origem", null)?.let {
             if (it != Endereco.CABO) campo.setText(it.removePrefix("https://"))
@@ -116,6 +122,7 @@ class MainActivity : Activity() {
                 if (falhou || !Endereco.mesmaOrigem(url, origem)) return
                 CookieManager.getInstance().flush() // senão, fechar logo depois perderia o pareamento
                 preferencias.edit().putString("origem", origem).apply()
+                tentativas = 0
                 conexao.visibility = View.GONE
                 pagina.visibility = View.VISIBLE
             }
@@ -144,8 +151,42 @@ class MainActivity : Activity() {
         pagina.loadUrl("$destino/celular$dados") // já pareado, o painel abre direto
     }
 
+    private fun mostrarLigar() {
+        findViewById<View>(R.id.ligar).visibility = if (preferencias.contains("mac")) View.VISIBLE else View.GONE
+    }
+
+    /** Só funciona no Wi-Fi de casa: o sinal não atravessa a internet. */
+    private fun ligarComputador() {
+        val mac = preferencias.getString("mac", null) ?: return
+        val difusao = preferencias.getString("difusao", null) ?: return
+        aviso.text = "Chamando o computador… Pode levar até dois minutos."
+        thread {
+            val enviado = Acordar.enviar(mac, difusao)
+            runOnUiThread {
+                if (!enviado) aviso.text = "Não consegui enviar o sinal. O celular precisa estar no Wi-Fi de casa."
+                else {
+                    tentativas = 12
+                    pagina.postDelayed({ tentarDeNovo() }, 10000)
+                }
+            }
+        }
+    }
+
+    private fun tentarDeNovo() {
+        if (tentativas <= 0 || !falhou || !naFrente) return
+        tentativas--
+        origem?.let { conectar(it) }
+    }
+
     private fun desconectado() {
         falhou = true
+        if (tentativas > 0) {
+            pagina.visibility = View.GONE
+            conexao.visibility = View.VISIBLE
+            aviso.text = "Esperando o computador ligar. Se ele pedir senha, entre nele uma vez."
+            pagina.postDelayed({ tentarDeNovo() }, 10000)
+            return
+        }
         pagina.visibility = View.GONE
         conexao.visibility = View.VISIBLE
         aviso.text = if (origem == Endereco.CABO) "Não alcancei o computador. Confira o cabo, abra o painel e rode no computador: jarvis celular cabo"
@@ -171,6 +212,16 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        naFrente = true
+    }
+
+    override fun onPause() {
+        naFrente = false
+        super.onPause()
+    }
+
     override fun onStop() {
         voz?.stop()
         super.onStop()
@@ -178,11 +229,12 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         voz?.shutdown()
+        aparelho.parar()
         pagina.destroy()
         super.onDestroy()
     }
 
-    /** O que a página pode pedir ao aparelho: só falar e calar. */
+    /** O que a página pode pedir ao aparelho. Só o painel carrega aqui; outros sites abrem no navegador. */
     private inner class Ponte {
         @JavascriptInterface
         fun falar(texto: String) {
@@ -192,6 +244,18 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun calar() {
             voz?.stop()
+        }
+
+        /** Lista fechada de ações. @return o que aconteceu, em palavras */
+        @JavascriptInterface
+        fun fazer(acao: String, alvo: String): String = aparelho.fazer(acao, alvo, naFrente)
+
+        /** Para poder ligar o computador depois, com ele desligado. */
+        @JavascriptInterface
+        fun guardarComputador(mac: String, difusao: String) {
+            if (!Acordar.valido(mac, difusao)) return
+            preferencias.edit().putString("mac", mac).putString("difusao", difusao).apply()
+            runOnUiThread { mostrarLigar() }
         }
     }
 

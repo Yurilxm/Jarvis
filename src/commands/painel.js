@@ -22,6 +22,10 @@ import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { hear, stopHearing } from '../painel/hear.js';
 import { screenshot } from '../pc/apps.js';
+import { createKeepAwake } from '../pc/awake.js';
+import { wakeInfo } from '../pc/network.js';
+import { dueReminders } from '../pc/reminders.js';
+import { speakTextControllable } from '../voice/sound.js';
 import { linkCable } from '../phone/adb.js';
 import { VoiceLink } from '../painel/voice.js';
 import { openUrl } from '../voice/open-url.js';
@@ -31,6 +35,7 @@ import { printBanner, info, success, warn, dim, blank } from '../ui.js';
 const DEFAULT_PORT = 4747;
 const ROUTINE_MS = 60 * 1000;
 const CABLE_MS = 15 * 1000;
+const REMINDER_MS = 3 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
 function enterProject() {
@@ -78,7 +83,7 @@ function startRoutine(hub, notifySystem, cards) {
 
 function panelInfo() {
   const cfg = readVoiceConfig();
-  return { comandos: listCommands(), projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
+  return { computador: wakeInfo(), comandos: listCommands(), projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
 }
 
 async function show(url, open) {
@@ -88,18 +93,25 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir] [--junto]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir] [--junto] [--encerrar]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
   const open = !values['sem-navegador'];
+
+  if (values.encerrar) {
+    const link = await runningPanel();
+    if (!link) return info('O painel já estava fechado.');
+    if (!(await closePanel(link))) throw new Error('O painel não fechou.');
+    return success('Painel encerrado de vez. O celular só volta a funcionar com: jarvis painel --abrir');
+  }
 
   if (values.junto) {
     const opened = await openTogether();
@@ -124,7 +136,8 @@ export async function runPainel(args) {
 
   process.env.JARVIS_PAINEL = '1'; // respostas aparecem aqui, sem abrir janelas
   enterProject();
-  const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus() });
+  const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order) });
+  const awake = createKeepAwake();
   const stamp = codeStamp();
   const voice = new VoiceLink();
   const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 5000) };
@@ -139,6 +152,7 @@ export async function runPainel(args) {
     info: panelInfo,
     remoteHost: () => readVoiceConfig().celularHost ?? null,
     hear,
+    onPhones: (count) => awake.phones(count),
     screen: process.platform === 'win32' ? () => screenshot() : null,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
@@ -169,6 +183,13 @@ export async function runPainel(args) {
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
+  const reminders = setInterval(() => {
+    for (const text of dueReminders()) {
+      hub.add('jarvis', text, { aviso: true });
+      notify('Jarvis', text).catch(() => {});
+      Promise.resolve(speakTextControllable(text)).catch(() => {});
+    }
+  }, REMINDER_MS);
   if (values.voz) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');
@@ -191,6 +212,8 @@ export async function runPainel(args) {
   info('Encerrando o painel...');
   clearInterval(routine);
   clearInterval(cableTimer);
+  clearInterval(reminders);
+  awake.stop();
   stopHearing();
   clearPanelLink();
   await server.close();

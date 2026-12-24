@@ -17,9 +17,17 @@ const PREFIX = 'claude-3-freecc-no-thinking/';
  * um modelo enorme, bom para código e lento demais para conversa.
  */
 export const FAST_MODELS = [
+  `${PREFIX}gemini/models/gemini-3.1-flash-lite`, // 9 de 10 no ensaio de frases, 2,5 s; o seguinte fez 6 de 10
   `${PREFIX}open_router/nvidia/nemotron-3.5-lightning:free`,
   `${PREFIX}nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b`,
-  `${PREFIX}gemini/models/gemini-2.5-flash-lite`,
+];
+
+/** Para textos longos (código inteiro), do que respondeu melhor ao mais lento. Medido em dez/2026. */
+export const DEEP_MODELS = [
+  `${PREFIX}open_router/nvidia/nemotron-3.5-super-vl:free`,
+  `${PREFIX}gemini/models/gemini-2.5-flash`,
+  `${PREFIX}open_router/nvidia/nemotron-3.5-lightning:free`,
+  `${PREFIX}open_router/z-ai/glm-5.3:free`,
 ];
 
 /** @param {string[]} ids @returns {string[]} os rápidos que o servidor oferece */

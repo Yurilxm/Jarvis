@@ -1,4 +1,5 @@
 import { GEMINI_API_KEY, GEMINI_MODEL } from '../config/env.js';
+import { FAST_MODELS, usesFcc } from '../ai/fcc.js';
 import { generateWithGeminiParts } from '../ai/gemini.js';
 import { generateWithLocal, getLocalAIConfig } from '../ai/local.js';
 
@@ -8,12 +9,13 @@ const GEMINI_TIMEOUT_MS = 6000;
 const LOCAL_TIMEOUT_MS = 10000;
 const PAUSE_QUOTA_MS = 10 * 60 * 1000;
 const PAUSE_DOWN_MS = 60 * 1000;
+const HEDGE_MS = 3500; // sem resposta até aqui, chama o próximo ao mesmo tempo
 
 const paused = new Map();
 
 /**
- * Provedores da voz, na ordem de uso: servidor local (se configurado), Gemini
- * leve e o Gemini principal. `aiProviders` no voice.json muda a ordem ou tira
+ * Provedores da voz, na ordem de uso: os modelos rápidos do servidor local (se
+ * configurado) e, só se todos falharem, o Gemini direto. `aiProviders` no voice.json muda a ordem ou tira
  * um deles, por exemplo ["local"] para nunca usar o Gemini.
  *
  * @param {{ aiProviders?: string[], aiModel?: string }} cfg
@@ -26,11 +28,12 @@ export function listProviders(cfg = {}) {
   } catch { /* endereço inválido: "jarvis ia" mostra o motivo */ }
 
   const available = {
-    local: local ? [{
-      id: 'local',
-      label: `servidor local (${local.model.split('/').pop() || 'modelo rápido'})`,
-      generate: (prompt, { signal }) => generateWithLocal(prompt, { config: local, json: true, signal, timeoutMs: LOCAL_TIMEOUT_MS }),
-    }] : [],
+    // Um provedor por modelo: a cota de um acaba e o próximo assume
+    local: local ? [...new Set([local.model, ...(usesFcc() ? FAST_MODELS : [])])].filter((m) => m || !usesFcc()).map((model, i) => ({
+      id: i ? `local:${model}` : 'local',
+      label: `servidor local (${model.split('/').pop() || 'modelo rápido'})`,
+      generate: (prompt, { signal }) => generateWithLocal(prompt, { config: { ...local, model }, json: true, signal, timeoutMs: LOCAL_TIMEOUT_MS }),
+    })) : [],
     gemini: GEMINI_API_KEY ? [...new Set([cfg.aiModel || FAST_MODEL, GEMINI_MODEL])].map((model) => ({
       id: `gemini:${model}`,
       label: `Gemini (${model})`,
@@ -48,29 +51,52 @@ export function listProviders(cfg = {}) {
 }
 
 /**
- * Tenta cada provedor até um responder. Quem falha descansa um pouco, para
+ * Tenta cada provedor até um responder, chamando o próximo se um demorar. Quem falha descansa um pouco, para
  * uma queda ou cota esgotada não atrasar todas as frases seguintes.
  *
  * @returns {Promise<{ text: string, provider: string }>}
  */
-export async function askProviders(providers, prompt, { schema, signal, now = Date.now } = {}) {
+export async function askProviders(providers, prompt, { schema, signal, now = Date.now, hedgeMs = HEDGE_MS } = {}) {
   let lastError = Object.assign(new Error('nenhum provedor de IA disponível agora'), { quota: false });
-  for (const provider of providers) {
-    const pause = paused.get(provider.id);
-    if (pause && now() < pause.until) {
-      lastError = pause.error;
-      continue;
+  const queue = providers.filter((p) => {
+    const pause = paused.get(p.id);
+    if (!pause || now() >= pause.until) return true;
+    lastError = pause.error;
+    return false;
+  });
+  const rest = (provider, error, quota) => {
+    lastError = Object.assign(new Error(error.message), { quota });
+    paused.set(provider.id, { until: now() + (quota ? PAUSE_QUOTA_MS : PAUSE_DOWN_MS), error: lastError });
+  };
+  const running = new Map(); // provedor → { answer, stop }
+  try {
+    while (queue.length || running.size) {
+      if (queue.length) {
+        const provider = queue.shift();
+        const stop = new AbortController();
+        const answer = Promise.resolve().then(() => provider.generate(prompt, { schema, signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal }))
+          .then((text) => ({ provider, text }), (err) => ({ provider, err }));
+        running.set(provider, { answer, stop });
+      }
+      let timer;
+      const slow = queue.length ? [new Promise((r) => { timer = setTimeout(r, hedgeMs, null); })] : [];
+      const first = await Promise.race([...[...running.values()].map((r) => r.answer), ...slow]);
+      clearTimeout(timer);
+      if (signal?.aborted) throw Object.assign(new Error('Cancelado.'), { quota: false });
+      if (!first) continue; // demorou: chama mais um
+      running.delete(first.provider);
+      if (first.err) {
+        if (signal?.aborted) throw first.err;
+        rest(first.provider, first.err, first.err.status === 429);
+        continue;
+      }
+      paused.delete(first.provider.id);
+      // Quem perdeu a corrida estava lento: as próximas frases não esperam por ele
+      for (const slower of running.keys()) if (providers.indexOf(slower) < providers.indexOf(first.provider)) rest(slower, new Error('demorou a responder'), false);
+      return { text: first.text, provider: first.provider.label };
     }
-    try {
-      const text = await provider.generate(prompt, { schema, signal });
-      paused.delete(provider.id);
-      return { text, provider: provider.label };
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      const quota = err.status === 429;
-      lastError = Object.assign(new Error(err.message), { quota });
-      paused.set(provider.id, { until: now() + (quota ? PAUSE_QUOTA_MS : PAUSE_DOWN_MS), error: lastError });
-    }
+  } finally {
+    for (const { stop } of running.values()) stop.abort();
   }
   throw lastError;
 }

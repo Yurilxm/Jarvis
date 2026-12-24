@@ -1,0 +1,54 @@
+import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
+import { listDevices, showApp } from './adb.js';
+import { askPhone, panelPhones } from '../painel/link.js';
+
+/** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
+export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna']);
+const PHONE = '(?:celular|telefone|smartphone)';
+const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHONE}\\b`);
+
+/**
+ * @param {string} text
+ * @param {{ fromPhone?: boolean }} [opts] - dito no próprio celular: "aqui" é ele
+ * @returns {{ acao: string, alvo?: string }|null}
+ */
+export function phoneRequest(text, { fromPhone = false } = {}) {
+  let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
+  if (/\bnao\b|\b(projetos?|emails?|codigo|pare(ar|ia)|conect\w+)\b/.test(t) || /\bn[oa] (meu )?(computador|pc|notebook)\b/.test(t)) return null;
+  const here = fromPhone && /\baqui$/.test(t);
+  const torch = /\blanterna\b/.test(t);
+  const phone = new RegExp(`\\b${PHONE}\\b`).test(t);
+  if (!phone && !here && !torch) return null;
+  if (/\b(por ?que|como (funciona|economi\w+)|o que e|vicia\w*|compr\w+|melhor)\b/.test(t)) return null; // conversa
+  if (torch) return /\b(o que|como)\b/.test(t) ? null : { acao: 'lanterna', alvo: /\b(deslig\w+|apag\w+)\b/.test(t) ? 'desligar' : 'ligar' };
+  if (/\b(para|pare|parar) de (tocar|apitar|chamar)\b/.test(t)) return { acao: 'parar' };
+  if (new RegExp(`\\b(perdi|cade|onde (esta|ta|foi|deixei)|ach\\w+|encontr\\w+|localiz\\w+|toc\\w+|apit\\w+|cham\\w+)\\b (?:(?:o|a|meu|esse|no|para|pra) )*${PHONE}\\b`).test(t) || new RegExp(`\\bfaz\\w* .*${PHONE} (tocar|apitar)`).test(t)) return { acao: 'tocar' };
+  if (/\bbateria\b/.test(t)) return { acao: 'bateria' };
+  if (/\b(volume|som)\b/.test(t)) return { acao: 'volume', alvo: /\b(aument\w+|sobe|mais)\b/.test(t) ? 'mais' : /\b(abaix\w+|diminu\w+|baixa|menos)\b/.test(t) ? 'menos' : t.match(/\b\d{1,3}\b/)?.[0] ?? 'mais' };
+  const verb = t.match(/\b(abr\w+|entr\w+|inici\w+|coloc\w+|bota)\b\s+(.+)$/);
+  if (!verb || !(ON_PHONE.test(t) || here)) return null;
+  t = verb[2].replace(ON_PHONE, ' ').replace(/\b(aqui|pra mim|para mim|por favor|agora)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:n?[oa]s?|meus?|minhas?|um|uma|aplicativo|app|jogo|site)(?: d[eoa])? )+/, '');
+  return t && t.split(' ').length <= 5 ? { acao: 'abrir', alvo: t.slice(0, 60) } : null;
+}
+
+const CLOSED = 'O celular não está com o Jarvis aberto. Abra o aplicativo nele e peça de novo.';
+const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connected: panelPhones, waitMs: 9000 };
+
+/** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
+export async function phoneAction({ acao, alvo = '' }, deps = {}) {
+  const d = { ...DEFAULTS, ...deps };
+  const order = { acao, alvo };
+  let answer = await d.send(order);
+  if (answer && answer !== '@fundo') return answer;
+  const [device] = (await d.devices().catch(() => [])).filter((x) => x.estado === 'device');
+  if (!device) return answer === '@fundo' ? 'O Jarvis está aberto no celular, mas não na frente, e o Android não deixa abrir outro aplicativo assim. Abra o Jarvis nele e peça de novo.' : CLOSED;
+  await d.show(device.serial).catch(() => {});
+  const limit = Date.now() + d.waitMs;
+  while (Date.now() < limit) {
+    await new Promise((r) => setTimeout(r, Math.min(500, d.waitMs)));
+    if (!(await d.connected())) continue;
+    answer = await d.send(order);
+    if (answer && answer !== '@fundo') return answer;
+  }
+  return CLOSED;
+}

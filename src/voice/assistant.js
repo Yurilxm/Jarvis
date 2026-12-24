@@ -25,7 +25,7 @@ const READ_ONLY = new Set([
   'today', 'checkup', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
   'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'email-find', 'email-read', 'email-quarantine-status', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
-  'thunderbird-open', 'ai-start', 'extension-status', 'extension-files', 'pc-open',
+  'thunderbird-open', 'ai-start', 'extension-status', 'extension-files', 'pc-open', 'pc', 'web', 'local', 'explain',
   // Estes não rodam direto: a própria ação pergunta antes, dizendo quantos e quais
   'email-remove', 'email-delete', 'email-quarantine-all', 'email-delete-all', 'email-undo', 'email-agent',
 ]);
@@ -35,7 +35,10 @@ const ALWAYS_CONFIRM = new Set(['pull', 'history-sync', 'add-project']);
 
 /** @param {{ intent: string, matchedBy?: string }} match */
 export function needsConfirmation(match) {
-  return match.matchedBy === 'ai' ? !READ_ONLY.has(match.intent) : ALWAYS_CONFIRM.has(match.intent);
+  if (match.matchedBy !== 'ai') return ALWAYS_CONFIRM.has(match.intent);
+  if (/^(fechar|cancelar)$/.test(match.request?.acao ?? match.local?.pedido.acao ?? '')) return true;
+  // Pedido de e-mail entendido por mail.js: a própria ação diz quantos e quais antes
+  return !READ_ONLY.has(match.intent) && !(match.argv?.[0] === '__mail__' && match.request);
 }
 
 const CATALOG = new Map([
@@ -52,13 +55,14 @@ const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: 
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
-    tipo: { type: 'STRING', enum: ['comando', 'pesquisa', 'resposta', 'nada'] },
+    tipo: { type: 'STRING', enum: ['comando', 'passos', 'pesquisa', 'resposta', 'nada'] },
     comando: { type: 'STRING' },
     argumento: { type: 'STRING' },
     texto: { type: 'STRING' },
+    passos: { type: 'ARRAY', items: { type: 'STRING' } },
   },
-  required: ['tipo', 'comando', 'argumento', 'texto'],
-  propertyOrdering: ['tipo', 'comando', 'argumento', 'texto'],
+  required: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
+  propertyOrdering: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
 };
 
 // ─── Memória curta ────────────────────────────────────────────────────
@@ -90,6 +94,25 @@ export function wantsExplanation(text) {
   return EXPLAIN.test(t) && !WANTS_WEB.test(t);
 }
 
+/** Cada molde é entendido sem IA; o que não casar é recusado. */
+export const STEP_FORMS = [
+  'abre o PROGRAMA', 'fecha o PROGRAMA', 'abre a pasta NOME', 'abre o arquivo NOME', 'acha o arquivo NOME', 'abre o último download', 'entra no SITE', 'pesquisa TERMO no SITE', 'pesquisa TERMO no Google',
+  'coloca o volume em NÚMERO', 'aumenta o volume', 'abaixa o volume', 'tira o som', 'pausa a música', 'próxima música', 'minimiza tudo', 'tira um print', 'bloqueia o computador', 'desliga o computador', 'reinicia o computador', 'coloca o computador para dormir', 'apaga a tela', 'esvazia a lixeira do Windows',
+  'liga o modo escuro', 'liga o modo claro', 'abre as configurações de ASSUNTO', 'abre o gerenciador de tarefas', 'quanto espaço tem no disco', 'quanta memória está em uso', 'como está o processador', 'quais programas estão mais pesados', 'quais programas estão abertos', 'a internet está funcionando',
+  'que horas são', 'que dia é hoje', 'me lembra em NÚMERO minutos de TEXTO', 'me lembra às HORA de TEXTO', 'quais são meus lembretes', 'abre o APLICATIVO no celular', 'toca o meu celular', 'bateria do celular', 'liga a lanterna do celular', 'abre o painel',
+].map((f) => `- ${f}`).join('\n');
+
+const example = (frase, passos) => `Frase: "${frase}" → {"tipo":"passos","comando":"","argumento":"","texto":"","passos":${JSON.stringify(passos)}}`;
+const EXAMPLES = [
+  example('bota o zap pra abrir ali no telefone', ['abre o WhatsApp no celular']),
+  example('tô indo almoçar, tranca tudo aí', ['bloqueia o computador']),
+  example('quero estudar ouvindo música clássica', ['pesquisa música clássica no YouTube']),
+  example('deixa tudo escuro e o som bem baixinho', ['liga o modo escuro', 'coloca o volume em 10']),
+  example('o computador tá se arrastando', ['quais programas estão mais pesados']),
+].join('\n');
+/** Palavra do molde que a IA esqueceu de trocar. */
+const UNFILLED = /\b(PROGRAMA|NOME|SITE|TERMO|NÚMERO|ASSUNTO|TEXTO|HORA|APLICATIVO)\b/;
+
 /**
  * @param {string} text
  * @param {{ turns?: object[], answerOnly?: boolean }} [opts]
@@ -100,6 +123,7 @@ export function buildAssistantPrompt(text, { turns = [], answerOnly = false } = 
 
 Escolha UMA opção e responda em JSON:
 - "comando": a pessoa pediu algo da lista. Preencha "comando" com o id exato e "argumento" se a lista pedir.
+- "passos": algo no computador, no celular, um lembrete ou mais de uma ação. Preencha "passos" com 1 a 4 frases curtas, na ordem, escritas SÓ nos moldes abaixo, trocando o que está em MAIÚSCULAS. O Jarvis executa cada uma.
 - "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. "texto" é o que pesquisar no Google.
 - "resposta": conversa, curiosidade, conhecimento geral de qualquer assunto, explicação ou pergunta sobre o que você faz. "texto" é a resposta em português falado, sem formatação, porque será lida em voz alta: uma ou duas frases para conversa, até cinco para explicar algo.
 - "nada": frase sem sentido ou que não foi dirigida a você.
@@ -108,18 +132,25 @@ Regras:
 - "Por que", "como assim", "me explica", "o que é": use "resposta" e explique você mesmo. Não mande pesquisar o que você sabe.
 - Se a frase continuar a conversa recente ("e por quê?", "me fala mais"), responda sobre aquele assunto.
 - O campo "tipo" vem primeiro no JSON, com os campos "comando", "argumento" e "texto".
-- Campo que não se aplica fica "".
+- Campo que não se aplica fica "", e "passos" fica [].
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
 - A lista de comandos fica no painel do Jarvis, no botão "Comandos", onde dá para copiar e executar. Não leia a lista em voz alta.
-- Pedido de ação que não está na lista: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
+- Pedido de ação que não está na lista nem nos moldes: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
 - Você só responde texto. Não diga que está lendo, abrindo, monitorando ou processando algo.
 - Você, a IA, não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados. Mas o Jarvis vê: para e-mail, tarefa, projeto ou README, escolha o comando. Nunca diga que não tem acesso ao que um comando da lista mostra.
 - Se perguntarem o que um comando faz, use só a descrição da lista. Não invente funções.
+- Em "passos", um pedido é um passo. Nunca acrescente o que a pessoa não disse nem deixe palavra do molde em MAIÚSCULAS. Programa ou jogo descrito vira o nome dele: "aquele jogo de tiro da Riot" é Valorant.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
 
 Comandos:
 ${list}
+
+Moldes para "passos":
+${STEP_FORMS}
+
+Exemplos:
+${EXAMPLES}
 
 ${turns.length ? `Conversa recente, só para contexto:\n${turns.map((t) => JSON.stringify(t)).join('\n')}\n\n` : ''}${answerOnly ? 'Nesta frase a pessoa quer uma explicação: use obrigatoriamente "resposta".\n\n' : ''}Frase: ${JSON.stringify(text)}`;
 }
@@ -156,7 +187,7 @@ const plain = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f*_`#]+/g, 
  * Confere a resposta da IA. Qualquer coisa fora do combinado é recusada.
  * @param {string} raw - JSON devolvido pela IA
  * @param {{ projectKey?: string }} [opts]
- * @returns {{ match: object }|{ answer: string }|null}
+ * @returns {{ match: object }|{ answer: string }|{ steps: string[] }|null}
  */
 export function parseAssistantReply(raw, { projectKey } = {}) {
   let data;
@@ -177,6 +208,10 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
   if (data?.tipo === 'pesquisa') {
     const query = plain(data.texto, 200);
     return query ? { match: { ...base, intent: 'web-search', argv: ['__search__', query], arg: query, description: 'Pesquisa no Google' } } : null;
+  }
+  if (data?.tipo === 'passos') {
+    const steps = (Array.isArray(data.passos) ? data.passos : []).map((s) => plain(s, 160)).filter(Boolean).slice(0, 4);
+    return steps.length && !steps.some((s) => UNFILLED.test(s)) ? { steps } : null;
   }
   if (data?.tipo !== 'comando') return null;
 
@@ -218,7 +253,7 @@ export async function interpretWithAI(text, { projectKey, signal, cfg = {}, prov
       if (again?.reply?.answer) ({ reply, provider } = again);
     }
     if (!reply) return null;
-    rememberTurn({ voce: safe, jarvis: reply.answer ?? `[${reply.match.description}${reply.match.arg ? `: ${reply.match.arg}` : ''}]` });
+    rememberTurn({ voce: safe, jarvis: reply.answer ?? (reply.steps ? `[${reply.steps.join('; ')}]` : null) ?? `[${reply.match.description}${reply.match.arg ? `: ${reply.match.arg}` : ''}]` });
     return { ...reply, provider };
   } catch (err) {
     if (signal?.aborted) return null;

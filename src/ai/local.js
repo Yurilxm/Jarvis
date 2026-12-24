@@ -79,12 +79,12 @@ const withoutThinking = (text) => text.replace(/<think>[\s\S]*?<\/think>/gi, '')
  * @param {{ config: object, json?: boolean, signal?: AbortSignal, timeoutMs?: number }} opts
  * @returns {Promise<string>}
  */
-export async function generateWithLocal(prompt, { config, json = false, signal, timeoutMs = 10000 }) {
+export async function generateWithLocal(prompt, { config, json = false, signal, timeoutMs = 10000, maxTokens = 700, whole = false }) {
   const body = {
     model: await resolveModel(config),
     messages: [{ role: 'user', content: prompt }],
     temperature: 0,
-    max_tokens: 700,
+    max_tokens: maxTokens,
     stream: false,
     ...(json ? { response_format: { type: 'json_object' } } : {}),
   };
@@ -100,5 +100,6 @@ export async function generateWithLocal(prompt, { config, json = false, signal, 
   const text = withoutThinking(String(data.choices?.[0]?.message?.content ?? ''));
   if (!text && data.choices?.[0]?.finish_reason === 'length') throw new Error('O modelo gastou a resposta inteira raciocinando. Escolha um mais direto: jarvis ia configurar');
   if (!text) throw new Error('O servidor local de IA não devolveu texto.');
+  if (whole && data.choices[0].finish_reason === 'length') throw new Error('A resposta veio cortada.');
   return text;
 }

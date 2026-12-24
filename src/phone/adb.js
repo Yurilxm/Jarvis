@@ -43,6 +43,9 @@ export function openApp(serial, codigo, { run = call } = {}) {
   return run(['-s', serial, 'shell', 'am', 'start', '-n', `${APP}/.MainActivity`, '--es', 'codigo', codigo]);
 }
 
+/** Traz o aplicativo para a frente, sem código. */
+export const showApp = (serial, { run = call } = {}) => run(['-s', serial, 'shell', 'am', 'start', '-n', `${APP}/.MainActivity`]);
+
 export async function installApk(apk, serial, { run = call } = {}) {
   await run(['-s', serial, 'install', '-r', apk], 120000);
 }

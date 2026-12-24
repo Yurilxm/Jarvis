@@ -8,6 +8,7 @@ import { readPanelLink } from '../painel/link.js';
 import { listPhones, removePhone } from '../painel/phones.js';
 import { installApk, linkCable, listDevices, unlinkCable } from '../phone/adb.js';
 import { connectPhone } from '../phone/connect.js';
+import { openUrl } from '../voice/open-url.js';
 import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, success, warn, dim, blank, chalk } from '../ui.js';
 
@@ -80,6 +81,11 @@ function tailscale(argv) {
   try { host = JSON.parse(res.stdout).Self.DNSName.replace(/\.$/, '').toLowerCase(); } catch { /* cai no erro abaixo */ }
   if (!host?.endsWith('.ts.net')) throw new Error('O Tailscale não está conectado. Abra o programa, entre na sua conta e rode de novo.');
   const served = spawnSync(exe, ['serve', '--bg', String(port())], { encoding: 'utf-8', windowsHide: true, timeout: 20000 });
+  const enable = `${served.stdout}${served.stderr}`.match(/https:\/\/login\.tailscale\.com\/f\/serve\?node=[\w-]+/)?.[0];
+  if (served.status !== 0 && enable) {
+    openUrl(enable);
+    throw new Error(`Falta um passo que só você pode fazer. Abri a página do Tailscale no navegador: clique em Enable (Ativar) e rode de novo: jarvis celular tailscale\nSe ela não abriu: ${enable}`);
+  }
   if (served.status !== 0) throw new Error(`O Tailscale não aceitou publicar na sua rede: ${String(served.stderr || served.stdout || 'sem resposta').trim().slice(0, 300)}`);
   updateVoiceConfig({ celularHost: host });
   success('Pronto. Só os aparelhos da sua conta do Tailscale alcançam este endereço:');

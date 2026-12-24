@@ -94,7 +94,10 @@
       setTimeout(() => { botao.dataset.certeza = ''; botao.textContent = 'Encerrar'; }, 4000);
       return;
     }
-    try { await pedir('/api/encerrar', {}); } catch (err) { mostrarErro(err); }
+    try {
+      const res = await pedir('/api/encerrar', {});
+      if (res?.segundoPlano) $('erro').textContent = 'Parei de ouvir e fico em segundo plano, para o celular poder me chamar. Pode fechar esta janela.';
+    } catch (err) { mostrarErro(err); }
   };
   $('cancelar').onclick = () => pedir('/api/voz', { acao: 'cancelar' }).catch(mostrarErro);
 
@@ -217,6 +220,7 @@
     acoes = info.acoes ?? [];
     comandos = info.comandos ?? [];
     if (info.celular) modoCelular();
+    if (info.computador) window.JarvisApp?.guardarComputador?.(info.computador.mac, info.computador.difusao);
     if (!info.comandos) avisarVersao(); // servidor anterior ao quadro de comandos
     itens.clear();
     lista.replaceChildren();
@@ -227,7 +231,7 @@
   });
   eventos.addEventListener('mensagem', (e) => {
     const m = JSON.parse(e.data);
-    if (falouAqui && m.de === 'jarvis' && !itens.has(m.id)) window.JarvisApp?.falar(m.texto);
+    if ((falouAqui || m.aviso) && m.de === 'jarvis' && !itens.has(m.id)) window.JarvisApp?.falar(m.texto);
     mostrarMensagem(m);
   });
   eventos.addEventListener('mostrar', (e) => {
@@ -235,6 +239,12 @@
     if (tela === 'comandos') abrirComandos();
     else if (tela === 'email') abrirEmail(Number(nome));
     else abrirProjeto(nome);
+  });
+  // Pedido do computador: o aplicativo faz e conta o que aconteceu
+  eventos.addEventListener('celular', (e) => {
+    const { id, acao, alvo } = JSON.parse(e.data);
+    const texto = window.JarvisApp?.fazer ? window.JarvisApp.fazer(acao, alvo) : 'Atualize o aplicativo do celular: jarvis celular instalar.';
+    pedir('/api/celular-resposta', { id, texto }).catch(() => {});
   });
   eventos.addEventListener('fechar', () => window.close());
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
@@ -290,7 +300,13 @@
       botao.textContent = 'Falar';
     };
     gravador.start();
-    botao.textContent = 'Parar e enviar';
+    const fim = Date.now() + GRAVAR_MS;
+    const contar = () => {
+      if (!gravador) return;
+      botao.textContent = `Parar e enviar (${Math.max(0, Math.ceil((fim - Date.now()) / 1000))} s)`;
+      setTimeout(contar, 500);
+    };
+    contar();
   };
 
   $('tela').onclick = () => {

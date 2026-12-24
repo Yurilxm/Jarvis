@@ -10,6 +10,9 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Voz: "quanto de espaço eu tenho" listava tarefas do Jira, e "essa mesma pesquisa com React na frente" abria os comandos.
+- Voz e painel: uma consulta no meio de uma pergunta fazia a pergunta ser esquecida.
+- Celular: parear de novo duplicava o aparelho. `jarvis celular tailscale` abre a página quando falta ativar o Serve.
 - Voz: site e pesquisa abriam sempre no navegador padrão e no Google, ignorando "no Brave" e "no YouTube".
 - Voz: perguntar o código do celular listava tarefas do Jira. Com o cabo, o celular agora conecta sem digitar código.
 - Voz: "leva esse erro para o agente, pra gente corrigir" pegava o erro de outro projeto.
@@ -45,6 +48,12 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- Voz: informações do computador, telas de configuração, modo escuro, print, brilho, dormir, busca de arquivos, lembretes e situação dos testes no GitHub.
+- Voz: vários pedidos na mesma frase. A IA também pode montar até quatro passos, só com ações conhecidas; os que alteram algo perguntam antes.
+- Celular: o computador abre aplicativos nele, faz tocar, vê a bateria e ajusta volume e lanterna. O aplicativo liga o computador pela rede de casa (1.2.0).
+- Painel: com celular pareado, "Encerrar" deixa o Jarvis em segundo plano. `--encerrar` fecha de vez.
+- IA: review, docs, ux e analyze usam o servidor local, trocando de modelo quando um falha. O Gemini direto virou último recurso.
+- IA da voz: se um modelo demora, o próximo é chamado ao mesmo tempo.
 - Aplicativo Android: o mesmo painel no celular, com fala, confirmações e a tela do computador. Pelo cabo USB ou pela rede privada do Tailscale, com pareamento por código.
 - Controle do computador: abrir e fechar programas, jogos, pastas e sites, volume, música, bloquear e desligar.
 - E-mail por voz: achar, ler, tirar da entrada, mandar para a lixeira e desfazer, com confirmação falada.

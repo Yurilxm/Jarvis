@@ -144,6 +144,7 @@ export const showDesktop = ({ run = powershell } = {}) => run('(New-Object -ComO
 export const power = (what, { run = start } = {}) => run('shutdown.exe', what === 'cancelar' ? ['/a'] : [what === 'reiniciar' ? '/r' : '/s', '/t', '60']);
 
 /** Foto da tela, só quando a pessoa pede. Não é gravada em disco. @returns {Promise<Buffer>} JPEG */
+export const launchUri = (uri, { run = start } = {}) => (/^(ms-settings:[a-z-]*|Taskmgr\.exe|control\.exe|devmgmt\.msc)$/.test(uri) ? run('explorer.exe', [uri]) : Promise.resolve(false));
 export async function screenshot({ run = powershell } = {}) {
   const data = await run(`
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing;
