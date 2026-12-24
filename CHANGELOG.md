@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Voz: site e pesquisa abriam sempre no navegador padrão e no Google, ignorando "no Brave" e "no YouTube".
+- Voz: perguntar o código do celular listava tarefas do Jira. Com o cabo, o celular agora conecta sem digitar código.
 - Voz: "leva esse erro para o agente, pra gente corrigir" pegava o erro de outro projeto.
 - Voz: "sim, pode abrir o agente nesse projeto" não valia como confirmação. No painel, "sim" escrito também responde à pergunta.
 - Voz: perguntar se a extensão foi instalada caía no check-up, na quarentena ou em "não entendi".

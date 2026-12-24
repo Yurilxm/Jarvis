@@ -3,6 +3,7 @@ import { extensionRequest, mailRequest } from '../../src/email/requests.js';
 import { pcRequest } from '../../src/pc/requests.js';
 import { closeApp, findApp, findFolder, launchApp } from '../../src/pc/apps.js';
 import { handleText } from '../../src/voice/handlers.js';
+import { findBrowser, forgetWeb, openWeb, webRequest } from '../../src/pc/web.js';
 import { forgetMail } from '../../src/voice/mail.js';
 import { NOT_LINKED, parseAssistantReply } from '../../src/voice/assistant.js';
 import { parseConfirmation } from '../../src/voice/session.js';
@@ -18,7 +19,7 @@ const base = (over = {}) => ({
   mail: { load: () => items, installed: () => 'ativa', failure: async (f) => ({ registro: f.repo }), localProject: async (f, ps) => ps.find((p) => p.name === f.repo) }, ...over,
 });
 const pc = () => ({ windows: true, listApps: async () => [{ nome: 'Steam', appId: 's' }, { nome: 'VALORANT', arquivo: 'v.lnk' }], launchApp: jest.fn(async () => true), openFolder: jest.fn(async () => true), openUrl: jest.fn(async () => true), power: jest.fn(async () => true), closeApp: jest.fn(async () => 1), mediaKey: jest.fn(), setVolume: jest.fn(), lockScreen: jest.fn(async () => true), showDesktop: jest.fn() });
-beforeEach(() => { spoken = []; forgetMail(); jest.spyOn(console, 'log').mockImplementation(() => {}); });
+beforeEach(() => { spoken = []; forgetMail(); forgetWeb(); jest.spyOn(console, 'log').mockImplementation(() => {}); });
 
 test('o erro levado ao agente é o do e-mail que acabou de ser achado', async () => {
   await handleText('Jarvis, você consegue achar o e-mail que deu problema lá do GitHub no projeto Chess Coach?', base());
@@ -70,10 +71,9 @@ test('último e-mail e tradução têm resposta própria, sem passar pela IA', a
 
 test('abre programa, jogo, pasta e site pelo nome, inclusive ouvido errado', async () => {
   const p = pc();
-  for (const t of ['Abre a Steam', 'abre o jogo Valorante', 'abre a pasta downloads pra mim', 'abre a pasta nick site', 'abre o YouTube']) await handleText(t, base({ pc: p }));
+  for (const t of ['Abre a Steam', 'abre o jogo Valorante', 'abre a pasta downloads pra mim', 'abre a pasta nick site']) await handleText(t, base({ pc: p }));
   expect(p.launchApp.mock.calls.map(([a]) => a.nome)).toEqual(['Steam', 'VALORANT']);
   expect(p.openFolder.mock.calls.map(([f]) => f.nome)).toEqual(['Downloads', 'Nick_site']);
-  expect(p.openUrl).toHaveBeenCalledWith('https://www.youtube.com');
 });
 
 test('desligar o computador pergunta antes; sem o "sim", nada acontece', async () => {
@@ -99,4 +99,39 @@ test('o nome falado nunca vira caminho nem comando', async () => {
   await closeApp('x*"; calc', { run: ps });
   expect(ps.mock.calls[0][0]).not.toContain('calc');
   expect(ps.mock.calls[0][1].JARVIS_ALVO).toBe('x"; calc');
+});
+
+test('site e pesquisa vão para o navegador e o site que a pessoa disse', async () => {
+  const open = jest.fn(async () => true);
+  const prefer = jest.fn();
+  const opts = base({ web: { open, prefer, find: () => 'x' } });
+  const go = async (t) => { await handleText(t, opts); return open.mock.calls.at(-1); };
+  const search = 'https://www.youtube.com/results?search_query=react%20martim%20m%C3%BAsica%20inglaterra';
+  expect(await go('Tá, agora entra no YouTube lá no Brave.')).toEqual(['https://www.youtube.com', { navegador: 'brave' }]);
+  expect(await go('Eu falei no Brave, não no Chrome.')).toEqual(['https://www.youtube.com', { navegador: 'brave' }]);
+  expect(prefer).toHaveBeenCalledWith('brave');
+  expect((await go('Pesquisa pra mim lá no YouTube. Bota assim: react martim música inglaterra.'))[0]).toBe(search);
+  expect((await go('Eu quero que você faça essa pesquisa no YouTube pra mim, não no Chrome.'))[0]).toBe(search);
+  expect(open).toHaveBeenCalledTimes(4);
+  expect(opts.interpret).not.toHaveBeenCalled();
+});
+
+test('sem navegador na frase usa o preferido; só abre https', async () => {
+  const run = jest.fn(async () => true);
+  const fallback = jest.fn(async () => true);
+  const find = (id) => (id === 'brave' ? 'brave.exe' : null);
+  await openWeb('https://x.com/a', { preferred: 'brave', find, run, fallback });
+  expect(run).toHaveBeenCalledWith('brave.exe', ['https://x.com/a']);
+  await openWeb('https://x.com/a', { find, run, fallback, preferred: null });
+  expect(fallback).toHaveBeenCalledTimes(1);
+  expect(await openWeb('file:///c:/x', { preferred: 'brave', find, run, fallback })).toBe(false);
+  expect(findBrowser('constructor')).toBeNull();
+});
+
+test.each(['procura o e-mail do YouTube', 'acha o erro do GitHub', 'não abre o YouTube', 'abre o PR do projeto no GitHub', 'pesquisa o clima no Google', 'abre o Brave'])('não é pedido de site: %s', (t) => expect(webRequest(t)).toBeNull());
+
+test('perguntar o código do celular conecta o celular, não lista tarefas', async () => {
+  const system = jest.fn(async () => ({ ok: true, speech: 'ok' }));
+  await handleText('Qual é o código que eu tenho que colocar aqui no meu telefone para conectar com você?', base({ system }));
+  expect(system).toHaveBeenCalledWith('celular-parear');
 });

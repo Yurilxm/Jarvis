@@ -660,6 +660,7 @@ Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha 
 Por voz, no painel ou pelo celular:
 
 - **Abrir e fechar:** "abre a Steam", "abre o jogo Terraria", "abre o YouTube", "fecha o Brave". Só abre o que o Windows e a Steam já listam; o nome falado nunca vira caminho nem comando. Fechar é como clicar no X: o programa ainda pergunta se quer salvar.
+- **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
 - **Som e música:** "aumenta o volume", "volume em 30", "tira o som", "próxima música", "pausa a música".
 - **Computador:** "bloqueia o computador", "minimiza tudo". Desligar e reiniciar perguntam antes e dão um minuto: "cancela o desligamento".

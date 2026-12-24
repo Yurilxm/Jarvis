@@ -6,9 +6,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -37,6 +39,7 @@ class MainActivity : Activity() {
     private var vozPronta = false
     private var origem: String? = null
     private var falhou = false
+    private var recemPareado = false
     private var pedidoMicrofone: PermissionRequest? = null
     private val preferencias by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
 
@@ -59,10 +62,28 @@ class MainActivity : Activity() {
             if (rede == null) aviso.text = "Esse não é um endereço do Tailscale. Ele termina em .ts.net e aparece no computador com: jarvis celular tailscale"
             else conectar(rede)
         }
+        if (parearPeloCabo(intent)) return
         preferencias.getString("origem", null)?.let {
             if (it != Endereco.CABO) campo.setText(it.removePrefix("https://"))
             conectar(it)
         }
+    }
+
+    override fun onNewIntent(novo: Intent) {
+        super.onNewIntent(novo)
+        parearPeloCabo(novo)
+    }
+
+    /**
+     * O computador abre o aplicativo pelo cabo já com o código. Outro aplicativo
+     * também poderia mandar um, mas ele só serve se o computador o gerou agora.
+     */
+    private fun parearPeloCabo(pedido: Intent): Boolean {
+        val codigo = pedido.getStringExtra("codigo")?.takeIf { Regex("^[0-9]{6}$").matches(it) } ?: return false
+        pedido.removeExtra("codigo")
+        recemPareado = true
+        conectar(Endereco.CABO, "#codigo=$codigo&nome=${Uri.encode(Build.MODEL)}")
+        return true
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -93,6 +114,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (falhou || !Endereco.mesmaOrigem(url, origem)) return
+                CookieManager.getInstance().flush() // senão, fechar logo depois perderia o pareamento
                 preferencias.edit().putString("origem", origem).apply()
                 conexao.visibility = View.GONE
                 pagina.visibility = View.VISIBLE
@@ -115,11 +137,11 @@ class MainActivity : Activity() {
         if (codigo == MICROFONE && respostas.firstOrNull() == PackageManager.PERMISSION_GRANTED) pedido.grant(pedido.resources) else pedido.deny()
     }
 
-    private fun conectar(destino: String) {
+    private fun conectar(destino: String, dados: String = "") {
         origem = destino
         falhou = false
         aviso.text = "Conectando…"
-        pagina.loadUrl("$destino/celular") // já pareado, o painel abre direto
+        pagina.loadUrl("$destino/celular$dados") // já pareado, o painel abre direto
     }
 
     private fun desconectado() {
@@ -142,7 +164,11 @@ class MainActivity : Activity() {
     /** Ao voltar ao aplicativo, o canal de mensagens pode ter caído. */
     override fun onRestart() {
         super.onRestart()
-        origem?.let { conectar(it) }
+        // onNewIntent vem logo depois e pode trazer um código; recarregar em seguida o cancelaria
+        pagina.post {
+            if (!recemPareado) origem?.let { conectar(it) }
+            recemPareado = false
+        }
     }
 
     override fun onStop() {

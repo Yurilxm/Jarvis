@@ -151,7 +151,7 @@ describe('ícones, README e janela', () => {
     expect(server.show({ tela: 'readme', nome: 'outro' })).toBe(false);
     const windows = (token) => fetch(`${base}/interno/janelas`, { method: 'POST', body: '{"fechar":true}', headers: { 'content-type': 'application/json', 'x-jarvis-token': token } });
     expect((await windows('errado')).status).toBe(403);
-    expect(await (await windows(eventToken)).json()).toEqual({ abertas: 0 });
+    expect(await (await windows(eventToken)).json()).toEqual({ abertas: 0, celulares: 0 });
     await server.close();
   });
 });

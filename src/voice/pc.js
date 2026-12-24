@@ -1,8 +1,8 @@
 import { closeApp, findApp, findFolder, launchApp, listApps, lockScreen, mediaKey, openFolder, power, setVolume, showDesktop } from '../pc/apps.js';
-import { openUrl } from './open-url.js';
+import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, mediaKey, setVolume, lockScreen, showDesktop, power, openUrl, windows: process.platform === 'win32' };
+const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, mediaKey, setVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 const STEP = 5; // 10%
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
@@ -48,6 +48,9 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   const found = findApp(r.alvo, await d.listApps());
   if (found.length === 1) return (await d.launchApp(found[0])) ? say(`Abrindo ${found[0].nome}.`) : say(`Não consegui abrir ${found[0].nome}.`, 'error');
   if (found.length > 1) return say(`Achei mais de um: ${found.slice(0, 4).map((a) => a.nome).join(', ')}. Qual deles?`);
-  if (/^((google )?chrome|navegador|internet)$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say(r.alvo.endsWith('chrome') ? 'Não achei o Chrome neste computador. Abri o seu navegador padrão.' : 'Abri o navegador.');
+  // O Windows nem sempre lista o navegador, mesmo instalado
+  const navegador = r.alvo.match(/^(?:google |microsoft )?(chrome|brave|edge|opera|firefox)(?: gx)?$/)?.[1];
+  if (navegador && d.browser(navegador) && await d.openUrl('https://www.google.com', { navegador })) return say(`Abri o ${capital(navegador)}.`);
+  if (/^(navegador|internet)$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say('Abri o navegador.');
   return say(`Não achei ${capital(r.alvo)} neste computador.`);
 }

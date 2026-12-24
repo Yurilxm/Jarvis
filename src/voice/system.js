@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { startFcc, stopFcc, fccStatus } from '../ai/fcc.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
 import { diagnose, openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
+import { connectPhone } from '../phone/connect.js';
 import { closePanelWindow } from '../painel/link.js';
 
 const CLOSE_WAIT_MS = 8000;
@@ -25,7 +26,7 @@ function prepareExtension() {
   if (process.platform === 'win32') spawn('explorer.exe', [`/select,"${xpi}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
 }
 
-const DEFAULTS = { diagnose, prepareExtension, mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
+const DEFAULTS = { connect: () => connectPhone(), diagnose, prepareExtension, mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
 
 const ACTIONS = {
   'thunderbird-open': async (d) => {
@@ -36,6 +37,13 @@ const ACTIONS = {
     d.prepareExtension();
     d.openMail({ visible: true });
     return 'Preparei tudo e abri o Thunderbird e a pasta com o arquivo. Agora arraste o único arquivo dessa pasta que se chama jarvis-quarentena para dentro da janela de Extensões e temas do Thunderbird e clique em Adicionar.';
+  },
+  'celular-parear': async (d) => {
+    const { estado, codigo } = await d.connect();
+    if (estado === 'conectado') return 'Pronto, o celular está conectado.';
+    if (estado === 'permitir') return 'O celular está esperando você tocar em Permitir na tela dele. Depois me peça de novo.';
+    if (estado === 'painel') return 'O painel precisa estar aberto. Diga: abre o painel, e depois: conecta meu celular.';
+    return `O código é ${codigo.split('').join(' ')}. Digite no aplicativo do celular. Vale por dois minutos.`;
   },
   'extension-status': async (d) => {
     const steps = d.diagnose();

@@ -4,9 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPhoneboxEnabled, PHONEBOX_URL, pushTest } from '../phonebox.js';
 import { openPanel } from '../painel/launch.js';
-import { pairPhone, readPanelLink } from '../painel/link.js';
+import { readPanelLink } from '../painel/link.js';
 import { listPhones, removePhone } from '../painel/phones.js';
 import { installApk, linkCable, listDevices, unlinkCable } from '../phone/adb.js';
+import { connectPhone } from '../phone/connect.js';
 import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, success, warn, dim, blank, chalk } from '../ui.js';
 
@@ -27,14 +28,16 @@ async function cable() {
 }
 
 async function pair() {
-  let pairing = await pairPhone();
-  if (!pairing) {
+  let result = await connectPhone({ port: port() });
+  if (result.estado === 'painel') {
     info('Abrindo o painel...');
     await openPanel();
-    pairing = await pairPhone();
+    result = await connectPhone({ port: port() });
   }
-  if (!pairing) throw new Error('O painel não respondeu. Rode: jarvis painel --abrir');
-  printBox(chalk.bold(`${pairing.codigo.slice(0, 3)} ${pairing.codigo.slice(3)}`), { title: 'código do celular', borderColor: 'green' });
+  if (result.estado === 'permitir') throw new Error('O celular está esperando você tocar em Permitir na tela dele. Depois rode de novo.');
+  if (result.estado === 'conectado') return success('Celular conectado.');
+  if (!result.codigo) throw new Error('O painel não respondeu. Rode: jarvis painel --abrir');
+  printBox(chalk.bold(`${result.codigo.slice(0, 3)} ${result.codigo.slice(3)}`), { title: 'código do celular', borderColor: 'green' });
   info('Digite no aplicativo do celular em até 2 minutos. Vale uma vez.');
 }
 
@@ -59,7 +62,7 @@ async function install(argv) {
   if (ready.length > 1) throw new Error('Há mais de um aparelho conectado. Deixe só o que vai usar.');
   info('Instalando no celular...');
   await installApk(APK, ready[0].serial);
-  success('Aplicativo instalado e aberto.');
+  success('Aplicativo instalado.');
   await cable();
   await pair();
 }

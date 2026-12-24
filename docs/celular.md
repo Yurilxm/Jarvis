@@ -8,8 +8,8 @@ O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird 
 
 1. No celular: **Configurações > Sobre o telefone**, toque 7 vezes em **Número da versão**. Depois, em **Opções do desenvolvedor**, ligue **Depuração USB**.
 2. Conecte o cabo e toque em **Permitir** no celular.
-3. No computador: `jarvis celular instalar`. Ele gera o aplicativo, instala, abre e mostra um código.
-4. No aplicativo, toque em **Usar cabo USB** e digite o código.
+3. No computador: `jarvis celular instalar`. Ele gera o aplicativo, instala, abre e conecta sozinho, sem digitar código.
+4. Se não conectar, ele mostra um código: no aplicativo, toque em **Usar cabo USB** e digite. Também dá para dizer "Jarvis, conecta meu celular".
 
 É preciso ter o JDK 17 e o Android SDK no computador, os mesmos do Veto. Depois, com o cabo conectado e o painel aberto, a ligação volta sozinha. Para parar: `jarvis celular sem-cabo`.
 

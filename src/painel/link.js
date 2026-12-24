@@ -52,6 +52,9 @@ export const showInPanel = async (what) => Boolean((await callPanel('/interno/mo
 /** Quantas janelas do painel estão abertas. @returns {Promise<number|null>} null se não deu para saber */
 export const panelWindows = async () => (await callPanel('/interno/janelas', {}))?.abertas ?? null;
 
+/** Quantos celulares estão com o painel aberto agora. */
+export const panelPhones = async () => (await callPanel('/interno/janelas', {}))?.celulares ?? 0;
+
 /** Fecha a janela, não o painel: a escuta continua. @returns {Promise<boolean>} */
 export async function closePanelWindow({ waitMs = 3000 } = {}) {
   if ((await callPanel('/interno/janelas', { fechar: true })) === null) return false;

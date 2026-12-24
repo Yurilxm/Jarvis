@@ -21,7 +21,8 @@ const call = (args, timeout = 15000) => new Promise((resolve, reject) => {
 
 /** @returns {{ serial: string, estado: 'device'|'unauthorized'|'offline' }[]} */
 export const parseDevices = (out) => out.split(/\r?\n/).slice(1).map((l) => l.match(/^(\S+)\s+(device|unauthorized|offline)\b/)).filter(Boolean).map((m) => ({ serial: m[1], estado: m[2] }));
-export const listDevices = async ({ run = call } = {}) => parseDevices(await run(['devices']));
+/** Só aparelhos de verdade: emuladores ficam de fora. */
+export const listDevices = async ({ run = call } = {}) => parseDevices(await run(['devices'])).filter((d) => !d.serial.startsWith('emulator-'));
 
 /** @returns {Promise<number>} quantos aparelhos ficaram ligados */
 export async function linkCable(port, { run = call } = {}) {
@@ -33,7 +34,15 @@ export const unlinkCable = async ({ run = call } = {}) => {
   for (const { serial, estado } of await listDevices({ run })) if (estado === 'device') await run(['-s', serial, 'reverse', '--remove', `tcp:${PHONE_PORT}`]).catch(() => {});
 };
 
+const APP = 'com.jarvis.celular';
+export const appInstalled = async (serial, { run = call } = {}) => (await run(['-s', serial, 'shell', 'pm', 'list', 'packages', APP])).split(/\r?\n/).includes(`package:${APP}`);
+
+/** Abre o aplicativo e entrega o código, sem ninguém digitar. */
+export function openApp(serial, codigo, { run = call } = {}) {
+  if (!/^\d{6}$/.test(codigo)) throw new Error('Código inválido.');
+  return run(['-s', serial, 'shell', 'am', 'start', '-n', `${APP}/.MainActivity`, '--es', 'codigo', codigo]);
+}
+
 export async function installApk(apk, serial, { run = call } = {}) {
   await run(['-s', serial, 'install', '-r', apk], 120000);
-  await run(['-s', serial, 'shell', 'am', 'start', '-n', 'com.jarvis.celular/.MainActivity']);
 }

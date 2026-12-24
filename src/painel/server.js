@@ -161,7 +161,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {
         if (body.fechar === true) broadcast('fechar', {}, (phone) => !phone);
-        return json(res, 200, { abertas: windows() });
+        return json(res, 200, { abertas: windows(), celulares: streams.size - windows() });
       }
       return json(res, 200, url.pathname === '/interno/foco' ? { email: focus() } : { visto: show(body) });
     }

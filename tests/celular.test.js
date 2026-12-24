@@ -105,9 +105,21 @@ test('o celular fala e vê a tela, mas não encerra o painel', async () => {
 });
 
 test('cabo: liga cada aparelho autorizado, só no endereço local', async () => {
-  const run = jest.fn(async (a) => (a[0] === 'devices' ? 'List of devices attached\r\nAAA\tdevice\r\nBBB\tunauthorized\r\n\r\n' : ''));
+  const run = jest.fn(async (a) => (a[0] === 'devices' ? 'List of devices attached\r\nAAA\tdevice\r\nBBB\tunauthorized\r\nemulator-5554\tdevice\r\n\r\n' : ''));
   expect(await adb.linkCable(5050, { run })).toBe(1);
   expect(run.mock.calls[1][0]).toEqual(['-s', 'AAA', 'reverse', 'tcp:4747', 'tcp:5050']);
+});
+
+test('com cabo e aplicativo, o código vai sozinho; sem cabo, é mostrado', async () => {
+  const { connectPhone } = await import('../src/phone/connect.js');
+  const open = jest.fn();
+  const d = { devices: async () => [{ serial: 'AAA', estado: 'device' }], link: jest.fn(), hasApp: async () => true, open, pair: async () => ({ codigo: '012345' }), phones: async () => 1, useCable: jest.fn() };
+  expect(await connectPhone(d)).toEqual({ estado: 'conectado' });
+  expect(open).toHaveBeenCalledWith('AAA', '012345');
+  expect(await connectPhone({ ...d, devices: async () => [] })).toEqual({ estado: 'codigo', codigo: '012345' });
+  expect(await connectPhone({ ...d, phones: async () => 0, waitMs: 0 })).toEqual({ estado: 'codigo', codigo: '012345' });
+  expect((await connectPhone({ ...d, devices: async () => [{ serial: 'A', estado: 'unauthorized' }] })).estado).toBe('permitir');
+  expect(() => adb.openApp('AAA', '1; reboot', { run: jest.fn() })).toThrow('inválido');
 });
 
 test('o áudio só entra no ffmpeg como WebM, sem abrir outros arquivos', async () => {

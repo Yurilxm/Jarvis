@@ -10,8 +10,8 @@ android {
         applicationId = "com.jarvis.celular"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
 
     buildTypes {

@@ -1313,9 +1313,8 @@ export const SIMPLE_INTENTS = [
   },
   {
     id: 'celular-parear',
-    argv: ['celular', 'parear'],
-    description: 'Mostra o código para conectar um celular',
-    window: true,
+    argv: ['__system__', 'celular-parear'],
+    description: 'Conecta o celular, ou diz o código para digitar nele',
     phrases: ['conecta meu celular', 'conectar meu celular', 'conecta o celular', 'parear o celular', 'pareia meu celular', 'conecta meu telefone', 'conectar meu telefone', 'codigo do celular'],
   },
   {
