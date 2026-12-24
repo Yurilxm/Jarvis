@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { confirm } from "@inquirer/prompts";
-import { matchIntent, tokenize } from "./intentMatcher.js";
+import { matchIntent, normalize, stripPoliteness, stripWakeWord, tokenize } from "./intentMatcher.js";
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from "./intents.js";
 import { getVoiceConfigPath, readRuntimeVoiceConfig } from "./config.js";
 import { speakTextControllable } from "./sound.js";
@@ -16,6 +16,11 @@ import { describeResult, extractListItems } from "./tts-summaries.js";
 import { getProjectConfig } from "../config/project.js";
 import { copyToClipboard } from "../transcribe/clipboard.js";
 import { openUrl } from "./open-url.js";
+import { emailCard } from "../painel/cards.js";
+import { panelEmail, showInPanel } from "../painel/link.js";
+import { projectDetails, readReadme } from "../workspace/details.js";
+import { findMention } from "../workspace/mention.js";
+import { listWorkspace } from "../workspace/projects.js";
 import { interpretWithAI, isAssistantEnabled, needsConfirmation, rememberTurn } from "./assistant.js";
 import {
   printBox,
@@ -116,6 +121,103 @@ async function searchWeb(query, speak, open) {
   return ok ? "done" : "error";
 }
 
+const PROJECTS_TTL_MS = 60 * 1000;
+let projectsCache = { at: 0, list: [] };
+
+/** Projetos da pasta de trabalho, relidos a cada minuto. */
+export function workspaceProjects(now = Date.now()) {
+  if (now - projectsCache.at > PROJECTS_TTL_MS) {
+    let list = [];
+    try { list = listWorkspace(); } catch { /* sem pasta de projetos: a voz segue sem os nomes */ }
+    projectsCache = { at: now, list };
+  }
+  return projectsCache.list;
+}
+
+/** O comando roda no projeto citado, sem gravar histórico nele nem mandar a checagem à IA. */
+function inProject(match, project) {
+  if (match.argv[0].startsWith("__")) return { ...match, project };
+  const extra = ["--no-sync", ...(match.intent === "check" || match.intent === "context" ? ["--sem-ia"] : [])];
+  return { ...match, project, argv: [...match.argv, ...extra] };
+}
+
+function confirmQuestion(match) {
+  const what = (match.description || match.argv.join(" ")).replace(/\s*\(.*\)\s*$/, "") + (match.arg ? `, ${match.arg}` : "") + (match.project ? `, no projeto ${match.project.name}` : "");
+  return `Entendi: ${what}. Posso fazer?`;
+}
+
+/**
+ * Resposta que só troca o alvo de uma ação ainda não aceita: "Pode, é no
+ * projeto X". Volta a perguntar, porque o "pode" valia para outro projeto.
+ * @returns {{ question: string, match: object }|null}
+ */
+export function retarget(text, pending, projects = workspaceProjects()) {
+  const { project, text: rest } = findMention(text, projects);
+  if (!project || pending.project?.path === project.path) return null;
+  if (tokenize(rest).some((t) => !/^(pode|sim|nao|quero|claro|ok|isso|eh|la|faz|certo|confirmo)$/.test(t))) return null;
+  const { project: _old, ...base } = pending;
+  const match = inProject({ ...base, argv: base.argv.filter((a) => a !== "--no-sync" && a !== "--sem-ia") }, project);
+  return { match, question: confirmQuestion(match) };
+}
+
+const currentProject = (cwd) => ({ name: path.basename(cwd), path: cwd });
+
+async function speakReadme(project, speak) {
+  const readme = readReadme(project.path);
+  if (!readme?.summary) {
+    await speak(`O projeto ${project.name} não tem README, ou ele está vazio.`);
+    return "done";
+  }
+  await speak(`README do ${project.name}. ${readme.summary}`, { maxChars: 700 });
+  return "done";
+}
+
+async function speakProject(project, speak, show) {
+  const d = await projectDetails(project);
+  const shown = await show({ tela: "projeto", nome: project.name });
+  const last = d.commits[0];
+  await speak([
+    `${project.name}: ${d.branch ? `branch ${d.branch}` : "não consegui ler o git"}`,
+    d.alteracoes ? `${d.alteracoes} ${d.alteracoes === 1 ? "arquivo alterado" : "arquivos alterados"}` : "sem alterações",
+    ...(last ? [`último commit: ${last.titulo}`] : []),
+  ].join(", ") + "." + (shown ? " Abri os detalhes no painel." : ""));
+  return "done";
+}
+
+const SPOKEN_EMAILS = 3;
+
+/** Lê remetente e assunto dos importantes. Fica neste computador: nada vai para a IA. */
+async function speakEmails(speak, load) {
+  let card;
+  try {
+    card = await load();
+  } catch (err) {
+    await speak(`Não consegui ler os e-mails. ${err.message}`);
+    return "error";
+  }
+  if (card.total === 0) {
+    await speak("Você não tem e-mails não lidos.");
+    return "done";
+  }
+  const n = card.contagem.importante;
+  const count = `Você tem ${card.total} ${card.total === 1 ? "e-mail não lido" : "e-mails não lidos"}`;
+  const recent = card.importantes.slice(0, SPOKEN_EMAILS).map((m) => `${m.de}: ${m.assunto}`);
+  await speak(n === 0 ? `${count}. Nenhum parece importante.` : `${count}, e ${n} ${n === 1 ? "parece importante" : "parecem importantes"}. ${recent.length > 1 ? "Os mais recentes" : "É este"}: ${recent.join("; ")}.`, { maxChars: 600 });
+  return "done";
+}
+
+/** Abre a janela em que a pessoa digita a confirmação. A voz sozinha nunca move. */
+async function removeEmail(speak, focus, openWindow, cwd) {
+  const uid = await focus();
+  if (!Number.isInteger(uid)) {
+    await speak("Não sei qual e-mail. Abra ele no painel, em Importantes sem ler, e peça de novo.");
+    return "done";
+  }
+  const { ok } = openWindow(["email", "quarentena", "--mensagem", String(uid), "--confirmar"], cwd, "new-window");
+  await speak(ok ? "Abri uma janela com esse e-mail. Para tirar da entrada, digite mover nela." : "Não consegui abrir a janela de confirmação.");
+  return ok ? "done" : "error";
+}
+
 /** Abre o comando em uma janela visível. */
 export function openInWindow(argv, cwd, mode) {
   cleanupOldScripts();
@@ -138,13 +240,16 @@ export async function executeIntent(match, opts = {}) {
   const {
     speak = speakAndWait,
     signal,
-    cwd = process.cwd(),
     hasTerminal = Boolean(process.stdin.isTTY),
     run = runJarvisCommand,
     openWindow = openInWindow,
     open = openUrl,
     copy = copyToClipboard,
+    show = showInPanel,
+    focus = panelEmail,
+    emails = emailCard,
   } = opts;
+  const cwd = match.project?.path ?? opts.cwd ?? process.cwd();
   const cfg = readRuntimeVoiceConfig();
   const outputMode = cfg.voiceOutputMode || "same-terminal";
   const command = "jarvis " + argv.join(" ");
@@ -153,14 +258,22 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__pause__") return { action: "pause", intent };
   if (argv[0] === "__search__") return { action: await searchWeb(argv[1], speak, open), intent };
   if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
+  if (argv[0] === "__emails__") return { action: await speakEmails(speak, emails), intent };
+  if (argv[0] === "__remove_email__") return { action: await removeEmail(speak, focus, openWindow, cwd), intent };
+  if (argv[0] === "__readme__") return { action: await speakReadme(match.project ?? currentProject(cwd), speak), intent };
+  if (argv[0] === "__project__") return { action: await speakProject(match.project ?? currentProject(cwd), speak, show), intent };
   if (argv[0] === "__presence__") {
     await speak("Estou aqui. Pode falar.");
     return { action: "done", intent };
   }
   if (argv[0] === "help") {
-    const { printCatalogBoxes } = await import("../commands/menu.js");
-    printCatalogBoxes();
-    await speak("Posso ver o status, listar tarefas e PRs, revisar código, gerar relatórios e mais. A lista completa está na tela.");
+    if (await show({ tela: "comandos" })) {
+      await speak("Abri a lista de comandos no painel. Lá você pode buscar, copiar e executar.");
+    } else {
+      const { printCatalogBoxes } = await import("../commands/menu.js");
+      printCatalogBoxes();
+      await speak("A lista fica no painel, no botão Comandos. Para abrir, diga: abre o painel.");
+    }
     return { action: "done", intent };
   }
 
@@ -199,7 +312,7 @@ export async function executeIntent(match, opts = {}) {
   let notice = Promise.resolve();
   const noticeTimer = cfg.slowNotice === false
     ? null
-    : setTimeout(() => { notice = Promise.resolve(speak("Tá rodando, um instante.")).catch(() => {}); }, opts.slowNoticeMs ?? SLOW_NOTICE_MS);
+    : setTimeout(() => { notice = Promise.resolve(speak("Tá rodando, um instante.", { bargeIn: false })).catch(() => {}); }, opts.slowNoticeMs ?? SLOW_NOTICE_MS);
 
   let result;
   try {
@@ -251,6 +364,9 @@ export function buildListSpeech(items) {
   return rest > 0 ? `${spoken} E mais ${rest}, que estão na janela.` : spoken;
 }
 
+/** O que sobra de "abre o projeto X", "como está o projeto X", "é o projeto X". */
+const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entrar|sobre|fala|fale|falar|detalhes|resumo|o que e|o que tem|como (esta|ta|anda)|me (fala|conta)( sobre)?|vai|ir)( (para|pra|em|sobre|o|a))?)?$/;
+
 /**
  * Reconhece o comando na frase e executa (padrao), pergunta (confirm) ou só
  * mostra (simulação).
@@ -269,6 +385,9 @@ export function buildListSpeech(items) {
  *   onOutput?: (command: string, lines: string[]) => void,
  *   confirmed?: object,
  *   interpret?: typeof interpretWithAI,
+ *   projects?: { name: string, path: string }[],
+ *   show?: typeof showInPanel,
+ *   focus?: typeof panelEmail,
  * }} [opts] - `confirmed`: ação já aceita pela pessoa, vinda de um "confirm"
  * @returns {Promise<HandleResult>}
  */
@@ -278,7 +397,20 @@ export async function handleText(text, opts = {}) {
   const projectKey = getProjectConfig("jira.projectKey") || undefined;
   const speak = opts.speak || speakAndWait;
   const cfg = readRuntimeVoiceConfig();
+  const mention = findMention(stripWakeWord(text), opts.projects ?? workspaceProjects());
+  if (mention.ambiguous) {
+    await speak(`Mais de um projeto combina: ${mention.ambiguous.map((p) => p.name).join(", ")}. Diga o nome completo.`);
+    return { action: "done", intent: "project-ambiguous" };
+  }
+  const { project } = mention;
+  if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
+  if (project && !match.intent && PROJECT_QUESTION.test(normalize(stripPoliteness(text)))) match = matchIntent("detalhes do projeto");
+  // Rodar no projeto errado seria pior que não rodar
+  if (mention.unknown && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
+    await speak(`Não achei o projeto ${mention.unknown}. Diga: meus projetos, para ver a lista.`);
+    return { action: "done", intent: "project-unknown" };
+  }
 
   // Palavra-chave solta é palpite, não frase pronta: a IA decide, e o palpite
   // fica de reserva para quando ela não estiver disponível.
@@ -294,6 +426,7 @@ export async function handleText(text, opts = {}) {
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.match) match = reply.match;
+    else if (project && !match.intent) match = matchIntent("detalhes do projeto");
     if (reply?.error) {
       dim("[voz] IA indisponível: " + reply.error);
       if (!match.intent) {
@@ -302,6 +435,8 @@ export async function handleText(text, opts = {}) {
       }
     }
   }
+
+  if (match.intent && project) match = inProject(match, project);
 
   if (!match.intent) {
     dim("[voz] Nenhum comando reconhecido.");
@@ -336,8 +471,7 @@ export async function handleText(text, opts = {}) {
     dim("  (modo simulacao - use --run para executar o comando de verdade)");
     return { action: "none", intent: match.intent };
   } else if (needsConfirmation(match)) {
-    const what = (match.description || match.argv.join(" ")).replace(/\s*\(.*\)\s*$/, "") + (match.arg ? `, ${match.arg}` : "");
-    const question = `Entendi: ${what}. Posso fazer?`;
+    const question = confirmQuestion(match);
     const hasTerminal = opts.hasTerminal ?? Boolean(process.stdin.isTTY);
     if (!hasTerminal) return { action: "confirm", intent: match.intent, match, question };
     if (!(await confirm({ message: question, default: false }))) {

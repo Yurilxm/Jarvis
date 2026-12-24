@@ -191,3 +191,19 @@ form .erro:not(:empty) { margin-top: 6px; }
 .acoes-projeto span { color: var(--suave); font-size: 14px; font-weight: 400; }
 @keyframes entra { from { transform: translateX(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #gaveta[open] { animation: none; } }
+
+/* ─── Quadro de comandos e detalhes do projeto ─── */
+.versao { margin: 0 12px 12px; padding: 10px 16px; border: 1px solid var(--alerta, #ff7a66); color: var(--tinta); }
+.secao { margin-top: 22px; }
+.secao h3 { margin-bottom: 8px; font: 600 16px/1.4 var(--numeros); color: var(--sinal); }
+.secao h3::first-letter { text-transform: uppercase; }
+.resumo { margin: 0; padding: 0; border: 0; }
+.linhas li, .comandos li { padding: 8px 0; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+.linhas span, .linhas small { display: block; }
+.linhas small, .comandos span { color: var(--suave); font-size: 14px; }
+.comandos li { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.comandos code { display: block; color: var(--tinta); font-size: 14px; }
+.comandos .botoes { display: flex; flex: none; gap: 8px; }
+.comandos .botoes button { min-height: 36px; padding: 6px 12px; margin: 0; }
+#busca { width: 100%; margin: 4px 0 0; }
+@media (max-width: 560px) { .comandos li { display: block; } .comandos .botoes { margin-top: 8px; } }

@@ -10,6 +10,10 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Quarentena: com o Thunderbird fechado, o `--confirmar` oferece abri-lo e espera a extensão. O `--status` não diz mais "pronto" com base em contato antigo.
+- Painel: aberto antes de uma atualização, dava erro ao abrir e-mails. Agora avisa e é reaberto pelo `--abrir`.
+- Leitura de e-mail continua funcionando logo depois de o Thunderbird compactar a pasta.
+- Voz: "quais e-mails eu tenho?" mostrava tarefas do Jira, e o nome do projeto na frase era ignorado.
 - Quarentena: a confirmação aceita `mover` em maiúsculas ou minúsculas e mostra o resultado.
 - `jarvis ia` e `jarvis agente` explicam por que o `fcc-server` está parado; o agente oferece iniciá-lo.
 - IA local: endereço sem `/v1` dava erro 404, e modelo vazio não funcionava.
@@ -28,6 +32,11 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- Painel: quadro de comandos e detalhes do projeto (README, branches e commits).
+- Voz: falar por cima interrompe a fala.
+- Voz: nomes dos projetos reconhecidos pelo som e comandos no projeto citado.
+- Voz: e-mails, README e "tira esse e-mail da entrada" em linguagem natural.
+- `jarvis projeto <nome> detalhes`.
 - Painel: ler os e-mails importantes, ações por projeto e botão para iniciar o servidor de IA.
 - `jarvis projeto`, `jarvis check --sem-ia` e `jarvis ia servidor automatico`.
 - `jarvis celular`: envio opcional de contagens ao PhoneBox, desligado por padrão.

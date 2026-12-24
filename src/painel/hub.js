@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
-import { openInWindow, handleText } from '../voice/handlers.js';
+import path from 'node:path';
+import { openInWindow, handleText, retarget } from '../voice/handlers.js';
 import { describeResult } from '../voice/tts-summaries.js';
 import { runJarvisCommand } from '../voice/runner.js';
 import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/state.js';
@@ -16,12 +17,13 @@ const MAX_OUTPUT_LINES = 200;
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
-  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd() } = {}) {
+  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd(), show, focus } = {}) {
     super();
     this.handle = handle;
     this.run = run;
     this.openWindow = openWindow;
     this.enterProject = enterProject;
+    this.screen = { show, focus };
     this.messages = [];
     this.nextId = 1;
     this.busy = false;
@@ -44,7 +46,13 @@ export class PanelHub extends EventEmitter {
   /** @returns {boolean} false se já há um pedido em andamento */
   say(text) {
     if (this.busy) return false;
+    const moved = this.pending?.match && retarget(text, this.pending.match);
     this._forget();
+    if (moved) {
+      this.add('voce', text);
+      this.pending = { match: moved.match, message: this.add('jarvis', moved.question, { confirmar: true }) };
+      return true;
+    }
     this.add('voce', text);
     this._run(text);
     return true;
@@ -53,10 +61,11 @@ export class PanelHub extends EventEmitter {
   /** Resposta a "Posso fazer?". @returns {boolean} false se a pergunta não vale mais */
   answer(id, accepted) {
     if (this.busy || this.pending?.message.id !== id) return false;
-    const { match } = this.pending;
+    const { match, start } = this.pending;
     this._forget();
     this.add('voce', accepted ? 'Sim' : 'Não');
-    if (accepted) this._run('', match);
+    if (accepted && start) start();
+    else if (accepted) this._run('', match);
     else this.add('jarvis', 'Tudo bem, não fiz nada.');
     return true;
   }
@@ -70,6 +79,22 @@ export class PanelHub extends EventEmitter {
     this._forget();
     this.add('voce', `${action.titulo}: ${project.name}`);
     this._runProject(project, action);
+    return true;
+  }
+
+  /**
+   * Comando do catálogo (ver painel/commands.js). O que não é só consulta
+   * pergunta antes e abre uma janela, onde o próprio comando confirma.
+   */
+  runCommand({ argv, titulo, janela }) {
+    if (this.busy) return false;
+    this._forget();
+    this.add('voce', titulo);
+    const cwd = this.enterProject();
+    const project = { name: path.basename(cwd), path: cwd };
+    const start = () => this._runProject(project, { titulo, window: janela, argv: () => argv });
+    if (janela) this.pending = { start, message: this.add('jarvis', `Vou abrir uma janela com ${titulo}, no projeto ${project.name}. Posso fazer?`, { confirmar: true }) };
+    else start();
     return true;
   }
 
@@ -112,6 +137,7 @@ export class PanelHub extends EventEmitter {
         execute: true,
         hasTerminal: false, // o que pede digitação abre uma janela
         cwd: this.enterProject(),
+        ...(this.screen.show ? this.screen : {}),
         speak: async (t) => { spoke = true; this.add('jarvis', t); },
         onOutput: (command, lines) => this.addOutput(command, lines),
         ...(confirmed ? { confirmed } : {}),

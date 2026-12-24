@@ -9,10 +9,13 @@ import { isAssistantEnabled } from '../voice/assistant.js';
 import { startFcc, usesFcc } from '../ai/fcc.js';
 import { isPhoneboxEnabled, pushMailAlert, pushSummary } from '../phonebox.js';
 import { PROJECT_ACTIONS, resolveAction } from '../workspace/actions.js';
+import { projectDetails } from '../workspace/details.js';
+import { listCommands, resolveCommand } from '../painel/commands.js';
+import { codeStamp } from '../painel/version.js';
 import { listWorkspace } from '../workspace/projects.js';
 import { cached, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
-import { openPanel, runningPanel } from '../painel/launch.js';
+import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launch.js';
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { VoiceLink } from '../painel/voice.js';
@@ -69,7 +72,7 @@ function startRoutine(hub, notifySystem, cards) {
 
 function panelInfo() {
   const cfg = readVoiceConfig();
-  return { projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
+  return { comandos: listCommands(), projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
 }
 
 async function show(url, open) {
@@ -94,20 +97,24 @@ export async function runPainel(args) {
 
   if (values.abrir) {
     const flags = [...(values.voz ? ['--voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
-    const { started, opened } = await openPanel({ flags });
+    const { started, updated, opened } = await openPanel({ flags });
     if (!opened) throw new Error('O painel está no ar, mas não consegui abrir a janela.');
-    return success(started ? 'Painel aberto.' : 'O painel já estava no ar. Abri a janela.');
+    return success(updated ? 'O painel era de uma versão antiga. Reabri com a atual.' : started ? 'Painel aberto.' : 'O painel já estava no ar. Abri a janela.');
   }
 
   const running = await runningPanel();
-  if (running) {
+  if (running && isOutdated(running)) {
+    info('O painel aberto é de uma versão antiga. Reabrindo...');
+    if (!(await closePanel(running))) throw new Error('Ele não fechou. Clique em Encerrar nele e tente de novo.');
+  } else if (running) {
     info('O painel já está aberto.');
     return show(running.url, open);
   }
 
   process.env.JARVIS_PAINEL = '1'; // respostas aparecem aqui, sem abrir janelas
   enterProject();
-  const hub = new PanelHub({ enterProject });
+  const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus() });
+  const stamp = codeStamp();
   const voice = new VoiceLink();
   const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 5000) };
   let requestStop = () => {};
@@ -119,7 +126,12 @@ export async function runPainel(args) {
     hub,
     voice,
     info: panelInfo,
-    cards,
+    cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
+    projectDetails: async (nome) => {
+      const project = listWorkspace().find((p) => p.name === nome);
+      return project ? projectDetails(project) : null;
+    },
+    command: resolveCommand,
   });
   let link;
   try {

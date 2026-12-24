@@ -179,6 +179,7 @@ async function speakWithPiper(prepared, state, cfg) {
       return { ok: false, fallback: true };
     }
 
+    state.playing = true;
     return await runChild(state, ffplay, ['-nodisp', '-autoexit', '-loglevel', 'quiet', wavPath], {
       timeoutMs: PLAYBACK_TIMEOUT_MS,
     });
@@ -218,6 +219,7 @@ async function speakWithSapi(prepared, state, cfg, opts) {
     voice: opts.voice || cfg.ttsVoice || '',
     rate: opts.rate ?? cfg.ttsRate ?? 1,
   });
+  state.playing = true;
   return runChild(state, 'powershell.exe', [
     '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
   ], { timeoutMs: PLAYBACK_TIMEOUT_MS });
@@ -229,11 +231,11 @@ async function speakWithSapi(prepared, state, cfg, opts) {
  *
  * @param {string} text
  * @param {{ voice?: string, rate?: number, maxChars?: number }} [opts]
- * @returns {{ promise: Promise<boolean>, cancel: () => void, isCancelled: () => boolean }}
+ * @returns {{ promise: Promise<boolean>, cancel: () => void, isCancelled: () => boolean, isPlaying: () => boolean }}
  *   `promise` resolve quando a fala termina (true) ou não acontece (false); nunca rejeita.
  */
 export function speakTextControllable(text, opts = {}) {
-  const state = { cancelled: false, child: null };
+  const state = { cancelled: false, child: null, playing: false };
 
   const cancel = () => {
     state.cancelled = true;
@@ -259,5 +261,5 @@ export function speakTextControllable(text, opts = {}) {
     return false;
   });
 
-  return { promise, cancel, isCancelled: () => state.cancelled };
+  return { promise, cancel, isCancelled: () => state.cancelled, isPlaying: () => state.playing };
 }

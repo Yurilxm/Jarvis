@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
@@ -6,13 +6,48 @@ import { buildXpi, EXTENSION_ID, HOST_NAME, registeredManifest } from './extensi
 import { extensionSeenAt } from './quarantine.js';
 import { listProfiles, thunderbirdRoot } from './thunderbird.js';
 
-/** A extensão procura o Jarvis a cada minuto. */
-export const CONTACT_MS = 5 * 60 * 1000;
+/** A extensão procura o Jarvis a cada minuto; sem dois contatos seguidos, algo parou. */
+export const CONTACT_MS = 150 * 1000;
 
-function thunderbirdRunning() {
+export function thunderbirdRunning() {
   if (process.platform !== 'win32') return spawnSync('pgrep', ['-x', 'thunderbird']).status === 0;
   const res = spawnSync('tasklist', ['/FI', 'IMAGENAME eq thunderbird.exe', '/NH'], { encoding: 'latin1', windowsHide: true });
   return /thunderbird\.exe/i.test(res.stdout ?? '');
+}
+
+/** @returns {boolean} false se não achei o programa */
+export function openThunderbird({ env = process.env, exists = fs.existsSync, run = spawn } = {}) {
+  const windows = process.platform === 'win32';
+  const file = windows
+    ? ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].filter((k) => env[k]).map((k) => path.join(env[k], 'Mozilla Thunderbird', 'thunderbird.exe')).find((f) => exists(f))
+    : 'thunderbird';
+  if (!file) return false;
+  const child = run(file, [], { detached: true, stdio: 'ignore' });
+  child.once('error', () => {});
+  child.unref();
+  return true;
+}
+
+/**
+ * Espera a extensão falar com o Jarvis. Contato antigo não prova nada: o
+ * Thunderbird pode ter sido fechado logo depois.
+ * @returns {Promise<'conectada'|'fechado'|'nao-abriu'|'sem-contato'>}
+ */
+export async function ensureContact({ running = thunderbirdRunning, seen = extensionSeenAt, askOpen, open = openThunderbird, onWait = () => {}, waitMs = 150 * 1000, pollMs = 1000, now = Date.now } = {}) {
+  let isOpen = running();
+  if (isOpen && now() - (seen() ?? 0) < CONTACT_MS) return 'conectada';
+  const start = now();
+  if (!isOpen) {
+    if (!(await askOpen())) return 'fechado';
+    if (!open()) return 'nao-abriu';
+  }
+  onWait();
+  while (now() - start < waitMs) {
+    if ((seen() ?? 0) >= start) return 'conectada';
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+  isOpen = running();
+  return isOpen ? 'sem-contato' : 'fechado';
 }
 
 /** Só leitura do extensions.json do Thunderbird. @returns {'ativa'|'desativada'|'ausente'|'desconhecida'} */

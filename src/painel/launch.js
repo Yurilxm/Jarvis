@@ -4,7 +4,9 @@ import path from 'node:path';
 import { dataPath } from '../config/paths.js';
 import { openUrl } from '../voice/open-url.js';
 import { CLI_PATH } from '../voice/terminal-output.js';
+import { readVoiceActivity } from '../voice/state.js';
 import { readPanelLink } from './link.js';
+import { codeStamp } from './version.js';
 
 const START_WAIT_MS = 20000;
 
@@ -18,6 +20,26 @@ export async function runningPanel() {
   } catch {
     return null;
   }
+}
+
+/** Aberto antes de uma atualização do Jarvis: a tela é nova, mas as respostas são antigas. */
+export const isOutdated = (link, stamp = codeStamp()) => link.versao !== stamp;
+
+/** Encerra o painel pelo mesmo caminho do botão "Encerrar". @returns {Promise<boolean>} */
+export async function closePanel(link, { waitMs = 12000 } = {}) {
+  const origin = new URL(link.url).origin;
+  try {
+    const cookie = (await fetch(link.url, { redirect: 'manual', signal: AbortSignal.timeout(2000) })).headers.get('set-cookie').split(';')[0];
+    await fetch(`${origin}/api/encerrar`, { method: 'POST', body: '{}', headers: { cookie, origin, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(2000) });
+  } catch {
+    return false;
+  }
+  const limit = Date.now() + waitMs;
+  while (Date.now() < limit) {
+    try { process.kill(link.pid, 0); } catch { return true; }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
 }
 
 const BROWSERS = [
@@ -39,10 +61,19 @@ export function openAppWindow(url, { env = process.env, exists = fs.existsSync, 
 /**
  * Garante um painel no ar, sem prender o terminal, e abre a janela dele.
  * Usado pelo atalho do Windows e por "Jarvis, abre o painel".
- * @returns {Promise<{ link: object, started: boolean, opened: boolean }>}
+ * @returns {Promise<{ link: object, started: boolean, updated: boolean, opened: boolean }>}
  */
-export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, waitMs = START_WAIT_MS } = {}) {
+export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, outdated = isOutdated, close = closePanel, waitMs = START_WAIT_MS } = {}) {
   let link = await find();
+  let updated = false;
+  if (link && outdated(link)) {
+    const listening = Boolean(readVoiceActivity());
+    if (!(await close(link))) throw new Error('O painel aberto é de uma versão antiga e não fechou. Clique em Encerrar nele e tente de novo.');
+    // A escuta ligada por ele fechou junto: religa no novo
+    if (listening && !readVoiceActivity() && !flags.includes('--voz')) flags = [...flags, '--voz'];
+    updated = true;
+    link = null;
+  }
   const started = !link;
   if (!link) {
     fs.mkdirSync(dataPath(), { recursive: true });
@@ -61,5 +92,5 @@ export async function openPanel({ flags = [], run = spawn, find = runningPanel, 
     child.unref();
     if (!link) throw new Error(`O painel não abriu. Veja o motivo em ${dataPath('painel.log')}`);
   }
-  return { link, started, opened: await openWindow(link.url) };
+  return { link, started, updated, opened: await openWindow(link.url) };
 }

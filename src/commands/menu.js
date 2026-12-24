@@ -353,6 +353,9 @@ export async function runInteractiveMenu() {
   return runClackMenu(style === 'classic' ? 'classic' : 'live');
 }
 
+/** Comando e resumo de um item, como aparecem na ajuda e no painel. */
+export const commandHelp = (entry) => ({ comando: DISPLAY_LABELS[entry.id] || entry.label, resumo: SUMMARIES[entry.id] || entry.description });
+
 /**
  * Catálogo estático em boxes (ajuda / compatibilidade).
  * Não usa raw mode — seguro no Windows.
@@ -371,9 +374,8 @@ export function printCatalogBoxes() {
 
   for (const section of sections) {
     const lines = section.items.map((entry) => {
-      const label = DISPLAY_LABELS[entry.id] || entry.label;
-      const summary = SUMMARIES[entry.id] || entry.description;
-      return `${chalk.green(label.padEnd(36))} ${muted(summary)}`;
+      const { comando, resumo } = commandHelp(entry);
+      return `${chalk.green(comando.padEnd(36))} ${muted(resumo)}`;
     });
     printBox(lines.join('\n'), { title: section.title });
   }

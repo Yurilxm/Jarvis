@@ -417,7 +417,7 @@ function showHelpText() {
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
       ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
       ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],
-      ['jarvis projeto <nome> <ação>', 'situacao, contexto, checagem, auditoria ou agente em um projeto'],
+      ['jarvis projeto <nome> <ação>', 'detalhes, situacao, contexto, checagem, auditoria ou agente'],
       ['jarvis celular [ligar|testar]', 'Envia contagens e avisos ao PhoneBox (desligado por padrão)'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],

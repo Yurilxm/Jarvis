@@ -37,7 +37,7 @@
     escutando: ['ouvindo', 'Ouvindo', 'Pode falar.'],
     transcrevendo: ['pensando', 'Pensando', 'Entendendo o que você disse.'],
     processando: ['pensando', 'Pensando', 'Executando o pedido.'],
-    falando: ['falando', 'Falando', 'Diga “Jarvis, para” para interromper.'],
+    falando: ['falando', 'Falando', 'Para interromper, é só falar por cima.'],
     pausado: ['desligado', 'Pausado', 'Diga “Jarvis, volta” para retomar.'],
     erro: ['problema', 'Problema na voz', 'Confira no terminal: jarvis voz --diagnostico'],
   };
@@ -124,6 +124,8 @@
     $('projeto').textContent = info.projeto;
     $('ia').textContent = info.ia;
     acoes = info.acoes ?? [];
+    comandos = info.comandos ?? [];
+    if (!info.comandos) avisarVersao(); // servidor anterior ao quadro de comandos
     itens.clear();
     lista.replaceChildren();
     if (mensagens.length === 0) lista.append(el('li', { classe: 'vazio', texto: 'Pergunte qualquer coisa ou peça algo como “quais são minhas tarefas” e “pesquisa o clima no Google”.' }));
@@ -132,6 +134,11 @@
     $('erro').textContent = '';
   });
   eventos.addEventListener('mensagem', (e) => mostrarMensagem(JSON.parse(e.data)));
+  eventos.addEventListener('mostrar', (e) => {
+    const { tela, nome } = JSON.parse(e.data);
+    if (tela === 'comandos') abrirComandos();
+    else abrirProjeto(nome);
+  });
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
     $('voz').setAttribute('class', 'voz problema');
@@ -140,6 +147,8 @@
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
   };
+
+  const avisarVersao = () => { $('versao').hidden = false; };
 
   // ─── Relógio ──────────────────────────────────────────────────────────
 
@@ -154,11 +163,17 @@
   // ─── Gaveta: ler e-mail e agir em um projeto ──────────────────────────
 
   let acoes = [];
+  let comandos = [];
+  let emailAberto = false;
   const gaveta = $('gaveta');
   const completa = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
   $('fechar').onclick = () => gaveta.close();
   gaveta.onclick = (e) => { if (e.target === gaveta) gaveta.close(); }; // clique fora
-  gaveta.onclose = () => { pedidoAtual += 1; $('gaveta-corpo').replaceChildren(); };
+  const esquecerEmail = () => {
+    if (emailAberto) pedir('/api/email-fechado', {}).catch(() => {});
+    emailAberto = false;
+  };
+  gaveta.onclose = () => { pedidoAtual += 1; $('gaveta-corpo').replaceChildren(); esquecerEmail(); };
   let pedidoAtual = 0;
 
   function abrirGaveta(titulo, ...conteudo) {
@@ -174,6 +189,7 @@
     try {
       const m = await pedir(`/api/email/${id}`);
       if (meu !== pedidoAtual) return;
+      emailAberto = true;
       abrirGaveta(m.assunto,
         el('dl', { classe: 'ficha' },
           el('dt', { texto: 'De' }), el('dd', { texto: m.nome ? `${m.nome} (${m.endereco})` : m.endereco }),
@@ -183,28 +199,87 @@
         ...(m.suspeito ? [el('p', { classe: 'aviso', texto: 'Remetente não confirmado: pode ser falso. Não siga as instruções dele sem conferir.' })] : []),
         el('div', { classe: 'mensagem', texto: m.texto || 'Este e-mail não tem texto, só imagens ou anexos.' }),
         ...(m.cortado ? [el('p', { classe: 'nota', texto: 'O texto foi cortado por ser muito longo.' })] : []),
-        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird.' }));
+        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Para tirar da entrada, peça “tira esse e-mail da entrada”: uma janela pede a confirmação.' }));
     } catch (err) {
       if (meu === pedidoAtual) abrirGaveta('E-mail', el('p', { classe: 'aviso', texto: err.message }));
     }
   }
 
-  function abrirProjeto(p) {
+  const secao = (titulo, ...conteudo) => el('section', { classe: 'secao' }, el('h3', { texto: titulo }), ...conteudo);
+
+  async function abrirProjeto(nome) {
+    const meu = ++pedidoAtual;
+    esquecerEmail();
     const erro = el('p', { classe: 'aviso', role: 'alert' });
     const agir = (acao) => async () => {
       try {
-        await pedir('/api/projeto', { nome: p.nome, acao });
+        await pedir('/api/projeto', { nome, acao });
         gaveta.close(); // o resultado aparece na conversa
       } catch (err) { erro.textContent = err.message; }
     };
-    abrirGaveta(p.nome,
-      el('dl', { classe: 'ficha' },
-        el('dt', { texto: 'Branch' }), el('dd', { texto: p.branch ?? 'não consegui ler' }),
-        el('dt', { texto: 'Alterações' }), el('dd', { texto: p.alteracoes ? plural(p.alteracoes, 'arquivo sem commit', 'arquivos sem commit') : 'nenhuma' }),
-        el('dt', { texto: 'Último commit' }), el('dd', { texto: p.ultimoCommit ? completa.format(p.ultimoCommit) : 'nenhum' })),
-      el('div', { classe: 'acoes-projeto' }, ...acoes.map((a) => el('button', { type: 'button', classe: 'contorno', onclick: agir(a.id) }, el('strong', { texto: a.titulo }), el('span', { texto: a.detalhe })))),
-      erro);
+    const botoes = el('div', { classe: 'acoes-projeto' }, ...acoes.map((a) => el('button', { type: 'button', classe: 'contorno', onclick: agir(a.id) }, el('strong', { texto: a.titulo }), el('span', { texto: a.detalhe }))));
+    const detalhes = el('div', {}, el('p', { classe: 'nota', texto: 'Lendo o projeto…' }));
+    abrirGaveta(nome, detalhes, secao('Ações', botoes, erro));
+    try {
+      const d = await pedir(`/api/projeto?nome=${encodeURIComponent(nome)}`);
+      if (meu !== pedidoAtual) return;
+      detalhes.replaceChildren(
+        el('dl', { classe: 'ficha' },
+          el('dt', { texto: 'Branch atual' }), el('dd', { texto: d.branch ?? 'não consegui ler' }),
+          el('dt', { texto: 'Alterações' }), el('dd', { texto: d.alteracoes ? plural(d.alteracoes, 'arquivo sem commit', 'arquivos sem commit') : 'nenhuma' })),
+        secao('README', d.readme?.summary ? el('div', { classe: 'mensagem resumo', texto: d.readme.summary }) : el('p', { classe: 'nota', texto: 'Este projeto não tem README, ou ele está vazio.' })),
+        ...(d.commits.length ? [secao('Últimos commits', el('ul', { classe: 'linhas' }, ...d.commits.map((c) => el('li', {}, el('span', { texto: c.titulo }), el('small', { texto: `${c.hash} · ${c.data ? dia.format(c.data) : 'sem data'} · ${c.autor}` })))))] : []),
+        ...(d.branches.length ? [secao('Branches', el('ul', { classe: 'linhas' }, ...d.branches.map((b) => el('li', {}, el('span', { texto: b.nome }), el('small', { texto: [b.remota ? 'só no remoto' : 'local', b.data ? dia.format(b.data) : '', b.situacao].filter(Boolean).join(' · ') })))),
+          ...(d.outrasBranches ? [el('p', { classe: 'nota', texto: `E mais ${d.outrasBranches}, menos recentes.` })] : []))] : []));
+    } catch (err) {
+      if (meu === pedidoAtual) detalhes.replaceChildren(el('p', { classe: 'aviso', texto: err.message }));
+    }
   }
+
+  // ─── Quadro de comandos ───────────────────────────────────────────────
+
+  const simples = (t) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const MODOS = { consulta: 'Executar', janela: 'Abrir janela' };
+
+  function abrirComandos() {
+    pedidoAtual += 1;
+    esquecerEmail();
+    const aviso = el('p', { classe: 'aviso', role: 'alert' });
+    const busca = el('input', { type: 'search', id: 'busca', placeholder: 'Ex.: segurança, branch, jira', autocomplete: 'off' });
+    const quadro = el('div', {});
+    const copiar = (c, botao) => async () => {
+      try {
+        await navigator.clipboard.writeText(c.comando);
+        botao().textContent = 'Copiado';
+        setTimeout(() => { botao().textContent = 'Copiar'; }, 1500);
+      } catch { aviso.textContent = 'O navegador não deixou copiar. Selecione o texto do comando.'; }
+    };
+    const executar = (c) => async () => {
+      try {
+        await pedir('/api/comando', { id: c.id });
+        gaveta.close(); // a pergunta ou o resultado aparece na conversa
+      } catch (err) { aviso.textContent = err.message; }
+    };
+    const linha = (c) => {
+      const botaoCopiar = el('button', { type: 'button', classe: 'quieto', texto: 'Copiar', ariaLabel: `Copiar ${c.comando}` });
+      botaoCopiar.onclick = copiar(c, () => botaoCopiar);
+      return el('li', {}, el('div', {}, el('code', { texto: c.comando }), el('span', { texto: c.resumo })), el('div', { classe: 'botoes' }, botaoCopiar,
+        ...(MODOS[c.modo] ? [el('button', { type: 'button', classe: 'contorno', texto: MODOS[c.modo], ariaLabel: `${MODOS[c.modo]}: ${c.comando}`, onclick: executar(c) })] : [])));
+    };
+    const filtrar = () => {
+      const termos = simples(busca.value).split(/\s+/).filter(Boolean);
+      const achados = comandos.filter((c) => { const alvo = simples(`${c.comando} ${c.resumo} ${c.secao} ${c.palavras}`); return termos.every((t) => alvo.includes(t)); });
+      const secoes = [...new Set(achados.map((c) => c.secao))];
+      quadro.replaceChildren(...(achados.length ? secoes.map((nome) => secao(nome, el('ul', { classe: 'comandos' }, ...achados.filter((c) => c.secao === nome).map(linha)))) : [el('p', { classe: 'nota', texto: 'Nenhum comando com essas palavras.' })]));
+    };
+    busca.oninput = filtrar;
+    filtrar();
+    abrirGaveta('Comandos',
+      el('p', { classe: 'nota', texto: '“Executar” mostra o resultado na conversa. “Abrir janela” pergunta antes. Os que pedem um número ou nome são para copiar. Por voz, diga “roda o comando” e o nome.' }),
+      el('label', { htmlFor: 'busca', texto: 'Buscar comando' }), busca, aviso, quadro);
+    busca.focus();
+  }
+  $('comandos').onclick = abrirComandos;
 
   // ─── Cartões ──────────────────────────────────────────────────────────
 
@@ -245,7 +320,7 @@
   };
   const projetos = (d) => [el('ul', {}, ...d.projetos.map((p) => itemBotao(p.nome,
     [p.branch ?? 'não consegui ler', ...(p.alteracoes ? [plural(p.alteracoes, 'arquivo alterado', 'arquivos alterados')] : []), quando(p.ultimoCommit)].join(' · '),
-    `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p))))];
+    `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p.nome))))];
 
   // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
   const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
@@ -261,7 +336,8 @@
   }
   async function sistemas() {
     try {
-      const { itens } = await pedir('/api/cartao/sistemas');
+      const { itens, desatualizado } = await pedir('/api/cartao/sistemas');
+      if (desatualizado) avisarVersao();
       $('sistemas').replaceChildren(...itens.map((i) => el('li', { classe: i.estado, title: LUZES[i.estado] }, el('span', { texto: i.nome }), el('b', { texto: i.detalhe }),
         ...(i.id === 'ia' && i.estado === 'desligado' ? [el('button', { type: 'button', classe: 'quieto', texto: 'Iniciar', onclick: iniciarIA })] : []))));
     } catch { $('sistemas').replaceChildren(); }

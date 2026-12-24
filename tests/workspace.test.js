@@ -70,6 +70,26 @@ describe('projetos', () => {
   });
 });
 
+test('detalhes do projeto: README resumido, branches e commits; sem README não falha', async () => {
+  const { projectDetails, summarizeReadme } = await import('../src/workspace/details.js');
+  const { execFileSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(home, 'proj-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=a@x.example', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  expect(await projectDetails({ name: 'p', path: dir })).toMatchObject({ readme: null, commits: [], branches: [] });
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Loja\n\n[![ci](a.png)](b)\n\nVende *canecas*.\n\n- um\n- dois\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'Primeiro\tcommit');
+  git('branch', 'outra');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/so-remota', 'HEAD');
+  fs.writeFileSync(path.join(dir, 'novo.txt'), 'x');
+  const d = await projectDetails({ name: 'p', path: dir });
+  expect(d).toMatchObject({ branch: 'main', alteracoes: 1, readme: { title: 'Loja', summary: 'Vende canecas.\n\n• um\n• dois' }, commits: [{ autor: 'Ana', titulo: 'Primeiro commit' }] });
+  expect(d.branches.map((b) => b.nome).sort()).toEqual(['main', 'origin/so-remota', 'outra']);
+  expect(summarizeReadme('x '.repeat(5000)).summary.length).toBeLessThan(910);
+});
+
 test('ação de projeto: só nome exato e ação da lista; nada vai à IA nem grava no projeto', async () => {
   const { PROJECT_ACTIONS, resolveAction } = await import('../src/workspace/actions.js');
   const list = [{ name: 'loja', path: '/p/loja' }];
@@ -116,12 +136,26 @@ describe('abrir o painel', () => {
     const link = { url: 'http://127.0.0.1:1/?chave=x' };
     const openWindow = jest.fn(async () => true);
     const run = jest.fn(() => Object.assign(new EventEmitter(), { unref() {} }));
-    expect(await launch.openPanel({ find: async () => link, run, openWindow })).toMatchObject({ started: false, opened: true });
+    expect(await launch.openPanel({ find: async () => link, run, openWindow, outdated: () => false })).toMatchObject({ started: false, opened: true });
     expect(run).not.toHaveBeenCalled();
     const find = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue(link);
     expect(await launch.openPanel({ find, run, openWindow, flags: ['--voz'] })).toMatchObject({ started: true });
     expect(run.mock.calls[0][1].slice(1)).toEqual(['painel', '--sem-navegador', '--voz']);
     expect(run.mock.calls[0][2].env.JARVIS_VOZ).toBeUndefined();
+  });
+
+  test('painel de versão antiga: fecha e abre o atual; se não fechar, avisa', async () => {
+    const oldLink = { url: 'http://127.0.0.1:1/?chave=x', pid: 1 }; // sem versao, como os de antes
+    expect(launch.isOutdated(oldLink, 5)).toBe(true);
+    expect(launch.isOutdated({ versao: 5 }, 5)).toBe(false);
+    const openWindow = jest.fn(async () => true);
+    const run = jest.fn(() => Object.assign(new EventEmitter(), { unref() {} }));
+    const close = jest.fn(async () => true);
+    const find = jest.fn().mockResolvedValueOnce(oldLink).mockResolvedValue({ ...oldLink, versao: 5 });
+    expect(await launch.openPanel({ find, run, openWindow, close })).toMatchObject({ started: true, updated: true });
+    expect(close).toHaveBeenCalledWith(oldLink);
+    expect(run).toHaveBeenCalledTimes(1);
+    await expect(launch.openPanel({ find: async () => oldLink, run, openWindow, close: async () => false })).rejects.toThrow('versão antiga');
   });
 
   test('sem Edge nem Chrome usa o navegador padrão', async () => {

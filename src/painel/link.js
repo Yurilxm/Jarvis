@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
+import { codeStamp } from './version.js';
 
 /**
  * Ligação entre a escuta (`jarvis voz --wake`) e o painel, que rodam em
@@ -12,7 +13,7 @@ const linkPath = () => dataPath('painel.json');
 /** @param {{ port: number, eventToken: string, url: string }} link */
 export function writePanelLink(link) {
   fs.mkdirSync(path.dirname(linkPath()), { recursive: true });
-  fs.writeFileSync(linkPath(), JSON.stringify({ ...link, pid: process.pid }), { encoding: 'utf-8', mode: 0o600 });
+  fs.writeFileSync(linkPath(), JSON.stringify({ ...link, pid: process.pid, versao: codeStamp() }), { encoding: 'utf-8', mode: 0o600 });
 }
 
 /** @returns {{ port: number, eventToken: string, url: string, pid: number }|null} */
@@ -31,6 +32,25 @@ export function clearPanelLink() {
     if (JSON.parse(fs.readFileSync(linkPath(), 'utf-8')).pid === process.pid) fs.rmSync(linkPath());
   } catch { /* já não existe */ }
 }
+
+async function callPanel(route, body) {
+  const link = readPanelLink();
+  if (!link) return null;
+  try {
+    const res = await fetch(`http://127.0.0.1:${link.port}${route}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': link.eventToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(1500),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Abre uma tela no painel, se houver uma janela dele aberta. @param {{ tela: 'comandos'|'projeto', nome?: string }} what */
+export const showInPanel = async (what) => Boolean((await callPanel('/interno/mostrar', what))?.visto);
+
+/** E-mail aberto agora no painel. @returns {Promise<number|null>} */
+export const panelEmail = async () => (await callPanel('/interno/foco', {}))?.email ?? null;
 
 let queue = Promise.resolve();
 

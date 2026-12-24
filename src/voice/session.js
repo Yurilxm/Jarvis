@@ -2,7 +2,8 @@ import fs from "node:fs";
 import { NoiseMeter, createWindower } from "./capture.js";
 import { rmsLevel } from "./wav.js";
 import { buildListSpeech } from "./handlers.js";
-import { normalize } from "./intentMatcher.js";
+import { normalize, stripWakeWord } from "./intentMatcher.js";
+import { BargeInDetector, soundsLikeEcho } from "./barge-in.js";
 import { parseVoicePauseDuration, spokenDuration } from "./state.js";
 
 const SAMPLE_RATE = 16000;
@@ -12,6 +13,9 @@ const SPEECH_TAIL_MS = 300;
 const DEFAULT_SESSION_TIMEOUT_MS = 30000;
 const DEFAULT_COMMAND_MAX_MS = 25000; // 12 s cortava perguntas no meio
 const MAX_EMPTY_TURNS = 3;
+const BARGE_PRE_ROLL = 8; // 800 ms: a interrupção só é percebida depois de começar
+const BARGE_MAX_WINDOWS = 100;
+const JUST_STOP = /^(para|pare|parar|chega|quieto|quieta|silencio|basta|espera|para ai|pode parar|ta bom|ok)$/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -83,6 +87,9 @@ export class VoiceSession {
     this.wakePending = false;
     this.resumePending = false;
     this.micError = null;
+    this.bargeIn = new BargeInDetector();
+    this.barge = null; // áudio de quem interrompeu, à espera de ser ouvido
+    this.hearing = null;
   }
 
   // ─── Ciclo de vida ──────────────────────────────────────────────────
@@ -108,6 +115,7 @@ export class VoiceSession {
     mic.on("data", (chunk) => {
       if (this.capturing) return; // a captura lê o microfone direto
       if (this.mode !== "cancel") measure(chunk); // a própria voz não é ruído de fundo
+      this.hearing?.(chunk);
       recognizer.write(chunk);
     });
     mic.on("down", (err, { delayMs, attempt }) => {
@@ -176,22 +184,50 @@ export class VoiceSession {
     }
   }
 
+  /** Escuta quem fala por cima. O que for dito vira o começo do próximo turno. */
+  _hearOver(speech, abort, eager) {
+    const recent = [];
+    this.bargeIn.begin();
+    this.hearing = createWindower(SAMPLE_RATE, (win) => {
+      if (this.barge) {
+        if (this.barge.length < BARGE_MAX_WINDOWS) this.barge.push(win);
+        return;
+      }
+      recent.push(win);
+      if (recent.length > BARGE_PRE_ROLL) recent.shift();
+      const playing = speech.isPlaying?.() ?? true;
+      if (!playing && !eager) return;
+      if (!this.bargeIn.push(rmsLevel(win), { noise: this.noise.threshold(), playing })) return;
+      this.barge = [...recent];
+      this.deps.log("Interrompido: ouvindo você.");
+      abort();
+    });
+  }
+
   /**
    * Fala e espera terminar. Falas são serializadas: nunca duas ao mesmo tempo.
+   * @param {{ bargeIn?: boolean, eager?: boolean }} [opts] - `bargeIn: false` só para com "Jarvis, para";
+   *   `eager` já aceita interrupção enquanto o áudio é gerado
    * @returns {Promise<boolean>} false se foi interrompida ou não saiu som
    */
-  async say(text, opts) {
+  async say(text, { bargeIn = true, eager = false, ...opts } = {}) {
     if (!text) return false;
     this.deps.onMessage("jarvis", text);
+    if (this.barge && bargeIn) return false; // a pessoa já está falando
     const turn = (this.speaking || Promise.resolve()).then(() =>
       this._step("falando", "", async (signal) => {
+        if (this.barge && bargeIn) return false;
         const speech = this.deps.speak(text, opts);
         const cancel = () => speech.cancel();
         signal.addEventListener("abort", cancel, { once: true });
+        this.lastSpoken = text;
+        if (bargeIn && this.deps.readConfig().bargeIn !== false) this._hearOver(speech, cancel, eager);
         const spoken = await speech.promise;
+        if (this.barge) return false; // sem pausa: cada instante é fala da pessoa
         // Deixa o eco da caixa de som morrer antes de voltar a ouvir.
         await sleep(this.deps.tailMs);
-        return spoken && !signal.aborted;
+        if (!this.barge) this.hearing = null;
+        return spoken && !signal.aborted && !this.barge;
       })
     );
     this.speaking = turn.catch(() => {});
@@ -251,7 +287,7 @@ export class VoiceSession {
     while (this.running && this.deps.state.read().paused) {
       if (this.resumePending) {
         this.deps.state.resume();
-        await this.say("Voltei, pode falar.");
+        await this.say("Voltei, pode falar.", { eager: true });
         return true;
       }
       await sleep(Math.min(this.deps.pollMs, 100));
@@ -262,7 +298,13 @@ export class VoiceSession {
   async _farewell() {
     const cfg = this.deps.readConfig();
     if (cfg.greetOnWake === false) return;
-    await this.say(cfg.wakeFarewell ?? "Precisando é só chamar.");
+    this._dropBarge();
+    await this.say(cfg.wakeFarewell ?? "Precisando é só chamar.", { bargeIn: false });
+  }
+
+  _dropBarge() {
+    this.barge = null;
+    this.hearing = null;
   }
 
   // ─── Conversa ───────────────────────────────────────────────────────
@@ -272,7 +314,7 @@ export class VoiceSession {
     let cfg = deps.readConfig();
 
     if (!greet) { /* já falou ao retomar */ }
-    else if (cfg.greetOnWake !== false) await this.say(deps.greeting(cfg));
+    else if (cfg.greetOnWake !== false) await this.say(deps.greeting(cfg), { eager: true });
     else deps.chime();
     if (cfg.voiceOutputMode === "session-window") deps.window.open();
 
@@ -291,6 +333,7 @@ export class VoiceSession {
         break;
       }
 
+      if (heard.stopped) continue; // "para" calou a fala; continua ouvindo
       if (!heard.text) {
         // Ruído ou transcrição vazia. Sem limite, um ambiente barulhento
         // manteria a sessão aberta para sempre.
@@ -312,6 +355,12 @@ export class VoiceSession {
       }
 
       let confirmed = null;
+      // "Pode, é no projeto X": o alvo mudou, então pergunta de novo
+      const moved = pendingAction && deps.retarget?.(heard.text, pendingAction);
+      if (moved) {
+        pendingAction = await this._ask(moved);
+        continue;
+      }
       if (pendingAction) {
         const answer = parseConfirmation(heard.text);
         if (answer === true) confirmed = pendingAction;
@@ -327,6 +376,11 @@ export class VoiceSession {
       if (!this.running) break;
       // "Jarvis, para" no meio da resposta: volta a ouvir sem perguntar nada.
       if (this.interrupted && (result.action === "done" || result.action === "error")) continue;
+
+      if (this.barge && (result.action === "done" || result.action === "error")) {
+        emptyTurns = 0;
+        continue;
+      }
 
       if (result.action === "none") {
         if (++emptyTurns >= MAX_EMPTY_TURNS) {
@@ -350,8 +404,7 @@ export class VoiceSession {
       lastWasUnknown = false;
 
       if (result.action === "confirm") {
-        // "Jarvis, para" durante a pergunta também desiste da ação
-        if ((await this.say(result.question)) || !this.interrupted) pendingAction = result.match;
+        pendingAction = await this._ask(result);
         continue;
       }
       if (result.action === "pause") {
@@ -363,7 +416,7 @@ export class VoiceSession {
         }
         await this.say(durationMs
           ? `Pausado por ${spokenDuration(durationMs)}.`
-          : "Pausado. Para voltar, diga: Jarvis, volta.");
+          : "Pausado. Para voltar, diga: Jarvis, volta.", { bargeIn: false });
         break;
       }
       if (result.action === "cancel") {
@@ -378,16 +431,26 @@ export class VoiceSession {
         pendingItems = result.items;
         await this.say("Quer que eu liste tudo?");
       } else if (cfg.followUpEnabled === true) {
-        await this.say(cfg.followUpPhrase || "Mais alguma coisa?");
+        await this.say(cfg.followUpPhrase || "Mais alguma coisa?", { eager: true });
       }
     }
 
+    this._dropBarge();
     deps.window.close();
   }
 
   /**
+   * Pergunta antes de alterar algo. Falar por cima não corta: a pessoa precisa
+   * ouvir o que vai aceitar. "Jarvis, para" desiste da ação.
+   */
+  async _ask({ question, match }) {
+    this.interrupted = false;
+    return (await this.say(question, { bargeIn: false })) || !this.interrupted ? match : null;
+  }
+
+  /**
    * Um turno de escuta: captura e transcreve.
-   * @returns {Promise<{ text?: string, end?: boolean, farewell?: boolean }>}
+   * @returns {Promise<{ text?: string, end?: boolean, farewell?: boolean, stopped?: boolean }>}
    */
   async _listen(cfg) {
     const { deps } = this;
@@ -397,6 +460,8 @@ export class VoiceSession {
     this.aborts.add(controller);
     this.capturing = true;
     this._setStatus("escutando");
+    const over = this.barge;
+    this._dropBarge();
     try {
       if (this.micError) throw this.micError;
       capture = await deps.capture(deps.mic, SAMPLE_RATE, {
@@ -406,6 +471,7 @@ export class VoiceSession {
         threshold: cfg.voiceThreshold,
         noise: this.noise,
         signal: controller.signal,
+        ...(over ? { preRoll: Buffer.concat(over) } : {}),
       });
     } catch (err) {
       if (err.code === "aborted") return { end: true };
@@ -424,6 +490,12 @@ export class VoiceSession {
     try {
       const text = await this._step("transcrevendo", "", (signal) =>
         deps.transcribe(capture.path, { signal }));
+      if (over && JUST_STOP.test(normalize(stripWakeWord(text)))) return { stopped: true };
+      if (over && soundsLikeEcho(text, this.lastSpoken)) {
+        this.bargeIn.wasEcho();
+        deps.log("Era o som da própria fala. Vou exigir uma voz mais alta.");
+        return { text: "" };
+      }
       if (text) {
         deps.log(`Você disse: ${text}`);
         deps.onMessage("user", text);

@@ -14,6 +14,8 @@ import http from 'node:http';
 const COOKIE = 'jarvis_painel';
 const MAX_BODY = 16 * 1024;
 const HEARTBEAT_MS = 20000;
+const FOCUS_MS = 15 * 60 * 1000;
+const SCREENS = new Set(['comandos', 'projeto']);
 
 const web = (name) => new URL(`./web/${name}`, import.meta.url);
 const STATIC = {
@@ -69,14 +71,23 @@ async function readJson(req) {
  *   readEmail?: (uid: number) => object|null,
  *   projectAction?: (nome: string, acao: string) => object|null,
  *   startAI?: () => Promise<void>,
+ *   projectDetails?: (nome: string) => Promise<object|null>,
+ *   command?: (id: string) => object|null,
  *   info?: () => { projeto: string, ia: string },
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, info = () => ({ projeto: '', ia: '' }) }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, info = () => ({ projeto: '', ia: '' }) }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Set();
+  let openEmail = null; // o e-mail na tela, para "tira esse e-mail da entrada"
+  const focus = () => (openEmail && Date.now() - openEmail.at < FOCUS_MS ? openEmail.uid : null);
+  const show = ({ tela, nome }) => {
+    if (!SCREENS.has(tela)) return false;
+    broadcast('mostrar', { tela, nome: String(nome ?? '').slice(0, 200) });
+    return streams.size > 0;
+  };
 
   const broadcast = (event, data) => {
     for (const res of streams) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -107,6 +118,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       return json(res, 200, { ok: true });
     }
 
+    if (req.method === 'POST' && (url.pathname === '/interno/mostrar' || url.pathname === '/interno/foco')) {
+      if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
+      const body = await readJson(req);
+      return json(res, 200, url.pathname === '/interno/foco' ? { email: focus() } : { visto: show(body) });
+    }
+
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('chave')) {
       if (!sameToken(url.searchParams.get('chave'), accessToken)) throw new HttpError(403, 'Link antigo. Rode de novo: jarvis painel');
       // Troca o link por cookie e tira a chave da barra de endereço
@@ -134,7 +151,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (mail) {
         const found = readEmail(Number(mail));
         if (!found) throw new HttpError(404, 'Não achei o texto deste e-mail na cópia local. Abra-o no Thunderbird.');
+        openEmail = { uid: Number(mail), at: Date.now() };
         return json(res, 200, found);
+      }
+      if (url.pathname === '/api/projeto') {
+        const details = await projectDetails(url.searchParams.get('nome') ?? '');
+        if (!details) throw new HttpError(404, 'Não achei esse projeto. Atualize a lista.');
+        return json(res, 200, details);
       }
       const card = url.pathname.match(/^\/api\/cartao\/(\w+)$/)?.[1];
       if (card && Object.hasOwn(cards, card)) {
@@ -163,6 +186,16 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (url.pathname === '/api/voz') {
         if (!['ligar', 'desligar', 'cancelar'].includes(body.acao)) throw new HttpError(400, 'Ação desconhecida.');
         return json(res, 200, voice.command(body.acao));
+      }
+      if (url.pathname === '/api/email-fechado') {
+        openEmail = null;
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/comando') {
+        const chosen = command(String(body.id ?? ''));
+        if (!chosen) throw new HttpError(400, 'Esse comando só pode ser copiado.');
+        if (!hub.runCommand(chosen)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true });
       }
       if (url.pathname === '/api/projeto') {
         const chosen = projectAction(String(body.nome ?? ''), String(body.acao ?? ''));
@@ -196,6 +229,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   });
 
   return {
+    show,
+    focus,
     /** @param {number} port - 0 escolhe uma livre */
     async listen(port) {
       await new Promise((resolve, reject) => {

@@ -67,6 +67,7 @@ export function normalize(text) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
+    .replace(/\be[- ]mail/g, 'email')
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -418,6 +419,13 @@ function matchNearPhrase(rawText) {
   };
 }
 
+/** "Roda o comando UX", "faz o check": a pessoa disse o nome do comando. */
+function matchCommandName(normalized) {
+  const name = normalized.match(/^(?:roda|rodar|rode|executa|executar|execute|faz|faca|fazer|usa|usar)\s+(?:o\s+|um\s+)?(?:comando\s+)?(?:do\s+)?(?:jarvis\s+)?(.+)$/)?.[1];
+  const intent = name && SIMPLE_INTENTS.find((i) => !i.argv[0].startsWith('__') && i.argv.join(' ') === name);
+  return intent ? { intent: intent.id, argv: [...intent.argv], confidence: 'high', matchedBy: 'command', matched: name, description: intent.description } : null;
+}
+
 function matchText(rawText, opts) {
   if (!rawText || !String(rawText).trim()) {
     return { intent: null, argv: null, confidence: 'none', reason: 'Texto vazio' };
@@ -443,6 +451,9 @@ function matchText(rawText, opts) {
       description: 'Pesquisa no Google',
     };
   }
+
+  const named = matchCommandName(normalized);
+  if (named) return named;
 
   // 2. Intents com argumento: PR (prioridade porque é mais específico)
   if (prNumber) {

@@ -3,14 +3,14 @@ import { parseArgs } from 'node:util';
 import { confirm, input } from '@inquirer/prompts';
 import { classifyAll } from '../email/classify.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
-import { CONTACT_MS, diagnose, INSTALL_STEPS } from '../email/extension-status.js';
-import { approveMove, approveUndo, cancelPending, extensionSeenAt, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
+import { diagnose, ensureContact, INSTALL_STEPS } from '../email/extension-status.js';
+import { approveMove, approveUndo, cancelPending, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
 import { safeText, summarizeMessages } from '../email/report.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, readUnread } from '../email/thunderbird.js';
 import { printBox, info, success, spinner, warn, dim, blank, chalk, muted } from '../ui.js';
 
-const RESULT_WAIT_MS = 100 * 1000;
+const RESULT_WAIT_MS = 150 * 1000;
 const plural = (n) => `${n} ${n === 1 ? 'e-mail' : 'e-mails'}`;
 
 function positive(value, fallback, name) {
@@ -57,6 +57,26 @@ function showStatus() {
   return undefined;
 }
 
+/** Só segue com a extensão respondendo agora. Explica cada motivo separado. */
+async function connected() {
+  requireTerminal();
+  let spin;
+  const state = await ensureContact({
+    askOpen: () => confirm({ message: 'O Thunderbird está fechado, e é ele quem move. Abrir agora?', default: true }),
+    onWait: () => { spin = spinner('Esperando a extensão do Thunderbird responder (até 2 minutos)...'); spin.start(); },
+  });
+  spin?.stop();
+  if (state === 'conectada') return true;
+  warn({
+    fechado: 'O Thunderbird está fechado. Nada foi movido.',
+    'nao-abriu': 'Não achei o Thunderbird para abrir. Abra-o e rode de novo. Nada foi movido.',
+    'sem-contato': 'O Thunderbird está aberto, mas a extensão não respondeu. Nada foi movido. Feche e abra o Thunderbird e tente de novo.',
+  }[state]);
+  dim('  Veja o que falta: jarvis email quarentena --status');
+  process.exitCode = 1;
+  return false;
+}
+
 /** Espera o Thunderbird executar e mostra o que ele relatou. */
 async function waitResult(order) {
   success('Ordem aprovada.');
@@ -88,9 +108,36 @@ async function undo(confirmed) {
   if (!order) return info('Não há movimentação para desfazer.');
   info(`Para voltar à Caixa de entrada: ${plural(order.movidos.length)}, de ${new Date(order.criadaEm).toLocaleString('pt-BR')}.`);
   if (!confirmed) return dim('  Simulação. Para devolver: jarvis email quarentena --desfazer --confirmar');
-  requireTerminal();
+  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
+  if (!(await connected())) return undefined;
   if (!(await confirm({ message: 'Devolver esses e-mails à Caixa de entrada, também no Yahoo?', default: false }))) return info('Nada foi alterado.');
   return waitResult(approveUndo(order.id));
+}
+
+async function confirmMove(selected) {
+  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
+  if (!(await connected())) return undefined;
+  const typed = await input({ message: `Digite mover para tirar ${plural(selected.length)} da entrada (vale no Yahoo):` });
+  if (typed.trim().toLowerCase() !== 'mover') return info('Nada foi movido: a palavra de confirmação é "mover".');
+  await waitResult(approveMove(selected));
+  blank();
+  return undefined;
+}
+
+/** Um e-mail escolhido pela pessoa ("tira esse e-mail da entrada"), de qualquer categoria. */
+async function moveOne(message, confirmed) {
+  if (!message) throw new Error('Esse e-mail não está mais entre os não lidos da entrada.');
+  if (!message.messageId) throw new Error('Esse e-mail não tem identificador, então não dá para movê-lo com segurança.');
+  if (message.starred) throw new Error('Esse e-mail tem estrela. Tire a estrela no Thunderbird se quiser movê-lo.');
+  printBox([
+    `${chalk.bold('De')}         ${safeText(message.fromName || message.from, 60)}`,
+    `${chalk.bold('Assunto')}    ${safeText(message.subject, 80) || '(sem assunto)'}`,
+    `${chalk.bold('Categoria')}  ${message.category}`,
+    `Vai para a pasta "${QUARANTINE_FOLDER}", também no Yahoo. Nada é apagado e dá para desfazer.`,
+  ].join('\n'), { title: 'tirar este e-mail da entrada' });
+  if (message.category === 'importante') warn('O Jarvis classificou este e-mail como importante.');
+  if (!confirmed) return success('Simulação: nada foi movido. Para mover, acrescente --confirmar.');
+  return confirmMove([message]);
 }
 
 /**
@@ -104,7 +151,7 @@ export async function runQuarentena(args) {
     options: {
       confirmar: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, desfazer: { type: 'boolean' }, cancelar: { type: 'boolean' },
       status: { type: 'boolean' }, instalar: { type: 'boolean' }, dias: { type: 'string' }, limite: { type: 'string' },
-      remetente: { type: 'string' }, conta: { type: 'string' }, 'no-sync': { type: 'boolean' },
+      remetente: { type: 'string' }, mensagem: { type: 'string' }, conta: { type: 'string' }, 'no-sync': { type: 'boolean' },
     },
   });
   const confirmed = Boolean(values.confirmar) && !values['dry-run'];
@@ -117,7 +164,9 @@ export async function runQuarentena(args) {
   const limit = Math.min(positive(values.limite, 100, 'limite'), MAX_ORDER);
   const { messages, indexError } = readUnread(findInbox({ account: values.conta }));
   if (indexError) throw new Error('Não consegui ler o índice do Thunderbird, então não dá para escolher com segurança. Tente de novo em instantes.');
-  const { selected, total } = pickCandidates(classifyAll(messages, loadRules()).items, { days, limit, sender: values.remetente });
+  const { items } = classifyAll(messages, loadRules());
+  if (values.mensagem !== undefined) return moveOne(items.find((m) => m.uid === Number(values.mensagem)), confirmed);
+  const { selected, total } = pickCandidates(items, { days, limit, sender: values.remetente });
   if (total === 0) return success(`Nenhum lixo não lido com mais de ${days} dias.`);
 
   const { topSenders } = summarizeMessages(selected, 20);
@@ -135,18 +184,5 @@ export async function runQuarentena(args) {
     dim('  Para mover: jarvis email quarentena --confirmar  (aceita --limite, --dias e --remetente)');
     return undefined;
   }
-  const seen = extensionSeenAt();
-  if (!seen || Date.now() - seen > CONTACT_MS) {
-    warn('O Thunderbird está fechado ou sem a extensão do Jarvis, então ninguém executaria a ordem. Nada foi movido.');
-    dim('  Veja o que falta: jarvis email quarentena --status');
-    process.exitCode = 1;
-    return undefined;
-  }
-  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
-  requireTerminal();
-  const typed = await input({ message: `Digite mover para tirar ${plural(selected.length)} da entrada (vale no Yahoo):` });
-  if (typed.trim().toLowerCase() !== 'mover') return info('Nada foi movido: a palavra de confirmação é "mover".');
-  await waitResult(approveMove(selected));
-  blank();
-  return undefined;
+  return confirmMove(selected);
 }

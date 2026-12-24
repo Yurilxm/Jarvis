@@ -95,6 +95,68 @@ test('ler e-mail: só com cookie, só por número, e nunca vai para a conversa',
   await server.close();
 });
 
+describe('e-mail do cartão até a leitura', () => {
+  test('todo item do cartão tem um id que a rota abre, e o e-mail aberto vira o "esse"', async () => {
+    const FIXTURE = new URL('./email/fixtures/thunderbird', import.meta.url);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-painel-tb-'));
+    fs.cpSync(FIXTURE, root, { recursive: true });
+    const tb = await import('../src/email/thunderbird.js');
+    const inbox = tb.findInbox({ root });
+    const { messages } = tb.readUnread(inbox);
+    expect(messages.every((m) => Number.isInteger(m.uid))).toBe(true);
+
+    const readEmail = (uid) => (messages.some((m) => m.uid === uid) ? { assunto: 'x', texto: 'y' } : null);
+    const server = mods.createPanelServer({ hub: ctx.hub, voice: ctx.voice, cards: {}, readEmail });
+    const { url, port, eventToken } = await server.listen(0);
+    const base = `http://127.0.0.1:${port}`;
+    const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+    const focus = async (token = eventToken) => fetch(`${base}/interno/foco`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'x-jarvis-token': token } });
+    expect(await (await focus()).json()).toEqual({ email: null });
+    for (const m of messages) expect((await fetch(`${base}/api/email/${m.uid}`, { headers: { cookie } })).status).toBe(200);
+    expect(await (await focus()).json()).toEqual({ email: messages.at(-1).uid });
+    expect((await focus('errado')).status).toBe(403);
+    // o que a tela antiga pedia quando o cartão não trazia id
+    expect((await fetch(`${base}/api/email/undefined`, { headers: { cookie } })).status).toBe(404);
+    await fetch(`${base}/api/email-fechado`, { method: 'POST', body: '{}', headers: { cookie, origin: base, 'content-type': 'application/json' } });
+    expect(server.focus()).toBeNull();
+    await server.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('quadro de comandos', () => {
+  test('consulta roda direto; o resto pergunta antes; com argumento só copia', async () => {
+    const { listCommands, resolveCommand } = await import('../src/painel/commands.js');
+    const list = listCommands();
+    expect(list.find((c) => c.id === 'status')).toMatchObject({ comando: 'jarvis status', modo: 'consulta' });
+    expect(list.every((c) => c.comando && c.resumo && c.secao)).toBe(true);
+    for (const id of ['commit', 'undo', 'merge', 'pull', 'release', 'update', 'jira-create']) expect(resolveCommand(id).janela).toBe(true);
+    for (const id of ['jira-delete', 'pr-merge', 'painel', 'nao-existe', '__proto__']) expect(resolveCommand(id)).toBeNull();
+
+    const run = jest.fn(async () => ({ code: 0, lines: ['ok'] }));
+    const openWindow = jest.fn(() => ({ ok: true }));
+    const hub = new mods.PanelHub({ run, openWindow });
+    hub.runCommand(resolveCommand('status'));
+    await settle();
+    expect(run.mock.calls[0][0]).toEqual(['status']);
+    hub.runCommand(resolveCommand('undo'));
+    await settle();
+    expect(openWindow).not.toHaveBeenCalled();
+    const question = hub.messages.at(-1);
+    expect(question).toMatchObject({ confirmar: true });
+    hub.answer(question.id, true);
+    await settle();
+    expect(openWindow.mock.calls[0][0]).toEqual(['undo']);
+  });
+
+  test('a voz abre uma tela só com o token e só das conhecidas', async () => {
+    const ask = (tela, token = ctx.eventToken) => call('/interno/mostrar', { method: 'POST', body: { tela }, headers: { 'x-jarvis-token': token } });
+    expect((await ask('comandos', 'x')).status).toBe(403);
+    expect(JSON.parse((await ask('comandos')).text)).toEqual({ visto: false }); // nenhuma janela aberta
+    expect(JSON.parse((await ask('outra')).text)).toEqual({ visto: false });
+  });
+});
+
 describe('ação em projeto', () => {
   const project = { name: 'loja', path: '/p/loja' };
   test('roda na pasta do projeto e mostra o resultado; ocupado recusa outra', async () => {

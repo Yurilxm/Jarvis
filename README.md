@@ -583,6 +583,7 @@ Remetente que não passa na verificação do Yahoo (DMARC) nunca aparece como im
 | `jarvis email quarentena` | **Simulação** (padrão): mostra o que sairia da entrada |
 | `jarvis email quarentena --instalar` | Gera a extensão do Thunderbird (uma vez só) |
 | `jarvis email quarentena --confirmar` | Move, depois de você digitar `mover`, e espera o resultado |
+| `jarvis email quarentena --mensagem <id> --confirmar` | Um e-mail escolhido. É o que abre com "tira esse e-mail da entrada" |
 | `jarvis email quarentena --status` | Mostra o que falta na ligação com o Thunderbird e as últimas ordens |
 | `jarvis email quarentena --desfazer` | Simula a volta; com `--confirmar`, devolve |
 | `jarvis email quarentena --cancelar` | Desiste de uma ordem que ainda não rodou |
@@ -594,6 +595,8 @@ Filtros: `--limite N` (padrão 100), `--dias N` (padrão 7) e `--remetente loja.
 - Quem move é o Thunderbird, por uma extensão sem acesso à internet e sem permissão de apagar ou enviar. O Jarvis continua sem gravar nada nos arquivos dele.
 - Só entram e-mails classificados como lixo, não lidos e sem estrela. O que você ler ou marcar antes da execução fica onde está.
 - Comece com `--limite 1` e confira no site do Yahoo antes de mover mais.
+
+Quem move é o Thunderbird, então ele precisa estar aberto. Se estiver fechado, o `--confirmar` pergunta se pode abri-lo e espera a extensão responder antes de pedir a palavra.
 
 ### Check-up e avisos
 
@@ -620,11 +623,31 @@ O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, 
 
 Clique em um e-mail de "Importantes sem ler" para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
 
+O botão **Comandos** lista tudo o que o Jarvis faz, com busca, copiar e executar. Consultas rodam direto; o resto pergunta antes e abre uma janela. O detalhe de um projeto mostra o resumo do README, as branches e os últimos commits.
+
+Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvis painel --abrir` fecha o antigo e abre o atual.
+
+### Falar com naturalidade
+
+| Diga | O que acontece |
+|---|---|
+| "Quais e-mails eu tenho?" | Total de não lidos e os importantes mais recentes |
+| "Tira esse e-mail da entrada" | Vale para o e-mail aberto no painel. Abre uma janela, e você digita `mover` |
+| "Quais são os comandos?" | Abre a lista no painel, sem ler tudo |
+| "Roda o comando UX no projeto Nick site" | Roda no projeto citado. O que altera algo pergunta antes |
+| "Leia o README do projeto Visão" | Lê o resumo do arquivo, sem IA |
+| "Como está o projeto Veto?" | Branch, alterações e último commit |
+
+Os nomes dos projetos da pasta entram na dica do Whisper e são corrigidos pelo som (`Nixite` vira `Nick_site`). Um nome que não existe não roda no projeto atual.
+
+Para interromper, **fale por cima**: a fala para e o começo da sua frase é aproveitado. A pergunta "Posso fazer?" só para com "Jarvis, para". Se a caixa de som muito alta atrapalhar, use `"bargeIn": false` em `~/.jarvis-dev/voice.json`.
+
 ### Projetos e agente de código
 
 | Comando | Descrição |
 | :--- | :--- |
 | `jarvis workspace` | Lista os projetos com branch e alterações. `--raiz "C:\pasta"` muda a pasta |
+| `jarvis projeto <nome> detalhes` | README resumido, branches e últimos commits |
 | `jarvis projeto <nome> situacao` | Branch e arquivos alterados |
 | `jarvis projeto <nome> contexto` | Gera o `CONTEXT.md` e copia, sem IA |
 | `jarvis projeto <nome> checagem` | Procura segredos e dependências vulneráveis (só `package.json`), sem IA |

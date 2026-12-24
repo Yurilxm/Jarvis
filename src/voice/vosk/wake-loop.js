@@ -5,8 +5,9 @@ import { DEFAULT_WHISPER_PROMPT } from "../whisper.js";
 import { WhisperServer, createTranscriber, findWhisperServer } from "../whisper-server.js";
 import { readRuntimeVoiceConfig, readVoiceConfig } from "../config.js";
 import { notifyPanel, readPanelLink } from "../../painel/link.js";
+import { projectsHint } from "../../workspace/mention.js";
 import { captureCommandPhrase } from "../capture.js";
-import { handleText, printMissingDependencies } from "../handlers.js";
+import { handleText, printMissingDependencies, retarget, workspaceProjects } from "../handlers.js";
 import {
   openSessionTerminal,
   closeSessionTerminal,
@@ -132,7 +133,7 @@ export async function runVoskWakeLoop(opts = {}) {
   );
   blank();
   info('Diga "Jarvis" para ativar. Ctrl+C para sair.');
-  dim('  "Jarvis, para" interrompe a fala ou o comando em andamento.');
+  dim('  "Jarvis, para" interrompe a fala ou o comando em andamento. Falar por cima também corta a fala.');
   dim("  De outro terminal: jarvis voz --status | --pausar | --voltar | --cancelar | --parar");
   if (readVoiceState().paused) warn('A escuta está PAUSADA. Diga "Jarvis, volta" ou rode: jarvis voz --voltar');
   blank();
@@ -174,7 +175,7 @@ export async function runVoskWakeLoop(opts = {}) {
     capture: captureCommandPhrase,
     transcribe: (wavPath, { signal }) => transcribeCommand(wavPath, {
       signal,
-      prompt: readVoiceConfig().whisperPrompt || DEFAULT_WHISPER_PROMPT,
+      prompt: `${readVoiceConfig().whisperPrompt || DEFAULT_WHISPER_PROMPT} ${projectsHint(workspaceProjects())}`.trim(),
     }),
     handle: (text, stepOpts) => handleText(text, {
       ...stepOpts,
@@ -184,6 +185,7 @@ export async function runVoskWakeLoop(opts = {}) {
       onOutput: (command, lines) => notifyPanel({ de: "saida", titulo: command, texto: lines.join("\n").slice(0, 4000) }),
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
+    retarget,
     speak: speakTextControllable,
     chime: () => playWakeSound(),
     greeting: (current) => current.wakeGreeting || buildGreeting({ name: current.greetingName || null }),

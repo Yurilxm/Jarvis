@@ -24,7 +24,7 @@ const MEMORY_MS = 5 * 60 * 1000;
 const READ_ONLY = new Set([
   'today', 'checkup', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
-  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'web-search', 'pause', 'cancel',
+  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel',
 ]);
 
 /** Alteram algo e não abrem janela: perguntam mesmo quando a frase é do catálogo. */
@@ -106,6 +106,8 @@ Regras:
 - Campo que não se aplica fica "".
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
+- A lista de comandos fica no painel do Jarvis, no botão "Comandos", onde dá para copiar e executar. Não leia a lista em voz alta.
+- Você só responde texto. Não diga que está lendo, abrindo, monitorando ou processando algo.
 - Você não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
 

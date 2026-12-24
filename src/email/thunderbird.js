@@ -198,6 +198,27 @@ function readFromMbox(fd) {
   return entries.sort(newestFirst);
 }
 
+const FIND_CHUNK = 8 * 1024 * 1024;
+const FIND_OVERLAP = 64 * 1024; // cabeçalho de uma mensagem partido entre dois blocos
+
+/** Procura o começo de uma mensagem no mbox pelo Message-ID. */
+function findByMessageId(fd, messageId) {
+  const id = bareId(messageId);
+  if (!id) return null;
+  const buf = Buffer.alloc(FIND_CHUNK + FIND_OVERLAP);
+  for (let pos = 0; ; pos += FIND_CHUNK) {
+    const n = fs.readSync(fd, buf, 0, buf.length, pos);
+    if (n === 0) return null;
+    const text = buf.toString('latin1', 0, n);
+    for (let at = text.indexOf(id); at >= 0; at = text.indexOf(id, at + 1)) {
+      const start = text.startsWith('From ') && text.lastIndexOf('\nFrom ', at) < 0 ? 0 : text.lastIndexOf('\nFrom ', at) + 1;
+      // Só vale no cabeçalho; o mesmo id aparece em respostas, no References
+      if (/(?:^|\n)message-id:\s*<?$/i.test(text.slice(start, at)) && !/\r?\n\r?\n/.test(text.slice(start, at))) return pos + start;
+    }
+    if (n < buf.length) return null;
+  }
+}
+
 /**
  * Uma mensagem inteira da cópia local. Só leitura: continua não lida.
  * @returns {{ message: object, raw: string }|null} null se não existe mais ou o corpo não foi baixado
@@ -207,11 +228,18 @@ export function readMessage(inbox, uid) {
   if (!entry || entry.offset === null || !entry.size) return null;
   const fd = fs.openSync(inbox.mbox, 'r');
   try {
-    const fields = readHeadersAt(fd, entry.offset);
-    if (!fields || (entry.messageId && bareId(fields.get('message-id')) !== bareId(entry.messageId))) return null;
+    const matches = (f) => f && (!entry.messageId || bareId(f.get('message-id')) === bareId(entry.messageId));
+    let { offset } = entry;
+    let fields = readHeadersAt(fd, offset);
+    if (!matches(fields)) {
+      // O Thunderbird compactou a pasta e o índice ainda não acompanhou
+      offset = findByMessageId(fd, entry.messageId);
+      fields = offset === null ? null : readHeadersAt(fd, offset);
+      if (!matches(fields)) return null;
+    }
     const size = Math.min(entry.size, MESSAGE_MAX);
     const buf = Buffer.alloc(size + 200); // o tamanho não conta a linha "From " do mbox
-    const n = fs.readSync(fd, buf, 0, buf.length, entry.offset);
+    const n = fs.readSync(fd, buf, 0, buf.length, offset);
     const text = buf.toString('latin1', 0, n);
     const raw = text.startsWith('From ') ? text.slice(text.indexOf('\n') + 1) : text;
     return { message: { ...toMessage(uid, fields, entry), starred: Boolean(entry.flags & STARRED) }, raw: raw.slice(0, size) };

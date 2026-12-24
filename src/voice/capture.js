@@ -86,7 +86,8 @@ export class CaptureError extends Error {
  *   threshold?: number,
  *   noise?: NoiseMeter,
  *   signal?: AbortSignal,
- * }} [opts]
+ *   preRoll?: Buffer,
+ * }} [opts] - `preRoll`: áudio já ouvido, quando a pessoa interrompeu uma fala
  * @returns {Promise<{ path: string|null, hadVoice: boolean, durationMs: number, reason: "silence"|"max"|"no-voice" }>}
  *   `path` só existe quando houve voz: áudio sem fala não vai para o disco.
  */
@@ -187,5 +188,7 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
     stream.on('data', onData);
     for (const event of ['error', 'end', 'close', 'down']) stream.on(event, onGone);
     armStall();
+    if (opts.preRoll?.length) feed(opts.preRoll);
+    if (finished) clearTimeout(stallTimer);
   });
 }

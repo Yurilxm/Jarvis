@@ -28,11 +28,13 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/git/run.js`: único jeito de chamar o git. `src/jira/`, `src/github/`, `src/pr/`, `src/ai/`: integrações.
 - `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
 - `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
-- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. A aprovação exige `--confirmar` e texto digitado no terminal: não crie atalho por voz ou painel. `watch` avisa dos importantes. `body` transforma o corpo em texto para o painel: nunca vai à IA, a log nem à conversa. Pendente: `review`, SQLite e IA opcional.
+- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. A aprovação exige `--confirmar` e texto digitado no terminal: não crie atalho por voz ou painel. "Tira esse e-mail da entrada" só abre a janela com `--mensagem <uid>`, onde a pessoa digita. `watch` avisa dos importantes. `body` transforma o corpo em texto para o painel: nunca vai à IA, a log nem à conversa. Pendente: `review`, SQLite e IA opcional.
 - `src/ai/fcc.js`: `fcc-server` do usuário. Só consulta e controla o que o Jarvis iniciou; não leia nem altere `~/.fcc`.
 - `src/workspace/`: `projects` (só leitura) e `agent` (abre o `fcc-claude`). O agente sempre pergunta: não crie modo sem perguntas, nem passe o texto da tarefa pela linha de comando.
 - `src/painel/launch.js` abre o painel destacado; `shortcut.js` cria o atalho. `src/companion.js` define o que o celular poderá consultar (só contagens).
 - `src/workspace/actions.js`: lista fechada de ações por projeto (painel e `jarvis projeto`). O navegador manda só nomes, nunca caminho ou argumento.
+- `src/workspace/mention.js` (nome de projeto na fala, pelo som) e `details.js` (README, branches, commits; só leitura).
+- `src/painel/version.js`: detecta painel aberto antes de uma atualização. `commands.js`: o que o quadro pode executar; comando novo pergunta antes até entrar em `READ_ONLY`.
 - `src/phonebox.js`: envio ao celular, mão única e desligado por padrão. Só contagens e avisos sem conteúdo.
 - `src/checkup.js`: verificações do dia, usadas por `jarvis checkup` e pelo cartão "Hoje".
 
@@ -47,6 +49,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `intentMatcher.js` tenta a frase, depois corrige termos ouvidos errado e por fim aceita frase quase igual.
 - `assistant.js`: IA para frases fora do catálogo. Só pode ir para a IA o texto falado e, da memória curta (`rememberTurn`), frases que já foram e respostas da própria IA; de comando pronto, apenas a descrição. Nunca resultados. `assistant-providers.js` define a ordem (servidor local, Gemini). A IA escolhe um id do catálogo; o que não está em `READ_ONLY` devolve `action: "confirm"` e só roda com `confirmed`. Comando novo que altera algo fica fora de `READ_ONLY`.
 - Comandos rodam em processo filho (`JARVIS_VOZ=1`, sem stdin), porque vários chamam `process.exit`. Use `isVoiceRun()` para pular banner e prompts.
+- `barge-in.js`: falar por cima corta a fala. Aprende o volume do eco; pergunta de confirmação usa `bargeIn: false`.
 - `supervisor.js` reabre microfone e Vosk. Toda etapa demorada recebe um `AbortSignal`.
 - Estado em `~/.jarvis-dev/`: `voice-state.json` (pausa), `voice-live.json` (atividade), `voice-control.json` (pedidos de `--cancelar` e `--parar`).
 - Teste a sessão com dependências falsas, como em `tests/voice/session.test.js`. Não grave o microfone real.
@@ -58,7 +61,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - Credenciais só em `~/.jarvis-dev/.env`. Não as mostre, registre em log, nem coloque em URL ou argumento de processo. Variável nova entra em `.env.example` com valor fictício.
 - Testes usam `JARVIS_DEV_DIR` temporário para não tocar em dados reais.
 - Falha de API é erro visível com `process.exitCode = 1`, nunca lista vazia.
-- E-mail: nunca apagar direto. Lixo provável vai para "Jarvis/Quarentena"; e-mail importante não é movido nem alterado. Logs sem assunto nem corpo.
+- E-mail: nunca apagar direto. Lixo provável vai para "Jarvis/Quarentena"; e-mail importante nunca entra na seleção automática; só sai da entrada se a pessoa escolher aquele e-mail e digitar a confirmação. Logs sem assunto nem corpo.
 
 ## Git
 

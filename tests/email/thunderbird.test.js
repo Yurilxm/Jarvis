@@ -57,6 +57,10 @@ describe('caixa local do Thunderbird', () => {
     expect(found.message.subject).toBe('Oi');
     expect(readMessage(inbox, 8)).toBeNull();
     expect(snapshot()).toEqual(before);
+    // Pasta compactada antes de o índice acompanhar: acha pelo Message-ID, não por quem o cita
+    const reply = 'From - y\r\nMessage-ID: <r@x>\r\nReferences: <m@x.example>\r\n\r\nMessage-ID: <m@x.example>\r\n';
+    fs.writeFileSync(inbox.mbox, `${reply}\r\nFrom - z\r\n${body}\r\n`, 'latin1');
+    expect(readMessage(inbox, 7).raw).toBe(body);
     fs.writeFileSync(inbox.mbox, 'From - x\r\nMessage-ID: <outra@x>\r\n\r\nx', 'latin1');
     expect(readMessage(inbox, 7)).toBeNull(); // reorganizado: nunca mostra a mensagem errada
   });
