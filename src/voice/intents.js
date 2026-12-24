@@ -5,9 +5,14 @@
  *  - id          → identificador interno
  *  - argv        → argumentos no formato CLI (sem o "jarvis")
  *  - description → texto curto para o help
- *  - phrases     → frases completas que casam por substring (match forte)
+ *  - phrases     → frases completas que casam por palavras inteiras (match forte)
  *  - keywords    → palavras-chave obrigatórias (score base)
  *  - context     → palavras de contexto que dão bônus no score
+ *  - needsContext   → keyword sozinha não basta; exige também uma de context
+ *  - wholeUtterance → só casa se a frase inteira for a phrase ("para" não pode
+ *                     casar dentro de "lista para mim")
+ *  - leading        → só casa no começo da frase ("pausa por 30 minutos")
+ *  - window         → pede confirmação ou digitação: por voz, abre uma janela
  *
  * SIMPLE_INTENTS  → não exigem argumento extra
  * ARG_INTENTS     → exigem chave do Jira (ex: SDG-71) no texto
@@ -37,7 +42,6 @@ export const SIMPLE_INTENTS = [
       'minha agenda',
       'agenda do dia',
       'tarefas do dia',
-      'minhas tarefas',
       'minhas atividades',
       'minhas atividades de hoje',
       'o que preciso fazer hoje',
@@ -92,10 +96,6 @@ export const SIMPLE_INTENTS = [
       'listar as issues',
       'listar as tarefas',
       'listar as tasks',
-      'minhas issues',
-      'minhas tasks',
-      'minhas tarefas',
-      'minhas tarefas do jira',
       'ver issues',
       'ver tasks',
       'ver tarefas',
@@ -105,9 +105,6 @@ export const SIMPLE_INTENTS = [
       'quais tasks tem no jira',
       'quais tarefas tem no jira',
       'quais issues tem no jira',
-      'quais sao minhas tasks',
-      'quais sao minhas tarefas',
-      'quais sao minhas issues',
       'o que tem no jira',
       'o que tem de tarefa',
       'o que tem de issue',
@@ -120,8 +117,6 @@ export const SIMPLE_INTENTS = [
       'mostrar tarefas',
       'mostra as issues',
       'mostra as tarefas',
-      'ver minhas issues',
-      'ver minhas tarefas',
       'o que tem de tarefa no jira',
       'o que tem de issue no jira',
       'me mostra as tasks do jira',
@@ -153,6 +148,12 @@ export const SIMPLE_INTENTS = [
     argv: ['jira', 'list', 'mine'],
     description: 'Minhas tasks ativas no Jira',
     phrases: [
+      'quais sao minhas tasks',
+      'quais sao minhas tarefas',
+      'quais sao minhas issues',
+      'ver minhas issues',
+      'ver minhas tarefas',
+      'ver minhas tasks',
       'minhas tasks',
       'minhas tarefas',
       'minhas issues',
@@ -171,7 +172,8 @@ export const SIMPLE_INTENTS = [
       'o que eu tenho no jira',
       'minhas tasks ativas',
     ],
-    keywords: ['minhas', 'mim', 'eu', 'tenho'],
+    keywords: ['minhas', 'mim'],
+    needsContext: true,
     context: ['tasks', 'tarefas', 'issues', 'jira'],
   },
   {
@@ -239,6 +241,7 @@ export const SIMPLE_INTENTS = [
       'quero ver todas as tarefas',
     ],
     keywords: ['todas', 'todos', 'tudo', 'completo'],
+    needsContext: true,
     context: ['jira', 'tasks', 'tarefas', 'issues', 'mostra', 'manda'],
   },
   {
@@ -278,6 +281,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'commit',
     argv: ['commit'],
+    window: true,
     description: 'Commit assistido com IA',
     phrases: [
       'faz commit',
@@ -402,6 +406,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'docs-changelog',
     argv: ['docs', 'changelog'],
+    window: true,
     description: 'Gera/atualiza CHANGELOG.md',
     phrases: [
       'gerar changelog',
@@ -420,6 +425,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'docs-readme',
     argv: ['docs'],
+    window: true,
     description: 'Gera/atualiza README.md',
     phrases: [
       'gerar documentacao',
@@ -525,6 +531,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'undo',
     argv: ['undo'],
+    window: true,
     description: 'Desfaz o último commit (soft reset)',
     phrases: [
       'desfazer ultimo commit',
@@ -544,6 +551,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'release',
     argv: ['release'],
+    window: true,
     description: 'Cria nova versão (tag + push)',
     phrases: [
       'criar release',
@@ -602,6 +610,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'use',
     argv: ['use'],
+    window: true,
     description: 'Troca de projeto gerenciado',
     phrases: [
       'trocar projeto',
@@ -615,6 +624,7 @@ export const SIMPLE_INTENTS = [
       'me deixa entrar em outro projeto',
     ],
     keywords: ['trocar', 'mudar', 'selecionar'],
+    needsContext: true,
     context: ['projeto', 'quero', 'me'],
   },
   {
@@ -639,14 +649,25 @@ export const SIMPLE_INTENTS = [
       'nao perturbe',
       'modo silencioso',
     ],
-    keywords: ['pausa', 'pausar', 'perturbe', 'silencioso'],
-    context: ['modo', 'boca', 'falar'],
+    leading: true,
   },
   {
     id: 'cancel',
     argv: ['__cancel__'],
     description: 'Encerra a sessao de voz atual',
     phrases: [
+      'cancela isso',
+      'cancela tudo',
+      'para tudo',
+      'pode encerrar',
+      'encerra a sessao',
+      'so isso',
+      'era so isso',
+      'nao obrigado',
+      'nada',
+      'nada nao',
+      'ate mais',
+      'ate logo',
       'cancela',
       'cancelar',
       'para',
@@ -668,8 +689,7 @@ export const SIMPLE_INTENTS = [
       'tchau',
       'adeus',
     ],
-    keywords: ['cancela', 'cancelar', 'para', 'pare', 'chega', 'desliga', 'desligar', 'basta', 'encerra', 'sai'],
-    context: ['isso', 'com isso', 'pode', 'agora'],
+    wholeUtterance: true,
   },
   {
     id: 'help',
@@ -696,6 +716,7 @@ export const SIMPLE_INTENTS = [
   {
     id: 'transcrever',
     argv: ['transcrever'],
+    window: true,
     description: 'Extrai texto de uma imagem (OCR) — abre janela para digitar o caminho',
     phrases: [
       'transcrever imagem',
@@ -712,7 +733,255 @@ export const SIMPLE_INTENTS = [
       'rodar ocr',
     ],
     keywords: ['transcrever', 'imagem', 'foto', 'ocr'],
+    needsContext: true,
     context: ['texto', 'extrair', 'ler', 'quero', 'queria', 'fazer'],
+  },
+  {
+    id: 'presence',
+    argv: ['__presence__'],
+    wholeUtterance: true,
+    description: 'Confirma que está ouvindo',
+    phrases: [
+      'ta ai',
+      'voce ta ai',
+      'voce esta ai',
+      'esta ai',
+      'esta me ouvindo',
+      'ta me ouvindo',
+      'preciso de voce',
+      'oi',
+      'ola',
+    ],
+  },
+  {
+    id: 'voice-status',
+    argv: ['voz', '--status'],
+    description: 'Estado da escuta por voz',
+    phrases: [
+      'status da voz',
+      'estado da voz',
+      'status da escuta',
+    ],
+  },
+  {
+    id: 'report-since',
+    argv: ['report', '--since', '7d'],
+    description: 'Relatório dos últimos 7 dias',
+    phrases: [
+      'relatorio da semana',
+      'relatorio semanal',
+      'relatorio dos ultimos sete dias',
+      'relatorio dos ultimos 7 dias',
+      'resumo da semana',
+      'o que eu fiz essa semana',
+      'o que eu fiz esta semana',
+    ],
+  },
+  {
+    id: 'jira-create',
+    argv: ['jira', 'create'],
+    window: true,
+    description: 'Cria uma task no Jira',
+    phrases: [
+      'criar task',
+      'criar uma task',
+      'criar tarefa',
+      'criar uma tarefa',
+      'criar issue',
+      'nova task',
+      'nova tarefa',
+      'nova issue',
+      'cria uma task',
+      'cria uma tarefa',
+      'abrir uma task nova',
+    ],
+  },
+  {
+    id: 'jira-export',
+    argv: ['jira', 'export'],
+    window: true,
+    description: 'Exporta minhas tasks em Markdown',
+    phrases: [
+      'exportar minhas tasks',
+      'exportar minhas tarefas',
+      'exportar tasks',
+      'exportar tarefas',
+      'exportar jira',
+      'exporta minhas tasks',
+      'exporta minhas tarefas',
+    ],
+  },
+  {
+    id: 'review-staged',
+    argv: ['review', 'staged'],
+    description: 'Revisa só o que está preparado para commit',
+    phrases: [
+      'revisar staged',
+      'revisar o staged',
+      'revisar o que esta preparado',
+      'revisar arquivos preparados',
+    ],
+  },
+  {
+    id: 'history-sync',
+    argv: ['history', 'sync'],
+    description: 'Sincroniza commits manuais com o histórico',
+    phrases: [
+      'sincronizar historico',
+      'sincronizar o historico',
+      'sincroniza o historico',
+      'atualizar historico',
+      'atualiza o historico',
+    ],
+  },
+  {
+    id: 'merge',
+    argv: ['merge'],
+    window: true,
+    description: 'Merge entre branches (dev → main)',
+    phrases: [
+      'fazer merge',
+      'faz o merge',
+      'faz um merge',
+      'fazer o merge',
+      'merge da dev',
+      'merge da dev na main',
+      'juntar as branches',
+    ],
+  },
+  {
+    id: 'branch-create',
+    argv: ['branch', 'create'],
+    window: true,
+    description: 'Cria uma branch',
+    phrases: [
+      'criar branch',
+      'criar uma branch',
+      'nova branch',
+      'cria uma branch',
+    ],
+  },
+  {
+    id: 'branch-switch',
+    argv: ['branch', 'switch'],
+    window: true,
+    description: 'Troca de branch',
+    phrases: [
+      'trocar de branch',
+      'trocar branch',
+      'mudar de branch',
+      'troca de branch',
+      'muda de branch',
+    ],
+  },
+  {
+    id: 'profile-setup',
+    argv: ['profile', 'setup'],
+    window: true,
+    description: 'Configura o perfil',
+    phrases: [
+      'configurar perfil',
+      'configurar meu perfil',
+      'configura meu perfil',
+    ],
+  },
+  {
+    id: 'profile-edit',
+    argv: ['profile', 'edit'],
+    window: true,
+    description: 'Edita o perfil',
+    phrases: [
+      'editar perfil',
+      'editar meu perfil',
+      'edita meu perfil',
+    ],
+  },
+  {
+    id: 'config',
+    argv: ['config'],
+    window: true,
+    description: 'Configurações do Jarvis',
+    phrases: [
+      'configuracoes',
+      'abrir configuracoes',
+      'abre as configuracoes',
+      'configurar o jarvis',
+      'configurar jarvis',
+    ],
+  },
+  {
+    id: 'ignore',
+    argv: ['ignore'],
+    window: true,
+    description: 'Lista de arquivos ignorados',
+    phrases: [
+      'arquivos ignorados',
+      'lista de ignorados',
+      'gerenciar ignorados',
+    ],
+  },
+  {
+    id: 'update',
+    argv: ['update'],
+    window: true,
+    description: 'Atualiza o próprio Jarvis',
+    phrases: [
+      'atualizar o jarvis',
+      'atualiza o jarvis',
+      'atualizar jarvis',
+    ],
+  },
+  {
+    id: 'init',
+    argv: ['init'],
+    window: true,
+    description: 'Inicializa um repositório Git',
+    phrases: [
+      'inicializar repositorio',
+      'iniciar repositorio',
+      'criar repositorio',
+      'inicializa o repositorio',
+    ],
+  },
+  {
+    id: 'add-project',
+    argv: ['add'],
+    description: 'Adiciona o projeto à lista',
+    phrases: [
+      'adicionar projeto',
+      'adicionar este projeto',
+      'adiciona este projeto',
+      'adicionar esse projeto',
+    ],
+  },
+  {
+    id: 'context',
+    argv: ['contexto', '.'],
+    description: 'Gera o CONTEXT.md do projeto',
+    phrases: [
+      'gerar contexto',
+      'gerar o contexto',
+      'gera o contexto',
+      'gerar contexto do projeto',
+      'gera o contexto do projeto',
+      'contexto do projeto',
+    ],
+  },
+  {
+    id: 'email-clean',
+    argv: ['email', 'clean', '--dry-run'],
+    description: 'Analisa a caixa de entrada sem mover nada',
+    phrases: [
+      'analisar emails',
+      'analisar meus emails',
+      'analisa meus emails',
+      'verificar emails',
+      'verificar meus emails',
+      'limpar emails',
+      'limpar meus emails',
+      'limpa meus emails',
+      'triagem de emails',
+    ],
   },
 ];
 
@@ -743,6 +1012,7 @@ export const ARG_INTENTS = [
   {
     id: 'jira-move',
     argv: ['jira', 'move'],
+    window: true,
     description: 'Mover issue para outro status',
     phrases: [
       'mover task',
@@ -757,9 +1027,6 @@ export const ARG_INTENTS = [
       'mudar status',
       'mudar a task de status',
       'alterar status',
-      'status da task',
-      'status da issue',
-      'status da tarefa',
       'move a task',
       'move a issue',
       'muda o status da task',
@@ -774,6 +1041,11 @@ export const ARG_INTENTS = [
     argv: ['jira', 'view'],
     description: 'Detalhes de uma issue',
     phrases: [
+      'status da task',
+      'status da issue',
+      'status da tarefa',
+      'como esta a task',
+      'como esta a tarefa',
       'ver task',
       'ver a task',
       'ver issue',
@@ -802,6 +1074,7 @@ export const ARG_INTENTS = [
   {
     id: 'jira-edit',
     argv: ['jira', 'edit'],
+    window: true,
     description: 'Editar uma issue (título, descrição, responsável)',
     phrases: [
       'editar task',
@@ -825,6 +1098,7 @@ export const ARG_INTENTS = [
   {
     id: 'jira-delete',
     argv: ['jira', 'delete'],
+    window: true,
     description: 'Excluir uma issue',
     phrases: [
       'excluir task',
@@ -903,6 +1177,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-checkout',
     sub: 'checkout',
+    window: true,
     description: 'Checkout da branch de uma Pull Request',
     phrases: [
       'checkout da pr',
@@ -917,6 +1192,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-approve',
     sub: 'approve',
+    window: true,
     description: 'Aprovar uma Pull Request',
     phrases: [
       'aprovar pr',
@@ -932,6 +1208,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-merge',
     sub: 'merge',
+    window: true,
     description: 'Merge de uma Pull Request',
     phrases: [
       'merge da pr',
@@ -948,6 +1225,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-close',
     sub: 'close',
+    window: true,
     description: 'Fechar uma Pull Request sem merge',
     phrases: [
       'fechar pr',
@@ -963,6 +1241,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-comment',
     sub: 'comment',
+    window: true,
     description: 'Comentar em uma Pull Request',
     phrases: [
       'comentar na pr',
@@ -978,6 +1257,7 @@ export const PR_INTENTS = [
   {
     id: 'pr-request-changes',
     sub: 'request-changes',
+    window: true,
     description: 'Solicitar alterações em uma Pull Request',
     phrases: [
       'solicitar alteracoes na pr',

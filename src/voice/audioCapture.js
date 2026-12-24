@@ -12,7 +12,7 @@ export function getTempWavPath() {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const name = `captura-${Date.now()}.wav`;
+  const name = `captura-${process.pid}-${Date.now()}.wav`;
   return path.join(dir, name);
 }
 
@@ -175,13 +175,18 @@ export function startRecording(options) {
 export function startAudioStream(options) {
   const { recorderPath, type, audioDevice } = options;
 
+  if (type === 'ffmpeg' && process.platform === 'win32' && !audioDevice) {
+    throw new Error('Nenhum microfone configurado. Rode: jarvis voz --listar-microfones');
+  }
+
   // Argumentos equivalentes ao startRecording, mas escrevendo para pipe:1
   let args;
   if (type === 'ffmpeg') {
     if (process.platform === 'win32') {
       args = [
         '-f', 'dshow',
-        '-i', `audio=${audioDevice || 'default'}`,
+        '-audio_buffer_size', '50', // ms; o padrão (~500) atrasa a wake word
+        '-i', `audio=${audioDevice}`,
         '-ar', '16000',
         '-ac', '1',
         '-c:a', 'pcm_s16le',
@@ -215,20 +220,64 @@ export function startAudioStream(options) {
     throw new Error(`Gravador desconhecido: ${type}`);
   }
 
+  if (type === 'ffmpeg') args.unshift('-hide_banner', '-nostats', '-loglevel', 'error');
+
   const child = spawn(recorderPath, args, {
-    // stderr em 'ignore' — ffmpeg cospe muita coisa no stderr (device
-    // enumeration, channel layout, etc). No --ouvir o buffer nao enche,
-    // mas no --wake (minutos rodando) ele bloqueia o processo e para de
-    // produzir audio.
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
   });
 
   const stream = child.stdout;
+
+  // O stderr precisa ser consumido (senão o buffer enche e o ffmpeg trava).
+  // Só o final interessa: é onde está o motivo da queda.
+  let stderrTail = '';
+  child.stderr.setEncoding('utf-8');
+  child.stderr.on('data', (chunk) => { stderrTail = (stderrTail + chunk).slice(-2000); });
+
+  // Uma única notificação de fim, venha de spawn falho ou de queda do ffmpeg.
+  let onEndCb = null;
+  let endError = null;
+  const end = (err) => {
+    if (endError) return;
+    endError = err;
+    onEndCb?.(err);
+  };
+  child.on('error', (err) => end(new Error(`Falha ao abrir o gravador: ${err.message}`)));
+  child.on('close', () => end(new Error(describeRecorderError(stderrTail))));
 
   const stop = () => {
     try { child.kill('SIGINT'); } catch { /* ignore */ }
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
   };
 
-  return { child, stream, stop };
+  return {
+    child,
+    stream,
+    stop,
+    onEnd(cb) {
+      onEndCb = cb;
+      if (endError) cb(endError);
+    },
+  };
+}
+
+/**
+ * Traduz o erro do ffmpeg/sox para algo acionável.
+ * @param {string} stderr
+ * @returns {string}
+ */
+export function describeRecorderError(stderr) {
+  const text = String(stderr || '').trim();
+  if (/could not find audio|no such (file|device)|cannot find a proper/i.test(text)) {
+    return 'Microfone não encontrado. Confira se está conectado ou rode: jarvis voz --listar-microfones';
+  }
+  if (/access is denied|permission denied|0x80070005/i.test(text)) {
+    return 'Sem permissão para usar o microfone. Veja Configurações > Privacidade > Microfone.';
+  }
+  if (/could not run graph|i\/o error|resource busy|already in use/i.test(text)) {
+    return 'O microfone está ocupado por outro programa ou foi desconectado.';
+  }
+  const last = text.split('\n').pop();
+  return last ? `O gravador encerrou: ${last}` : 'O gravador encerrou sem informar o motivo.';
 }

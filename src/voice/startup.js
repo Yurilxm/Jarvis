@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { dataPath } from '../config/paths.js';
+import { CLI_PATH } from './terminal-output.js';
 
 const STARTUP_FILENAME = 'JarvisVoz.vbs';
 const LEGACY_BAT_FILENAME = 'JarvisVoz.bat';
@@ -34,51 +35,52 @@ export function getLegacyBatPath() {
   return dir ? path.join(dir, LEGACY_BAT_FILENAME) : null;
 }
 
-/**
- * Caminho do jarvis.cmd no diretório global do npm.
- * @returns {string}
- */
-function getJarvisCmdPath() {
-  const npmDir = process.env.APPDATA
-    ? path.join(process.env.APPDATA, 'npm')
-    : path.join(os.homedir(), 'AppData', 'Roaming', 'npm');
-  return path.join(npmDir, 'jarvis.cmd');
-}
+/** Escapa um valor para dentro de uma string VBS (aspas duplicadas). */
+const vbsString = (value) => '"' + String(value).replace(/"/g, '""') + '"';
 
 /**
- * Monta o conteúdo do script VBScript que inicia o Jarvis Voz em modo
- * wake word, totalmente oculto, com log em arquivo.
+ * Monta o VBScript que inicia o Jarvis Voz oculto no login, com log em
+ * arquivo. VBS porque é a forma de rodar no startup sem piscar janela.
  *
- * Por que VBS: no Windows, .vbs é a forma mais confiável de rodar algo
- * invisível no startup sem abrir janela nenhuma. O .bat com "start /min"
- * ainda pisca uma janela por um instante.
+ * Chama o node e o cli.js pelo caminho completo. Antes passava pelo jarvis.cmd
+ * do npm link: quando a pasta do projeto mudou de lugar, o link quebrou e a
+ * voz parou de subir sem nenhum aviso. Agora o motivo vai para o voz.log.
  *
+ * @param {{ nodePath?: string, cliPath?: string, logPath?: string }} [opts]
  * @returns {string}
  */
-export function buildStartupScript() {
-  const jarvisCmd = getJarvisCmdPath();
+export function buildStartupScript(opts = {}) {
+  const {
+    nodePath = process.execPath,
+    cliPath = CLI_PATH,
+    logPath = dataPath('voz.log'),
+  } = opts;
 
   return [
     "' Jarvis Dev — Startup Wake Word",
     "' Gerado por: jarvis voz --instalar-startup",
-    "' Log em: %USERPROFILE%\\.jarvis-dev\\voz.log",
     'Option Explicit',
-    'Dim WshShell, FSO, userProfile, jarvisCmd, logPath',
-    'Set WshShell = CreateObject("WScript.Shell")',
-    'Set FSO = CreateObject("Scripting.FileSystemObject")',
-    'userProfile = WshShell.ExpandEnvironmentStrings("%USERPROFILE%")',
-    `jarvisCmd = "${jarvisCmd.replace(/\\/g, '\\\\')}"`,
-    'logPath = userProfile & "\\.jarvis-dev\\voz.log"',
+    'Dim shell, fso, nodePath, cliPath, logPath, q, logFile',
+    'Set shell = CreateObject("WScript.Shell")',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    'q = Chr(34)',
+    `nodePath = ${vbsString(nodePath)}`,
+    `cliPath = ${vbsString(cliPath)}`,
+    `logPath = ${vbsString(logPath)}`,
     '',
-    "' Garante que a pasta .jarvis-dev existe",
-    'If Not FSO.FolderExists(userProfile & "\\.jarvis-dev") Then',
-    '  FSO.CreateFolder(userProfile & "\\.jarvis-dev")',
+    'If Not fso.FolderExists(fso.GetParentFolderName(logPath)) Then',
+    '  fso.CreateFolder fso.GetParentFolderName(logPath)',
     'End If',
     '',
-    "' Só roda se o jarvis.cmd existe (npm link foi feito)",
-    'If FSO.FileExists(jarvisCmd) Then',
-    '  WshShell.CurrentDirectory = userProfile',
-    '  WshShell.Run """" & jarvisCmd & """ voz --wake > """ & logPath & """ 2>&1", 0, False',
+    'If fso.FileExists(nodePath) And fso.FileExists(cliPath) Then',
+    '  shell.CurrentDirectory = shell.ExpandEnvironmentStrings("%USERPROFILE%")',
+    "  ' O par extra de aspas é exigido pelo cmd /c quando há mais de um caminho entre aspas",
+    '  shell.Run "cmd.exe /d /c " & q & q & nodePath & q & " " & q & cliPath & q & " voz --wake > " & q & logPath & q & " 2>&1" & q, 0, False',
+    'Else',
+    '  Set logFile = fso.CreateTextFile(logPath, True)',
+    '  logFile.WriteLine "Jarvis Voz nao iniciou: node ou cli.js nao encontrado."',
+    '  logFile.WriteLine "Entre na pasta atual do Jarvis e rode: node src/cli.js voz --instalar-startup"',
+    '  logFile.Close',
     'End If',
     '',
   ].join('\r\n');
@@ -121,7 +123,8 @@ export function installStartup() {
 
   const target = path.join(dir, STARTUP_FILENAME);
   try {
-    fs.writeFileSync(target, buildStartupScript(), 'utf-8');
+    // UTF-16 com BOM: único formato em que o Windows Script Host lê acentos.
+    fs.writeFileSync(target, '\uFEFF' + buildStartupScript(), 'utf16le');
     return { ok: true, path: target, removedLegacy };
   } catch (err) {
     return { ok: false, reason: `Erro ao gravar atalho: ${err.message}` };
@@ -169,4 +172,19 @@ export function removeStartup() {
 export function isStartupInstalled() {
   const target = getStartupPath();
   return Boolean(target && fs.existsSync(target));
+}
+
+/**
+ * O atalho instalado aponta para este Jarvis? Atalhos antigos dependem do
+ * npm link e param de funcionar quando a pasta do projeto muda.
+ * @returns {boolean}
+ */
+export function isStartupCurrent() {
+  try {
+    const raw = fs.readFileSync(getStartupPath());
+    const text = raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le') : raw.toString('utf-8');
+    return text.includes(CLI_PATH);
+  } catch {
+    return false;
+  }
 }

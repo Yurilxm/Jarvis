@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { readVoiceConfig } from "./config.js";
+import { dataPath } from "../config/paths.js";
 
-const SESSION_DIR = path.join(os.homedir(), ".jarvis-dev", "voice-sessions");
+const SESSION_DIR = dataPath("voice-sessions");
 
 let currentSession = null;
 
@@ -30,22 +30,26 @@ function hasWindowsTerminal() {
   }
 }
 
-function buildTailScript(logFile) {
+export function buildTailScript(logFile) {
   const safeLog = String(logFile).replace(/'/g, "''");
   return [
     "$ErrorActionPreference = 'SilentlyContinue'",
     "Write-Host ''",
+    "$Host.UI.RawUI.WindowTitle = 'Jarvis Voz'",
     "Write-Host '  Jarvis Voz - sessao ativa' -ForegroundColor Cyan",
     "Write-Host '  (esta janela fecha quando a sessao encerrar)' -ForegroundColor DarkGray",
     "Write-Host ''",
-    "Get-Content -LiteralPath '" + safeLog + "' -Wait -Tail 0 | ForEach-Object {",
-    "  if ($_ -eq '__CLOSE_SESSION__') { break }",
-    "  Write-Host $_",
+    "Get-Content -LiteralPath '" + safeLog + "' -Wait -Encoding UTF8 | ForEach-Object {",
+    "  if ($_ -eq '__CLOSE_SESSION__') {",
+    "    Write-Host '  Sessao encerrada.' -ForegroundColor DarkGray",
+    "    Start-Sleep -Milliseconds 800",
+    "    exit",
+    "  }",
+    "  if ($_.StartsWith('__TITLE__ ')) {",
+    "    $Host.UI.RawUI.WindowTitle = $_.Substring(10) + ' - ' + (Get-Date -Format 'HH:mm:ss')",
+    "  } else { Write-Host $_ }",
     "}",
-    "Write-Host ''",
-    "Write-Host '  Sessao encerrada.' -ForegroundColor DarkGray",
-    "Start-Sleep -Milliseconds 800",
-  ].join("; ");
+  ].join("\r\n");
 }
 
 /**
@@ -102,7 +106,7 @@ function spawnTerminalWindow(psScriptPath) {
     try {
       const child = spawn(
         "wt.exe",
-        ["-w", "-1", "nt", "powershell.exe", "-NoLogo", "-NoProfile", "-File", psScriptPath],
+        ["-w", "-1", "nt", "powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psScriptPath],
         { detached: true, stdio: "ignore", windowsHide: false }
       );
       child.unref();
@@ -116,7 +120,7 @@ function spawnTerminalWindow(psScriptPath) {
   try {
     const child = spawn(
       "powershell.exe",
-      ["-NoLogo", "-NoProfile", "-WindowStyle", "Minimized", "-File", psScriptPath],
+      ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Minimized", "-File", psScriptPath],
       { detached: true, stdio: "ignore", windowsHide: false }
     );
     child.unref();
@@ -144,7 +148,8 @@ export function openSessionTerminal() {
     // Cria o log vazio (o tail precisa dele pra existir)
     fs.writeFileSync(logFile, "", "utf-8");
     // Cria o script .ps1 que o PowerShell vai rodar
-    fs.writeFileSync(psScriptPath, buildTailScript(logFile), "utf-8");
+    // (BOM: o PowerShell 5.1 leria acentos do caminho em ANSI)
+    fs.writeFileSync(psScriptPath, "\uFEFF" + buildTailScript(logFile), "utf-8");
   } catch (err) {
     return { ok: false, reason: "Falha ao criar arquivos de sessao: " + err.message };
   }
@@ -201,6 +206,7 @@ export function closeSessionTerminal() {
   setTimeout(() => {
     try { fs.unlinkSync(logFile); } catch { /* ignore */ }
     try { if (psScriptPath) fs.unlinkSync(psScriptPath); } catch { /* ignore */ }
+    try { if (psScriptPath) fs.unlinkSync(psScriptPath.replace(/\.ps1$/i, ".vbs")); } catch { /* ignore */ }
   }, 5000).unref();
 
   currentSession = null;

@@ -1,19 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { dataPath } from '../config/paths.js';
 
-const CONFIG_DIR = path.join(os.homedir(), '.jarvis-dev');
-const CONFIG_PATH = path.join(CONFIG_DIR, 'voice.json');
+let warnedInvalid = false;
+
+export function getVoiceConfigPath() {
+  return dataPath('voice.json');
+}
 
 /**
- * Lê a config de voz (ou objeto vazio se não existir).
+ * Lê a config de voz (ou objeto vazio se não existir). Um voice.json inválido
+ * é avisado uma vez: ignorá-lo em silêncio parecia "perdi minhas configurações".
  * @returns {object}
  */
 export function readVoiceConfig() {
+  let raw;
   try {
-    if (!fs.existsSync(CONFIG_PATH)) return {};
-    return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
+    raw = fs.readFileSync(getVoiceConfigPath(), 'utf-8');
   } catch {
+    return {};
+  }
+  try {
+    return JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch (err) {
+    if (!warnedInvalid) {
+      warnedInvalid = true;
+      console.warn(`[jarvis voz] ${getVoiceConfigPath()} tem JSON inválido e foi ignorado: ${err.message}`);
+    }
     return {};
   }
 }
@@ -24,21 +37,20 @@ export function readVoiceConfig() {
  * @returns {object} config resultante
  */
 export function updateVoiceConfig(patch) {
+  const file = getVoiceConfigPath();
   const current = readVoiceConfig();
   const next = { ...current, ...patch };
 
   try {
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    // Não sobrescreve um arquivo existente que não conseguimos ler.
+    if (fs.existsSync(file) && Object.keys(current).length === 0 && fs.readFileSync(file, 'utf-8').trim().length > 2) {
+      fs.copyFileSync(file, `${file}.bak`);
     }
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf-8');
-  } catch {
-    // silencioso — o config é uma conveniência
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(next, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn(`[jarvis voz] Não foi possível salvar a configuração: ${err.message}`);
   }
 
   return next;
-}
-
-export function getVoiceConfigPath() {
-  return CONFIG_PATH;
 }

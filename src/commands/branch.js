@@ -7,7 +7,7 @@ import {
   hasUncommittedChanges,
 } from '../git/branch.js';
 import { getProtectedBranch } from '../config/branches.js';
-import { confirm } from '@inquirer/prompts';
+import { confirm, input } from '@inquirer/prompts';
 import {
   info,
   success,
@@ -25,6 +25,14 @@ export async function handleBranchCommand(sub, arg) {
     error('Este diretório não é um repositório Git.');
     dim('Rode: jarvis init');
     process.exit(1);
+  }
+
+  // Aberto pela voz em uma janela, o comando chega sem o nome: pergunta.
+  if ((sub === 'create' || sub === 'switch') && !arg && process.stdin.isTTY) {
+    arg = (await input({
+      message: sub === 'create' ? 'Nome da nova branch:' : 'Nome da branch:',
+      validate: (v) => (v.trim() ? true : 'Informe um nome.'),
+    })).trim();
   }
 
   if (!sub || sub === 'list') {

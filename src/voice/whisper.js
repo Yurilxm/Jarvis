@@ -10,6 +10,7 @@ import fs from 'node:fs';
  *   modelPath: string,
  *   language?: string,
  *   timeoutMs?: number,
+ *   fast?: boolean,
  * }} options
  * @returns {Promise<{ text: string, raw: string }>}
  */
@@ -21,6 +22,8 @@ export function transcribeWithWhisper(audioPath, options) {
     timeoutMs = 120000,
     prompt = null,
     threads = 4,
+    signal,
+    fast = false,
   } = options;
 
   if (!fs.existsSync(audioPath)) {
@@ -39,6 +42,9 @@ export function transcribeWithWhisper(audioPath, options) {
       '-t', String(threads),
     ];
 
+    // Busca gulosa e sem novas tentativas: para trechos de 1 a 3 segundos
+    if (fast) args.push('-bs', '1', '-bo', '1', '-nf');
+
     // Prompt priming: enviesa vocabulário para o domínio do Jarvis
     if (prompt) {
       args.push('--prompt', prompt);
@@ -46,11 +52,23 @@ export function transcribeWithWhisper(audioPath, options) {
 
     const child = spawn(whisperPath, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
+    // Decodifica por stream: um "ç" dividido entre dois chunks viraria "�".
+    child.stdout.setEncoding('utf-8');
+    child.stderr.setEncoding('utf-8');
 
     let stdout = '';
     let stderr = '';
     let finished = false;
+
+    const onAbort = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeoutHandle);
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      reject(Object.assign(new Error('Transcrição cancelada.'), { code: 'aborted' }));
+    };
 
     const timeoutHandle = setTimeout(() => {
       if (finished) return;
@@ -59,8 +77,11 @@ export function transcribeWithWhisper(audioPath, options) {
       reject(new Error('Timeout ao transcrever com whisper.cpp.'));
     }, timeoutMs);
 
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
 
     child.on('error', (err) => {
       if (finished) return;
@@ -70,6 +91,7 @@ export function transcribeWithWhisper(audioPath, options) {
     });
 
     child.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
       if (finished) return;
       finished = true;
       clearTimeout(timeoutHandle);
@@ -119,17 +141,34 @@ export function parseWhisperOutput(raw) {
 
     // Remove ruídos comuns emitidos pelo modelo
     text = text
-      .replace(/\[BLANK_AUDIO\]/gi, '')
-      .replace(/\(silêncio\)/gi, '')
-      .replace(/\(silence\)/gi, '')
-      .replace(/\[MÚSICA\]/gi, '')
-      .replace(/\[MUSIC\]/gi, '')
-      .replace(/\(música\)/gi, '')
-      .replace(/\(music\)/gi, '');
+      .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪/g, ''); // [BLANK_AUDIO], (música), *risos*
 
     text = text.trim();
     if (text) out.push(text);
   }
 
-  return out.join(' ').replace(/\s+/g, ' ').trim();
+  const text = out.join(' ').replace(/\s+/g, ' ').trim();
+  return isHallucination(text) ? '' : text;
+}
+
+/**
+ * Frases que o Whisper inventa quando recebe silêncio ou ruído (aprendidas de
+ * legendas de vídeo). Só descarta se for a transcrição inteira.
+ */
+const HALLUCINATIONS = [
+  /^legendas? (pela|por|da) /i,
+  /amara\.org/i,
+  /^(muito )?obrigad[oa] por assistir/i,
+  /^inscreva-se/i,
+  /^(e aí,? )?até a próxima[.!]*$/i,
+  /^tchau,? tchau[.!]*$/i,
+  /^[\s.,!?…-]*$/,
+];
+
+/**
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function isHallucination(text) {
+  return HALLUCINATIONS.some((re) => re.test(String(text || '').trim()));
 }

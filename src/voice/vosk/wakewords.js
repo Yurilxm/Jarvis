@@ -1,12 +1,17 @@
 /**
- * Lista de variantes foneticas de "jarvis" que o Vosk (modelo PT)
- * pode produzir. Espelha a lista em scripts/vosk_stream.py.
+ * Variantes foneticas de "jarvis" que o Vosk (modelo PT) pode produzir.
+ * Fonte unica: o listener envia esta lista ao scripts/vosk_stream.py pela
+ * variavel JARVIS_WAKE_VARIANTS. O usuario acrescenta outras em
+ * `wakeVariants` no voice.json.
  *
- * Manter em sincronia: se adicionar/remover aqui, ajuste la tambem.
+ * "jardim" e "jardins" sao transcricoes observadas do modelo pequeno. Podem
+ * ativar o Jarvis em conversas sobre jardins; e o preco de nao perder chamadas.
  */
 export const WAKE_VARIANTS = [
   "jarvis",
   "jarvi",
+  "javis",
+  "javi",
   "jarvisk",
   "jervis",
   "jervi",
@@ -21,6 +26,7 @@ export const WAKE_VARIANTS = [
   "jardim",
   "jardins",
   "jarbas",
+  "jarba",
 ];
 
 /**

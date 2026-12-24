@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { WAKE_VARIANTS, normalizeText } from "./wakewords.js";
 
 const WAKE_MARKER = "__WAKE__";
 const CANCEL_MARKER = "__CANCEL__";
 const RESUME_MARKER = "__RESUME__";
 const READY_MARKER = "READY";
 const STOPPED_MARKER = "STOPPED";
+const MAX_PENDING_BYTES = 16000 * 2 * 5; // 5 s de audio
 
 /**
  * Interpreta uma linha do stdout do script Python.
@@ -34,8 +36,7 @@ export function parseVoskLine(line) {
  *   'wake'    — wake word detectada
  *   'stopped' — processo encerrou normalmente
  *   'log'     — linha de log qualquer (string)
- *   'error'   — erro no processo
- *   'close'   — processo encerrou (qualquer motivo)
+ *   'close'   — processo encerrou, por queda ou falha ao iniciar (codigo, erro)
  *
  * @param {{
  *   pythonCmd: string,
@@ -58,13 +59,16 @@ export function createVoskListener(options) {
     pythonArgs = [],
     scriptPath,
     modelPath,
+    extraVariants = [],
   } = options;
 
   const emitter = new EventEmitter();
+  const variants = [...WAKE_VARIANTS, ...extraVariants.map(normalizeText).filter(Boolean)];
   // Espelha env pra que JARVIS_VOSK_DEBUG chegue no Python
   const child = spawn(pythonCmd, [...pythonArgs, scriptPath, modelPath], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: process.env,
+    env: { ...process.env, JARVIS_WAKE_VARIANTS: variants.join(","), PYTHONUTF8: "1" },
+    windowsHide: true,
   });
 
   let stdoutBuf = "";
@@ -99,14 +103,19 @@ export function createVoskListener(options) {
     emitter.emit("log", String(chunk).trim());
   });
 
-  child.on("error", (err) => {
-    emitter.emit("error", err);
-  });
+  // EPIPE: o Python morreu entre a checagem e o write; o 'close' cuida do resto.
+  child.stdin.on("error", () => {});
 
-  child.on("close", (code) => {
+  // Spawn que falha pode emitir 'error' sem 'close': unifica em um 'close' so.
+  let closed = false;
+  const close = (code, err) => {
+    if (closed) return;
+    closed = true;
     stopped = true;
-    emitter.emit("close", code);
-  });
+    emitter.emit("close", code, err || null);
+  };
+  child.on("error", (err) => close(null, err));
+  child.on("close", (code) => close(code));
 
   return {
     on: (event, cb) => emitter.on(event, cb),
@@ -114,8 +123,10 @@ export function createVoskListener(options) {
     off: (event, cb) => emitter.off(event, cb),
 
     write(chunk) {
-      if (stopped) return;
+      if (stopped || !ready) return;
       if (!child.stdin || !child.stdin.writable) return;
+      // Python atrasado: descarta audio em vez de acumular memoria sem limite.
+      if (child.stdin.writableLength > MAX_PENDING_BYTES) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       try {
         child.stdin.write(`LEN:${buf.length}\n`);

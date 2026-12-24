@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const VOICE_TMP_DIR = path.join(os.tmpdir(), "jarvis-voz");
+export const CLI_PATH = fileURLToPath(new URL("../cli.js", import.meta.url));
 
 /**
  * Garante que a pasta de scripts temporarios existe.
@@ -16,13 +18,14 @@ function ensureTmpDir() {
 
 /**
  * Escapa uma string para uso seguro em single-quoted PowerShell string.
- * Dentro de single quotes, basta duplicar ' -> ''.
+ * O PowerShell também aceita aspas curvas (‘ ’ ‚ ‛) como delimitador, então
+ * todas precisam ser duplicadas.
  *
  * @param {string} s
  * @returns {string}
  */
 export function escapePowerShellSingleQuoted(s) {
-  return String(s).replace(/'/g, "''");
+  return String(s).replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&");
 }
 
 /**
@@ -43,6 +46,8 @@ export function buildJarvisScriptContent(argv, cwd) {
     "# Script temporario gerado pelo Jarvis Voz",
     "# Pode apagar este arquivo com seguranca.",
     "Set-Location -LiteralPath '" + safeCwd + "'",
+    // Chama este mesmo Jarvis, sem depender do `npm link` estar em dia.
+    "function jarvis { & '" + escapePowerShellSingleQuoted(process.execPath) + "' '" + escapePowerShellSingleQuoted(CLI_PATH) + "' @args }",
     "jarvis " + argsLine,
     "",
   ].join("\r\n");
@@ -57,9 +62,10 @@ export function buildJarvisScriptContent(argv, cwd) {
  */
 export function generateJarvisScript(argv, cwd) {
   ensureTmpDir();
-  const scriptPath = path.join(VOICE_TMP_DIR, "cmd-" + Date.now() + ".ps1");
+  const scriptPath = path.join(VOICE_TMP_DIR, "cmd-" + process.pid + "-" + Date.now() + ".ps1");
   const content = buildJarvisScriptContent(argv, cwd);
-  fs.writeFileSync(scriptPath, content, "utf-8");
+  // BOM: sem ele o PowerShell 5.1 lê o arquivo em ANSI e quebra acentos.
+  fs.writeFileSync(scriptPath, "\uFEFF" + content, "utf-8");
   return scriptPath;
 }
 
@@ -76,7 +82,8 @@ export function cleanupOldScripts(maxAgeMs = 24 * 60 * 60 * 1000) {
     const entries = fs.readdirSync(VOICE_TMP_DIR, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isFile()) continue;
-      if (!entry.name.startsWith("cmd-") || !entry.name.endsWith(".ps1")) continue;
+      // Inclui gravações (.wav) que uma queda tenha deixado para trás.
+      if (!/^(cmd|tts|captura)-.*\.(ps1|wav)$/.test(entry.name)) continue;
       const full = path.join(VOICE_TMP_DIR, entry.name);
       try {
         const stat = fs.statSync(full);
@@ -95,8 +102,8 @@ export function cleanupOldScripts(maxAgeMs = 24 * 60 * 60 * 1000) {
 function tryWindowsTerminal(scriptPath, mode) {
   const wtArgs =
     mode === "new-window"
-      ? ["-w", "-1", "nt", "powershell.exe", "-NoExit", "-File", scriptPath]
-      : ["-w", "0", "nt", "powershell.exe", "-NoExit", "-File", scriptPath];
+      ? ["-w", "-1", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath]
+      : ["-w", "0", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath];
 
   try {
     const child = spawn("wt.exe", wtArgs, {

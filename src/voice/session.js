@@ -1,0 +1,419 @@
+import fs from "node:fs";
+import { NoiseMeter, createWindower } from "./capture.js";
+import { rmsLevel } from "./wav.js";
+import { buildListSpeech } from "./handlers.js";
+import { normalize } from "./intentMatcher.js";
+import { parseVoicePauseDuration, spokenDuration } from "./state.js";
+
+const SAMPLE_RATE = 16000;
+const POLL_MS = 500;
+const HEARTBEAT_MS = 5000;
+const SPEECH_TAIL_MS = 300;
+const DEFAULT_SESSION_TIMEOUT_MS = 30000;
+const DEFAULT_COMMAND_MAX_MS = 12000;
+const MAX_EMPTY_TURNS = 3;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Interpreta a resposta a uma pergunta de sim ou não.
+ * @param {string} text
+ * @returns {boolean|null} null se não for nem sim nem não
+ */
+export function parseYesNo(text) {
+  const t = normalize(text);
+  if (/^(sim|quero|pode|claro|isso|por favor|lista|liste|listar|le|leia|ok|ta bom|manda|fala)\b/.test(t) && t.split(" ").length <= 4) return true;
+  if (/^(nao|deixa|depois|agora nao|nada)\b/.test(t) && t.split(" ").length <= 4) return false;
+  return null;
+}
+
+/**
+ * Escuta contínua: espera a wake word, conversa por turnos e volta a esperar.
+ *
+ * A cada momento há no máximo uma atividade (aguardando, escutando,
+ * transcrevendo, processando, falando, pausado, erro), publicada em
+ * `state.setActivity`. Toda etapa demorada recebe um AbortSignal, então
+ * "Jarvis, para", `jarvis voz --cancelar` e Ctrl+C interrompem na hora.
+ *
+ * As dependências externas entram pelo construtor (ver vosk/wake-loop.js), o
+ * que permite testar o fluxo inteiro sem microfone nem áudio.
+ */
+export class VoiceSession {
+  /**
+   * @param {{
+   *   mic: import('./supervisor.js').Supervisor,
+   *   recognizer: import('./supervisor.js').Supervisor & { write: Function, setMode: Function },
+   *   capture: Function,
+   *   transcribe: (wavPath: string, opts: { signal: AbortSignal }) => Promise<string>,
+   *   handle: (text: string, opts: object) => Promise<{ action: string, items?: string[] }>,
+   *   speak: (text: string, opts?: object) => { promise: Promise<boolean>, cancel: () => void },
+   *   chime?: () => void,
+   *   greeting: (cfg: object) => string,
+   *   readConfig: () => object,
+   *   state: { read: Function, pause: Function, resume: Function, setActivity: Function, touch: Function, takeControl: Function },
+   *   window?: { open: Function, close: Function },
+   *   log?: (message: string) => void,
+   *   pollMs?: number,
+   *   tailMs?: number,
+   * }} deps
+   */
+  constructor(deps) {
+    this.deps = { window: { open() {}, close() {} }, chime() {}, log() {}, pollMs: POLL_MS, tailMs: SPEECH_TAIL_MS, ...deps };
+    this.running = false;
+    this.endReason = null;
+    this.noise = new NoiseMeter();
+    this.aborts = new Set();
+    this.status = null;
+    this.mode = "wake";
+    this.capturing = false;
+    this.wakePending = false;
+    this.resumePending = false;
+    this.micError = null;
+  }
+
+  // ─── Ciclo de vida ──────────────────────────────────────────────────
+
+  /** Encerra o loop, interrompendo o que estiver em andamento. */
+  stop(reason = "stop") {
+    if (!this.running) return;
+    this.running = false;
+    this.endReason = reason;
+    this.cancelCurrent();
+  }
+
+  /** Interrompe a etapa atual (captura, transcrição, comando ou fala). */
+  cancelCurrent() {
+    this.interrupted = true;
+    for (const controller of this.aborts) controller.abort();
+  }
+
+  _wire() {
+    const { mic, recognizer, state, log } = this.deps;
+    const measure = createWindower(SAMPLE_RATE, (win) => this.noise.push(rmsLevel(win)));
+
+    mic.on("data", (chunk) => {
+      if (this.capturing) return; // a captura lê o microfone direto
+      if (this.mode !== "cancel") measure(chunk); // a própria voz não é ruído de fundo
+      recognizer.write(chunk);
+    });
+    mic.on("down", (err, { delayMs, attempt }) => {
+      this.micError = err;
+      this._setStatus("erro", err.message);
+      if (attempt <= 3) log(`${err.message} Nova tentativa em ${Math.round(delayMs / 1000)}s.`);
+    });
+    mic.on("up", () => {
+      if (!this.micError) return;
+      this.micError = null;
+      log("Microfone reconectado.");
+      this._setStatus(this.mode === "resume" ? "pausado" : "aguardando");
+    });
+
+    recognizer.on("wake", () => { this.wakePending = true; });
+    recognizer.on("resume", () => { this.resumePending = true; });
+    recognizer.on("cancel", () => this.cancelCurrent());
+    recognizer.on("down", (err, { delayMs }) =>
+      log(`Reconhecedor (Vosk) caiu: ${err.message}. Reiniciando em ${Math.round(delayMs / 1000)}s.`));
+    recognizer.on("giveup", (err) => {
+      log(`Reconhecedor (Vosk) não voltou: ${err.message}`);
+      this._setStatus("erro", err.message);
+      this.stop("recognizer");
+    });
+
+    let lastBeat = Date.now();
+    this.poller = setInterval(() => {
+      const control = state.takeControl();
+      if (control === "cancel") this.cancelCurrent();
+      if (control === "stop") this.stop("stop");
+      if (Date.now() - lastBeat >= HEARTBEAT_MS) {
+        lastBeat = Date.now();
+        state.touch();
+      }
+    }, this.deps.pollMs);
+  }
+
+  _setStatus(status, detail = "") {
+    if (this.status === status && !detail) return;
+    this.status = status;
+    this.deps.state.setActivity(status, detail);
+    this.deps.log(`[${status}]${detail ? " " + detail : ""}`);
+  }
+
+  _setMode(mode) {
+    this.mode = mode;
+    this.deps.recognizer.setMode(mode);
+  }
+
+  /**
+   * Roda uma etapa cancelável publicando o status e o modo do reconhecedor.
+   * Ao sair, restaura os anteriores (a fala acontece dentro do comando).
+   */
+  async _step(status, detail, fn) {
+    const previous = { status: this.status, mode: this.mode };
+    const controller = new AbortController();
+    this.aborts.add(controller);
+    this._setStatus(status, detail);
+    if (this.mode !== "cancel") this._setMode("cancel");
+    try {
+      return await fn(controller.signal);
+    } finally {
+      this.aborts.delete(controller);
+      if (this.mode !== previous.mode) this._setMode(previous.mode);
+      if (previous.status === "processando") this._setStatus(previous.status);
+    }
+  }
+
+  /**
+   * Fala e espera terminar. Falas são serializadas: nunca duas ao mesmo tempo.
+   * @returns {Promise<boolean>} false se foi interrompida ou não saiu som
+   */
+  async say(text, opts) {
+    if (!text) return false;
+    const turn = (this.speaking || Promise.resolve()).then(() =>
+      this._step("falando", "", async (signal) => {
+        const speech = this.deps.speak(text, opts);
+        const cancel = () => speech.cancel();
+        signal.addEventListener("abort", cancel, { once: true });
+        const spoken = await speech.promise;
+        // Deixa o eco da caixa de som morrer antes de voltar a ouvir.
+        await sleep(this.deps.tailMs);
+        return spoken && !signal.aborted;
+      })
+    );
+    this.speaking = turn.catch(() => {});
+    return turn;
+  }
+
+  // ─── Loop principal ─────────────────────────────────────────────────
+
+  /** @returns {Promise<string>} motivo do encerramento */
+  async run() {
+    this.running = true;
+    this._setStatus("iniciando");
+    this._wire();
+    this.deps.recognizer.start();
+    this.deps.mic.start();
+
+    try {
+      while (this.running) {
+        if (this.deps.state.read().paused) {
+          const resumedByVoice = await this._waitWhilePaused();
+          // "Pode falar" precisa valer: já entra ouvindo.
+          if (resumedByVoice && this.running) await this._converse({ greet: false });
+          continue;
+        }
+        this._setMode("wake");
+        if (!this.micError) this._setStatus("aguardando");
+        if (!(await this._waitForWake())) continue;
+        await this._converse();
+      }
+    } finally {
+      clearInterval(this.poller);
+      this.deps.recognizer.stop();
+      this.deps.mic.stop();
+      this.deps.window.close();
+    }
+
+    if (this.endReason === "stop" || this.endReason === "sigint") await this._farewell();
+    return this.endReason;
+  }
+
+  async _waitForWake() {
+    this.wakePending = false;
+    while (this.running && !this.wakePending) {
+      if (this.deps.state.read().paused) return false;
+      await sleep(Math.min(this.deps.pollMs, 100));
+    }
+    const woke = this.running && this.wakePending;
+    this.wakePending = false;
+    return woke;
+  }
+
+  /** @returns {Promise<boolean>} true se a pessoa retomou por voz */
+  async _waitWhilePaused() {
+    this.resumePending = false;
+    this._setMode("resume");
+    this._setStatus("pausado");
+    while (this.running && this.deps.state.read().paused) {
+      if (this.resumePending) {
+        this.deps.state.resume();
+        await this.say("Voltei, pode falar.");
+        return true;
+      }
+      await sleep(Math.min(this.deps.pollMs, 100));
+    }
+    return false;
+  }
+
+  async _farewell() {
+    const cfg = this.deps.readConfig();
+    if (cfg.greetOnWake === false) return;
+    await this.say(cfg.wakeFarewell ?? "Precisando é só chamar.");
+  }
+
+  // ─── Conversa ───────────────────────────────────────────────────────
+
+  async _converse({ greet = true } = {}) {
+    const { deps } = this;
+    let cfg = deps.readConfig();
+
+    if (!greet) { /* já falou ao retomar */ }
+    else if (cfg.greetOnWake !== false) await this.say(deps.greeting(cfg));
+    else deps.chime();
+    if (cfg.voiceOutputMode === "session-window") deps.window.open();
+
+    let emptyTurns = 0;
+    let lastWasUnknown = false;
+    let pendingItems = null;
+
+    while (this.running) {
+      if (deps.state.read().paused) break;
+      cfg = deps.readConfig(); // aceita mudanças no voice.json sem reiniciar
+
+      const heard = await this._listen(cfg);
+      if (!this.running || heard.end) {
+        if (heard.farewell && this.running) await this._farewell();
+        break;
+      }
+
+      if (!heard.text) {
+        // Ruído ou transcrição vazia. Sem limite, um ambiente barulhento
+        // manteria a sessão aberta para sempre.
+        if (++emptyTurns >= MAX_EMPTY_TURNS) {
+          await this._farewell();
+          break;
+        }
+        continue;
+      }
+
+      if (pendingItems) {
+        const items = pendingItems;
+        pendingItems = null;
+        const answer = parseYesNo(heard.text);
+        if (answer !== null) {
+          await this.say(answer ? buildListSpeech(items) : "Tudo bem.", { maxChars: 2000 });
+          continue;
+        }
+      }
+
+      this.interrupted = false;
+      const result = await this._execute(heard.text);
+      if (!this.running) break;
+      // "Jarvis, para" no meio da resposta: volta a ouvir sem perguntar nada.
+      if (this.interrupted && (result.action === "done" || result.action === "error")) continue;
+
+      if (result.action === "none") {
+        if (++emptyTurns >= MAX_EMPTY_TURNS) {
+          await this._farewell();
+          break;
+        }
+        continue;
+      }
+      if (result.action === "unknown") {
+        emptyTurns += 1;
+        // Uma vez só: repetir a cada frase vizinha seria pior que calar.
+        if (!lastWasUnknown) await this.say("Não entendi. Pode repetir?");
+        lastWasUnknown = true;
+        if (emptyTurns >= MAX_EMPTY_TURNS) {
+          await this._farewell();
+          break;
+        }
+        continue;
+      }
+      emptyTurns = 0;
+      lastWasUnknown = false;
+
+      if (result.action === "pause") {
+        const durationMs = parseVoicePauseDuration(heard.text);
+        const paused = deps.state.pause({ until: durationMs ? Date.now() + durationMs : null });
+        if (!paused.ok) {
+          await this.say("Não consegui pausar.");
+          continue;
+        }
+        await this.say(durationMs
+          ? `Pausado por ${spokenDuration(durationMs)}.`
+          : "Pausado. Para voltar, diga: Jarvis, volta.");
+        break;
+      }
+      if (result.action === "cancel") {
+        await this._farewell();
+        break;
+      }
+      if (result.action === "cancelled") {
+        await this.say("Cancelado.");
+        continue;
+      }
+      if (result.items) {
+        pendingItems = result.items;
+        await this.say("Quer que eu liste tudo?");
+      } else if (cfg.followUpEnabled === true) {
+        await this.say(cfg.followUpPhrase || "Mais alguma coisa?");
+      }
+    }
+
+    deps.window.close();
+  }
+
+  /**
+   * Um turno de escuta: captura e transcreve.
+   * @returns {Promise<{ text?: string, end?: boolean, farewell?: boolean }>}
+   */
+  async _listen(cfg) {
+    const { deps } = this;
+    let capture;
+
+    const controller = new AbortController();
+    this.aborts.add(controller);
+    this.capturing = true;
+    this._setStatus("escutando");
+    try {
+      if (this.micError) throw this.micError;
+      capture = await deps.capture(deps.mic, SAMPLE_RATE, {
+        startTimeoutMs: cfg.sessionTimeoutMs ?? DEFAULT_SESSION_TIMEOUT_MS,
+        maxDurationMs: cfg.commandMaxMs ?? DEFAULT_COMMAND_MAX_MS,
+        silenceMs: cfg.commandSilenceMs ?? 1500,
+        threshold: cfg.voiceThreshold,
+        noise: this.noise,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err.code === "aborted") return { end: true };
+      deps.log(`Erro ao escutar: ${err.message}`);
+      this.capturing = false;
+      await this.say("Perdi o microfone. Assim que ele voltar, me chame de novo.");
+      this._setStatus("erro", err.message);
+      return { end: true };
+    } finally {
+      this.capturing = false;
+      this.aborts.delete(controller);
+    }
+
+    if (!capture.hadVoice) return { end: true, farewell: true };
+
+    try {
+      const text = await this._step("transcrevendo", "", (signal) =>
+        deps.transcribe(capture.path, { signal }));
+      if (text) deps.log(`Você disse: ${text}`);
+      return { text };
+    } catch (err) {
+      if (err.code !== "aborted") {
+        deps.log(`Erro na transcrição: ${err.message}`);
+        await this.say("Não consegui transcrever. Pode repetir?");
+      }
+      return { text: "" };
+    } finally {
+      // Gravação da voz da pessoa: não fica no disco.
+      fs.rmSync(capture.path, { force: true });
+    }
+  }
+
+  async _execute(text) {
+    try {
+      return await this._step("processando", "", (signal) =>
+        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o) }));
+    } catch (err) {
+      this.deps.log(`Erro ao executar: ${err.message}`);
+      await this.say("Aconteceu um erro ao executar o comando.");
+      return { action: "error" };
+    }
+  }
+}

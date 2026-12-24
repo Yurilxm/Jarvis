@@ -1,23 +1,21 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { confirm } from "@inquirer/prompts";
-import { matchIntent } from "./intentMatcher.js";
-import { dispatchIntent } from "./dispatch.js";
+import { matchIntent, tokenize } from "./intentMatcher.js";
+import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from "./intents.js";
 import { getVoiceConfigPath, readVoiceConfig } from "./config.js";
-import { speakText } from "./sound.js";
+import { speakTextControllable } from "./sound.js";
+import { runJarvisCommand } from "./runner.js";
 import {
   generateJarvisScript,
   openTerminalRunningScript,
   cleanupOldScripts,
 } from "./terminal-output.js";
 import { appendToTerminal } from "./ephemeral-terminal.js";
-import { summarizeForSpeech } from "./tts-summaries.js";
+import { describeResult, extractListItems } from "./tts-summaries.js";
+import { getProjectConfig } from "../config/project.js";
 import {
   printBox,
   info,
   warn,
-  error,
   success,
   dim,
   blank,
@@ -25,6 +23,14 @@ import {
   chalk,
   muted,
 } from "../ui.js";
+
+const SLOW_NOTICE_MS = 2500;
+const DEFAULT_LIST_LIMIT = 5;
+const MAX_SPOKEN_ITEMS = 15;
+
+const WINDOW_INTENTS = new Set(
+  [...SIMPLE_INTENTS, ...ARG_INTENTS, ...PR_INTENTS].filter((i) => i.window).map((i) => i.id)
+);
 
 /**
  * Rotulo colorido para o nivel de confianca do match.
@@ -41,234 +47,192 @@ export function confidenceLabel(confidence) {
 }
 
 /**
- * Roda o dispatchIntent capturando tudo que vai pra console.log.
- * Retorna as linhas capturadas pra TTS.
- *
- * @param {{ argv: string[] }} result
- * @returns {Promise<{ ok: boolean|string, lines: string[], error: Error|null }>}
+ * O comando precisa de confirmação ou digitação? Esses nunca rodam às cegas a
+ * partir de uma transcrição.
+ * @param {string} intentId
+ * @returns {boolean}
  */
-async function runDispatchCapturing(result) {
-  const originalLog = console.log;
-  const lines = [];
-  let ok = false;
-  let error_ = null;
+export function needsWindow(intentId) {
+  return WINDOW_INTENTS.has(intentId);
+}
 
-  console.log = (...args) => {
-    originalLog(...args);
-    try {
-      const line = args
-        .map((a) => (typeof a === 'string' ? a : String(a)))
-        .join(' ')
-        .trim();
-      if (line) lines.push(line);
-    } catch {
-      // ignora
-    }
-  };
+/** Fala fora da sessão contínua (--ouvir / --run): espera terminar. */
+async function speakAndWait(text) {
+  await speakTextControllable(text).promise;
+}
 
+/**
+ * @typedef {{
+ *   action: "none"|"unknown"|"cancel"|"pause"|"done"|"error"|"cancelled",
+ *   intent?: string,
+ *   items?: string[],
+ * }} HandleResult
+ * `items` vem preenchido quando há uma lista longa que não foi lida.
+ */
+
+/** Abre o comando em uma janela visível. */
+function openInWindow(argv, cwd, mode) {
+  cleanupOldScripts();
   try {
-    ok = await dispatchIntent(result.argv);
+    return openTerminalRunningScript(generateJarvisScript(argv, cwd), mode);
   } catch (err) {
-    error_ = err;
-  } finally {
-    console.log = originalLog;
+    return { ok: false, message: err.message };
   }
-
-  return { ok, lines, error: error_ };
 }
 
 /**
- * Filtra as linhas capturadas para falar algo útil.
- * Ignora linhas puramente decorativas, spinners, etc.
+ * Executa o intent e fala o resultado. Todo caminho termina em uma resposta.
  *
- * @param {string[]} lines
- * @returns {string}
+ * @param {object} match - resultado de matchIntent
+ * @param {object} opts - ver handleText
+ * @returns {Promise<HandleResult>}
  */
-function buildSpeechFromLines(lines) {
-  if (!Array.isArray(lines) || lines.length === 0) return '';
-
-  const useful = lines.filter((line) => {
-    const t = line.replace(/[│─╭╮╯╰═║╔╗╚╝]/g, '').trim();
-    if (!t) return false;
-    // Ignora linhas só com símbolos
-    if (!/[\p{L}\p{N}]/u.test(t)) return false;
-    // Ignora spinners
-    if (/^[✔√✖✗⚠ℹ·]$/.test(t)) return false;
-    return true;
-  });
-
-  return useful.join('. ');
-}
-
-/**
- * Executa o comando internamente (mesmo terminal). Se TTS estiver ligado,
- * fala o resultado.
- *
- * @param {{ argv: string[] }} result
- */
-async function executeInline(result) {
-  const argvStr = result.argv.join(" ");
+export async function executeIntent(match, opts = {}) {
+  const { argv, intent } = match;
+  const {
+    speak = speakAndWait,
+    signal,
+    cwd = process.cwd(),
+    hasTerminal = Boolean(process.stdin.isTTY),
+    run = runJarvisCommand,
+    openWindow = openInWindow,
+  } = opts;
   const cfg = readVoiceConfig();
+  const outputMode = cfg.voiceOutputMode || "same-terminal";
+  const command = "jarvis " + argv.join(" ");
 
-  // O VBS de startup inicia o Jarvis com cwd = home do usuario.
-  // Sem isso, comandos como status/commit/pull falham com
-  // "nao e um repositorio Git". Entao pulamos pro ultimo projeto usado.
-  try {
-    const prefsPath = path.join(os.homedir(), ".jarvis", "preferences.json");
-    if (fs.existsSync(prefsPath)) {
-      const prefs = JSON.parse(fs.readFileSync(prefsPath, "utf-8"));
-      if (prefs.lastProjectPath && fs.existsSync(prefs.lastProjectPath)) {
-        process.chdir(prefs.lastProjectPath);
-      }
-    }
-  } catch {
-    // silencioso: se falhar, segue com o cwd atual
+  if (argv[0] === "__cancel__") return { action: "cancel", intent };
+  if (argv[0] === "__pause__") return { action: "pause", intent };
+  if (argv[0] === "__presence__") {
+    await speak("Estou aqui. Pode falar.");
+    return { action: "done", intent };
   }
-
-  const { ok, lines, error: dispatchErr } = await runDispatchCapturing(result);
-
-  if (dispatchErr) {
-    error("Erro ao executar: " + dispatchErr.message);
-    if (cfg.ttsEnabled) {
-      speakText("Erro ao executar o comando.");
-    }
-    return;
-  }
-
-  if (ok === "help") {
+  if (argv[0] === "help") {
     const { printCatalogBoxes } = await import("../commands/menu.js");
     printCatalogBoxes();
-    if (cfg.ttsEnabled) {
-      speakText("Aqui estão os comandos disponíveis.");
+    await speak("Posso ver o status, listar tarefas e PRs, revisar código, gerar relatórios e mais. A lista completa está na tela.");
+    return { action: "done", intent };
+  }
+
+  blank();
+  const wantsNewTerminal = outputMode === "new-tab" || outputMode === "new-window";
+  const interactive = needsWindow(intent);
+
+  // Com teclado disponível (--ouvir), o comando interativo roda aqui mesmo.
+  if (interactive && hasTerminal && !wantsNewTerminal) {
+    info("Executando: " + command);
+    const result = await run(argv, { cwd, interactive: true, signal });
+    const ok = result.code === 0;
+    await speak(ok ? "Pronto." : "O comando terminou com erro.");
+    return { action: ok ? "done" : "error", intent };
+  }
+
+  if (interactive || wantsNewTerminal) {
+    info("Abrindo em uma janela: " + command);
+    const opened = openWindow(argv, cwd, outputMode === "new-tab" ? "new-tab" : "new-window");
+    if (!opened.ok) {
+      warn(opened.message);
+      await speak("Esse comando precisa de confirmação no teclado e não consegui abrir a janela.");
+      return { action: "error", intent };
     }
-    return;
+    success(opened.message);
+    const name = match.description?.replace(/\s*\(.*\)\s*$/, "") || argv.join(" ");
+    await speak(interactive ? `${name}: abri uma janela. Continue por lá.` : `${name}: abri em uma janela.`);
+    return { action: "done", intent };
   }
 
-  if (ok === "cancel") {
-    return "cancel";
-  }
+  info("Executando: " + command);
+  blank();
 
-  if (ok === "pause") {
-    return "pause";
-  }
+  // Avisa se demorar. A resposta final espera o aviso terminar, para as duas
+  // falas não se sobreporem.
+  let notice = Promise.resolve();
+  const noticeTimer = cfg.slowNotice === false
+    ? null
+    : setTimeout(() => { notice = Promise.resolve(speak("Tá rodando, um instante.")).catch(() => {}); }, opts.slowNoticeMs ?? SLOW_NOTICE_MS);
 
-  if (!ok) {
-    warn("Comando '" + argvStr + "' ainda nao e suportado no modo voz.");
-    dim("  (os comandos suportados estao listados no topo do dispatch.js)");
-    if (cfg.ttsEnabled) {
-      speakText("Este comando ainda não é suportado por voz.");
-    }
-    return;
-  }
-
-  // Se estamos no modo session-window, escreve o output na janela minimizada
-  if (cfg.voiceOutputMode === "session-window") {
-    const header = "\n> jarvis " + argvStr + "\n";
-    appendToTerminal(header + lines.join("\n"));
-  }
-
-  // TTS — fala o resumo do intent (ou o output cru como fallback)
-  if (cfg.ttsEnabled) {
-    const summary = summarizeForSpeech(result.intent, result.argv, lines, cfg);
-    const speech = summary || buildSpeechFromLines(lines);
-    if (speech) {
-      speakText(speech, { maxChars: cfg.ttsMaxChars ?? 300 });
-    }
-  }
-}
-
-/**
- * Executa o comando abrindo em nova aba/janela de terminal.
- * @param {{ argv: string[] }} result
- * @param {"new-tab"|"new-window"} mode
- */
-async function executeInNewTerminal(result, mode) {
-  const argvStr = result.argv.join(" ");
-  const cwd = process.cwd();
-
-  cleanupOldScripts();
-
-  let scriptPath;
+  let result;
   try {
-    scriptPath = generateJarvisScript(result.argv, cwd);
-  } catch (err) {
-    warn("Falha ao gerar script: " + err.message);
-    dim("  Caindo para modo same-terminal...");
-    blank();
-    return executeInline(result);
+    result = await run(argv, {
+      cwd,
+      signal,
+      timeoutMs: cfg.commandTimeoutMs,
+      onLine: (line) => console.log(line),
+    });
+  } finally {
+    clearTimeout(noticeTimer);
+  }
+  await notice;
+
+  if (outputMode === "session-window") {
+    appendToTerminal(["__TITLE__ " + command, "", "> " + command, "", ...result.lines]);
   }
 
-  const opened = openTerminalRunningScript(scriptPath, mode);
+  if (result.cancelled) return { action: "cancelled", intent };
 
-  if (!opened.ok) {
-    warn(opened.message);
-    dim("  Caindo para modo same-terminal...");
-    blank();
-    return executeInline(result);
+  const { ok, speech } = describeResult(match, result);
+  if (!ok) {
+    await speak(speech);
+    return { action: "error", intent };
   }
 
-  success(opened.message);
-  dim("  Comando:  jarvis " + argvStr);
-  dim("  Script:   " + scriptPath);
-  dim("  (a janela fica aberta para voce ver o resultado)");
-
-  // TTS opcional: só avisa que executou (não tem output pra capturar)
-  const cfg = readVoiceConfig();
-  if (cfg.ttsEnabled) {
-    speakText("Comando " + argvStr + " executado em nova janela.");
+  // Lista curta: lê os itens. Longa: diz o total e devolve para a sessão perguntar.
+  const items = extractListItems(result.lines);
+  const isList = /^(jira-list|pr-list)/.test(intent || "");
+  const limit = cfg.speakListLimit ?? DEFAULT_LIST_LIMIT;
+  if (isList && items.length > 0 && items.length <= limit) {
+    await speak(speech + " " + items.join(". ") + ".", { maxChars: 700 });
+    return { action: "done", intent };
   }
+  await speak(speech);
+  return { action: "done", intent, ...(isList && items.length > limit ? { items } : {}) };
 }
 
 /**
- * Executa o comando casado pelo intent matcher, respeitando
- * voiceOutputMode (same-terminal / new-tab / new-window).
- *
- * @param {{ argv: string[], intent?: string }} result
+ * Texto para ler uma lista longa a pedido.
+ * @param {string[]} items
+ * @returns {string}
  */
-export async function executeIntent(result) {
-  const argvStr = result.argv.join(" ");
-  const cfg = readVoiceConfig();
-  const mode = cfg.voiceOutputMode || "same-terminal";
-
-  blank();
-
-  if (mode === "new-tab" || mode === "new-window") {
-    info("Executando: jarvis " + argvStr + " (em nova " + (mode === "new-tab" ? "aba" : "janela") + ")");
-    blank();
-    await executeInNewTerminal(result, mode);
-    return;
-  }
-
-  // session-window roda inline (mesmo processo) mas escreve no terminal efemero
-  info("Executando: jarvis " + argvStr);
-  blank();
-  return await executeInline(result);
+export function buildListSpeech(items) {
+  const spoken = items.slice(0, MAX_SPOKEN_ITEMS).join(". ") + ".";
+  const rest = items.length - MAX_SPOKEN_ITEMS;
+  return rest > 0 ? `${spoken} E mais ${rest}, que estão na janela.` : spoken;
 }
 
 /**
- * Mostra o resultado do match e executa (padrao) ou pergunta (--confirm).
+ * Reconhece o comando na frase e executa (padrao), pergunta (confirm) ou só
+ * mostra (simulação).
  *
  * @param {string} text
- * @param {{ run?: boolean, execute?: boolean, confirm?: boolean }} [opts]
+ * @param {{
+ *   execute?: boolean,
+ *   confirm?: boolean,
+ *   speak?: (text: string, opts?: object) => Promise<any>,
+ *   signal?: AbortSignal,
+ *   cwd?: string,
+ *   hasTerminal?: boolean,
+ *   slowNoticeMs?: number,
+ *   run?: Function,
+ *   openWindow?: Function,
+ * }} [opts]
+ * @returns {Promise<HandleResult>}
  */
 export async function handleText(text, opts = {}) {
-  const result = matchIntent(text);
+  const match = matchIntent(text, { projectKey: getProjectConfig("jira.projectKey") || undefined });
+  const speak = opts.speak || speakAndWait;
 
-  if (!result.intent) {
-    // Silencioso de proposito: nao fala no TTS. Em modo voz, falar
-    // "nao reconheci" a cada ruido de fundo e' pior que ficar calado.
-    dim("[voz] Nenhum comando reconhecido (silenciado).");
-    return;
+  if (!match.intent) {
+    dim("[voz] Nenhum comando reconhecido.");
+    // Uma palavra solta costuma ser ruído; duas ou mais, alguém falando com ele.
+    return { action: tokenize(text).length >= 2 ? "unknown" : "none" };
   }
 
-  const argvStr = result.argv.join(" ");
-
   printBox(
-    chalk.bold("Intent") + "       " + result.intent + "\n" +
-    chalk.bold("Comando") + "      jarvis " + argvStr + "\n" +
-    chalk.bold("Confianca") + "    " + confidenceLabel(result.confidence) +
-      (result.matchedBy ? " " + muted("(" + result.matchedBy + ")") : "") + "\n" +
-    chalk.bold("Descricao") + "    " + (result.description || "-"),
+    chalk.bold("Intent") + "       " + match.intent + "\n" +
+    chalk.bold("Comando") + "      jarvis " + match.argv.join(" ") + "\n" +
+    chalk.bold("Confianca") + "    " + confidenceLabel(match.confidence) +
+      (match.matchedBy ? " " + muted("(" + match.matchedBy + ")") : "") + "\n" +
+    chalk.bold("Descricao") + "    " + (match.description || "-"),
     { title: "reconhecimento", borderColor: "green" }
   );
   blank();
@@ -278,21 +242,17 @@ export async function handleText(text, opts = {}) {
       message: "Executar este comando?",
       default: true,
     });
-
     if (!shouldRun) {
       dim("Nao executado.");
-      const cfg = readVoiceConfig();
-      if (cfg.ttsEnabled) {
-        speakText("Comando cancelado.");
-      }
-      return;
+      await speak("Comando cancelado.");
+      return { action: "cancelled", intent: match.intent };
     }
   } else if (!opts.execute) {
     dim("  (modo simulacao - use --run para executar o comando de verdade)");
-    return;
+    return { action: "none", intent: match.intent };
   }
 
-  return await executeIntent(result);
+  return executeIntent(match, opts);
 }
 
 /**

@@ -65,7 +65,7 @@ describe('tts-summaries \u2014 jira list', () => {
     const lines = ['  SDG-1  x', '  SDG-2  y'];
     const r = summarizeForSpeech('jira-list-done', ['jira', 'list', 'done'], lines);
     expect(r).toMatch(/2/);
-    expect(r).toMatch(/concluidas/);
+    expect(r).toMatch(/concluídas/);
   });
 });
 
@@ -159,7 +159,7 @@ describe('tts-summaries - commit / pull / history', () => {
 
   it('pull already up to date', () => {
     const lines = ['Repositorio atualizado!', 'Already up to date.'];
-    expect(summarizeForSpeech('pull', ['pull'], lines)).toMatch(/ja estava atualizado/i);
+    expect(summarizeForSpeech('pull', ['pull'], lines)).toMatch(/já estava atualizado/i);
   });
 
   it('pull com N arquivos', () => {
@@ -195,7 +195,7 @@ describe('tts-summaries - docs / review / undo / release', () => {
 
   it('review concluido', () => {
     const lines = ['revisao de codigo', 'Achei 3 pontos...'];
-    expect(summarizeForSpeech('review', ['review'], lines)).toMatch(/Revisao concluida/i);
+    expect(summarizeForSpeech('review', ['review'], lines)).toMatch(/Revisão concluída/i);
   });
 
   it('undo desfeito', () => {
@@ -211,6 +211,6 @@ describe('tts-summaries - docs / review / undo / release', () => {
 
   it('release fallback', () => {
     const lines = ['Release criada!'];
-    expect(summarizeForSpeech('release', ['release'], lines)).toMatch(/Nova versao/i);
+    expect(summarizeForSpeech('release', ['release'], lines)).toMatch(/Nova versão/i);
   });
 });

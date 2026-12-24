@@ -19,7 +19,7 @@ import { runReviewFlow } from './review/flow.js';
 import { runDocsFlow } from './docs/flow.js';
 import { handleJiraCommand } from './jira/handler.js';
 import { getProtectedBranch } from './config/branches.js';
-import { showLoading, warn, printBanner, printBox, muted, chalk, dim, blank, spinner, info } from './ui.js';
+import { showLoading, warn, error, printBanner, printBox, muted, chalk, dim, blank, spinner, info } from './ui.js';
 import { runAnalyze } from './commands/analyze.js';
 import { runUX } from './commands/ux.js';
 import { runCheck } from './commands/check.js';
@@ -34,6 +34,7 @@ import { runReport } from './report/flow.js';
 import { runTranscribe } from './transcribe/flow.js';
 import { runVoice } from './voice/flow.js';
 import { syncHistoryFromGit } from './history/sync.js';
+import { isVoiceRun } from './utils/run-mode.js';
 import path from 'node:path';
 
 let command = process.argv[2];
@@ -42,7 +43,20 @@ let arg = process.argv[4];
 
 command = resolveCommand(command);
 
-await bootstrap();
+try {
+  await bootstrap();
+} catch (err) {
+  // Ctrl+C em um prompt não é erro; o resto vira uma linha legível.
+  if (err?.name === 'ExitPromptError') {
+    dim('Cancelado.');
+    process.exitCode = 130;
+  } else {
+    error(err?.message || String(err));
+    if (process.env.JARVIS_DEBUG === '1') console.error(err);
+    else dim('  Detalhes técnicos: defina JARVIS_DEBUG=1 e repita o comando.');
+    process.exitCode = 1;
+  }
+}
 
 async function bootstrap() {
   const wantsMenu = command === 'menu';
@@ -81,7 +95,7 @@ async function bootstrap() {
   // Só pula quando o próprio comando é `jarvis history sync` (que faz o sync
   // explícito e mostra o resultado) ou quando `--no-sync` é passado.
   const isHistorySync = command === 'history' && subcommand === 'sync';
-  if (!isHistorySync && !process.argv.includes('--no-sync')) {
+  if (!isHistorySync && command !== 'voz' && !isVoiceRun() && !process.argv.includes('--no-sync')) {
     try {
       const result = syncHistoryFromGit({ limit: 50 });
       if (result.added > 0) {
@@ -187,6 +201,8 @@ async function main() {
     }
     const hasResume = allArgs.includes('--voltar');
     const hasVoiceStatus = allArgs.includes('--status');
+    const voiceControl = allArgs.includes('--parar') ? 'stop' : allArgs.includes('--cancelar') ? 'cancel' : undefined;
+    const hasDiagnostics = allArgs.includes('--diagnostico');
 
     const modelIdx = allArgs.indexOf('--model');
     const model = modelIdx !== -1 ? allArgs[modelIdx + 1] : undefined;
@@ -203,13 +219,9 @@ async function main() {
     const voskModelIdx = allArgs.indexOf('--vosk-model');
     const voskModel = voskModelIdx !== -1 ? allArgs[voskModelIdx + 1] : undefined;
 
-    const flags = new Set([
-      '--run', '--ouvir', '--listar-microfones',
-      '--config', '--setup', '--model', '--wake', '--confirm',
-      '--instalar-startup', '--remover-startup',
-      '--engine', '--vosk-model',
-    ]);
-    const textArg = allArgs.find((a) => !flags.has(a) && !a.startsWith('--'));
+    // O valor de uma opção ("--pausar 30m") não é a frase a simular.
+    const withValue = new Set(['--pausar', '--model', '--engine', '--vosk-model']);
+    const textArg = allArgs.find((a, i) => !a.startsWith('--') && !withValue.has(allArgs[i - 1]));
 
     await runVoice(textArg, {
       run: hasRun,
@@ -227,6 +239,8 @@ async function main() {
       voicePause,
       voiceResume: hasResume,
       voiceStatus: hasVoiceStatus,
+      voiceControl,
+      diagnostics: hasDiagnostics,
     });
   }
   else if (command === 'review') {
@@ -372,7 +386,10 @@ function showHelpText() {
 
       ['jarvis voz --voltar', 'Retoma o listener'],
 
-      ['jarvis voz --status', 'Estado do listener (ativo/pausado)'],
+      ['jarvis voz --status', 'O que o listener está fazendo agora'],
+      ['jarvis voz --cancelar', 'Interrompe a fala ou o comando atual'],
+      ['jarvis voz --parar', 'Encerra o listener'],
+      ['jarvis voz --diagnostico', 'Confere cada peça da voz e diz o que corrigir'],
     ]},
   ];
   for (const section of sections) {

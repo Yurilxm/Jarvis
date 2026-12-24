@@ -1,4 +1,5 @@
 import { input } from '@inquirer/prompts';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   checkVoiceDependencies,
@@ -7,6 +8,9 @@ import { startAudioStream } from '../audioCapture.js';
 import { transcribeWithWhisper, DEFAULT_WHISPER_PROMPT } from '../whisper.js';
 import { readVoiceConfig } from '../config.js';
 import { captureCommandPhrase } from '../capture.js';
+import { createMicrophone } from '../supervisor.js';
+import { speakTextControllable } from '../sound.js';
+import { pauseVoice, parseVoicePauseDuration } from '../state.js';
 import {
   handleText,
   printMissingDependencies,
@@ -23,6 +27,12 @@ import {
   muted,
 } from '../../ui.js';
 
+/** Avisa por voz e na tela, para quem não está olhando o terminal. */
+async function reportProblem(message) {
+  warn(message);
+  await speakTextControllable(message).promise;
+}
+
 /**
  * Modo --ouvir: push-to-talk com auto-stop por silêncio.
  * @param {{ confirm?: boolean }} [opts]
@@ -32,8 +42,11 @@ export async function runListenMode(opts = {}) {
 
   if (!deps.ok) {
     printMissingDependencies(deps);
+    process.exitCode = 1;
     return;
   }
+
+  const cfg = readVoiceConfig();
 
   printBox(
     `${chalk.bold('Gravador')}    ${deps.recorder.type} (${deps.recorder.path})\n` +
@@ -53,31 +66,33 @@ export async function runListenMode(opts = {}) {
   recordSpinner.start();
 
   let capture;
-  let streamControl;
+  const mic = createMicrophone(() => startAudioStream({
+    recorderPath: deps.recorder.path,
+    type: deps.recorder.type,
+    audioDevice: deps.audioDevice,
+  }));
   try {
-    streamControl = startAudioStream({
-      recorderPath: deps.recorder.path,
-      type: deps.recorder.type,
-      audioDevice: deps.audioDevice,
+    const captured = captureCommandPhrase(mic, 16000, {
+      startTimeoutMs: cfg.sessionTimeoutMs ?? 15000,
+      maxDurationMs: cfg.commandMaxMs ?? 12000,
+      silenceMs: cfg.commandSilenceMs ?? 1200,
+      threshold: cfg.voiceThreshold,
     });
-
-    capture = await captureCommandPhrase(streamControl.stream, 16000, {
-      maxDurationMs: readVoiceConfig().commandMaxMs ?? 8000,
-      silenceMs: readVoiceConfig().commandSilenceMs ?? 1200,
-      minVoiceMs: 300,
-    });
-
-    try { streamControl.stop(); } catch { /* ignore */ }
-
+    mic.start();
+    capture = await captured;
     recordSpinner.succeed('Gravação encerrada.');
   } catch (err) {
     recordSpinner.fail('Erro na gravação');
     error(err.message);
+    process.exitCode = 1;
+    await speakTextControllable('Não consegui usar o microfone.').promise;
     return;
+  } finally {
+    mic.stop();
   }
 
   if (!capture.hadVoice) {
-    warn('Nenhuma fala foi detectada no áudio.');
+    await reportProblem('Não ouvi nada. Tente de novo mais perto do microfone.');
     return;
   }
 
@@ -91,20 +106,24 @@ export async function runListenMode(opts = {}) {
     const res = await transcribeWithWhisper(wavPath, {
       whisperPath: deps.whisper.path,
       modelPath: deps.model.path,
-      language: readVoiceConfig().language || 'pt',
-      prompt: readVoiceConfig().whisperPrompt || DEFAULT_WHISPER_PROMPT,
-      threads: readVoiceConfig().whisperThreads || 4,
+      language: cfg.language || 'pt',
+      prompt: cfg.whisperPrompt || DEFAULT_WHISPER_PROMPT,
+      threads: cfg.whisperThreads || 4,
     });
     transcription = res.text;
     transSpin.succeed('Transcrição concluída.');
   } catch (err) {
     transSpin.fail('Erro na transcrição');
     error(err.message);
+    process.exitCode = 1;
+    await speakTextControllable('Não consegui transcrever o áudio.').promise;
     return;
+  } finally {
+    fs.rmSync(wavPath, { force: true });
   }
 
   if (!transcription) {
-    warn('Nenhuma fala foi detectada no áudio.');
+    await reportProblem('Não entendi o que foi dito.');
     return;
   }
 
@@ -112,8 +131,22 @@ export async function runListenMode(opts = {}) {
   printBox(transcription, { title: 'você disse', borderColor: 'cyan' });
   blank();
 
-  await handleText(transcription, {
+  const result = await handleText(transcription, {
     execute: !opts.confirm,
     confirm: opts.confirm,
   });
+
+  // Fora da sessão contínua não há conversa para encerrar nem turno seguinte.
+  if (result.action === 'unknown' || result.action === 'none') {
+    await reportProblem('Não reconheci esse comando.');
+  } else if (result.action === 'pause') {
+    const durationMs = parseVoicePauseDuration(transcription);
+    pauseVoice({ until: durationMs ? Date.now() + durationMs : null });
+    info('Jarvis Voz pausado. Para retomar: jarvis voz --voltar');
+    await speakTextControllable('Pausado.').promise;
+  } else if (result.action === 'cancel') {
+    await speakTextControllable('Tudo bem.').promise;
+  } else if (result.items) {
+    dim('  A lista completa está acima.');
+  }
 }

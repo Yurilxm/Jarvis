@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { dataPath } from '../config/paths.js';
 import { input, select } from '@inquirer/prompts';
 import {
   getMenuStyle,
@@ -40,7 +40,7 @@ const OPEN_MODE_LABELS = {
 // ─── Helpers do .env pessoal ──────────────────────────────
 
 function getUserEnvPath() {
-  return path.join(os.homedir(), '.jarvis-dev', '.env');
+  return dataPath('.env');
 }
 
 function readUserEnv() {

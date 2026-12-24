@@ -1,17 +1,21 @@
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from './intents.js';
+import { WAKE_VARIANTS } from './vosk/wakewords.js';
 
 // Reexporta os catálogos para quem importava daqui antes.
 export { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS };
 
+const WAKE_PREFIX = new RegExp(`^(ei\\s+|ok\\s+|oi\\s+|hey\\s+)?(${WAKE_VARIANTS.join('|')})(?:[\\s,.:!?]+|$)`, 'i');
+
 /**
- * Remove o prefixo "Jarvis" (e variações) do começo do texto.
+ * Remove o prefixo "Jarvis" (e variações fonéticas) do começo do texto.
  * @param {string} text
  * @returns {string}
  */
 export function stripWakeWord(text) {
   if (!text) return '';
   return String(text)
-    .replace(/^(ei\s+|ok\s+|oi\s+|hey\s+)?jarvis[\s,.:!?]+/i, '')
+    .trim()
+    .replace(WAKE_PREFIX, '')
     .trim();
 }
 
@@ -105,14 +109,43 @@ export function tokenize(text) {
 }
 
 /**
- * Extrai uma chave de issue do Jira (ex: SDG-71) de um texto.
+ * Extrai uma chave de issue do Jira (ex: SDG-71) de um texto. Com a chave do
+ * projeto configurada, entende também a forma falada: "SDG 71", "S D G 71" e
+ * "task 71".
+ *
+ * @param {string} text
+ * @param {string} [projectKey]
+ * @returns {string|null}
+ */
+export function extractJiraKey(text, projectKey) {
+  if (!text) return null;
+  const s = String(text);
+  const m = s.match(/\b([A-Z][A-Z0-9]+-\d+)\b/i);
+  if (m) return m[1].toUpperCase();
+
+  const key = String(projectKey || '').toUpperCase();
+  if (!/^[A-Z][A-Z0-9]+$/.test(key)) return null;
+  const spelled = key.split('').join('[\\s.]*');
+  const spoken = s.match(new RegExp(`\\b${spelled}[\\s.,-]*(\\d+)\\b`, 'i'))
+    || s.match(/\b(?:task|tarefa|issue|card|chamado)\s+(?:n[uú]mero\s+)?(\d+)\b/i);
+  return spoken ? `${key}-${spoken[1]}` : null;
+}
+
+const NOT_A_PERSON = new Set([
+  'jira', 'dia', 'hoje', 'projeto', 'time', 'equipe', 'github', 'git', 'semana',
+  'mes', 'mim', 'sprint', 'repositorio', 'quem', 'todos', 'todas',
+]);
+
+/**
+ * Extrai o nome em "tarefas do Fellipe Vaz" → "Fellipe Vaz".
  * @param {string} text
  * @returns {string|null}
  */
-export function extractJiraKey(text) {
-  if (!text) return null;
-  const m = String(text).match(/\b([A-Z]{2,}-\d+)\b/i);
-  return m ? m[1].toUpperCase() : null;
+export function extractPersonFromTasks(text) {
+  const m = String(text || '').match(/\b(?:tasks?|tarefas?|issues?)\s+(?:do|da|de)\s+(\p{L}+(?:\s+\p{L}+){0,3})[\s.!?]*$/iu);
+  if (!m) return null;
+  const name = m[1].replace(/\s+(?:no\s+jira|por favor)$/i, '').trim();
+  return NOT_A_PERSON.has(normalize(name).split(' ')[0]) ? null : name;
 }
 
 /**
@@ -126,7 +159,7 @@ export function extractPrNumber(text) {
   const s = String(text);
 
   // Formas com "pr" ou "pull request" antes do número
-  const withPrefix = s.match(/(?:pr|pull\s*request|pull)\s*#?\s*(\d+)/i);
+  const withPrefix = s.match(/\b(?:pr|pull\s*request|pull)\s*(?:n[uú]mero\s*)?#?\s*(\d+)/i);
   if (withPrefix) return withPrefix[1];
 
   // Só "#N"
@@ -136,6 +169,18 @@ export function extractPrNumber(text) {
 
 const KEYWORD_THRESHOLD = 0.24;
 const CONTEXT_BONUS = 0.5;
+
+/** Procura `phrase` como palavras inteiras dentro do texto normalizado. */
+function containsWords(normalized, phrase) {
+  return ` ${normalized} `.includes(` ${phrase} `);
+}
+
+/** Respeita as restrições de posição do intent. */
+function phraseMatches(normalized, phrase, intent) {
+  if (intent.wholeUtterance) return normalized === phrase;
+  if (intent.leading) return ` ${normalized} `.startsWith(` ${phrase} `);
+  return containsWords(normalized, phrase);
+}
 
 /**
  * Acha a frase mais longa que casa no texto.
@@ -152,7 +197,7 @@ function findLongestPhraseMatch(normalized, intents) {
       if (!normPhrase) continue;
 
       // 1) Match exato (substring) — sempre vence
-      if (normalized.includes(normPhrase)) {
+      if (phraseMatches(normalized, normPhrase, intent)) {
         const candidate = {
           intent,
           phrase,
@@ -171,6 +216,8 @@ function findLongestPhraseMatch(normalized, intents) {
         }
         continue;
       }
+
+      if (intent.wholeUtterance || intent.leading) continue;
 
       // 2) Fuzzy por tokens (>=70% dos tokens nao-stopword da phrase
       //    precisam estar no texto)
@@ -215,7 +262,7 @@ function countMatches(normalized, items) {
     // Ignora itens que sao so stopwords ("de", "do", "a"...) — evita
     // casar qualquer texto por conter preposicoes comuns.
     if (STOPWORDS_PT.has(norm)) return false;
-    return normalized.includes(norm);
+    return containsWords(normalized, norm);
   }).length;
 }
 
@@ -235,8 +282,9 @@ function findBestKeywordMatch(normalized, intents) {
     let score = kwScore;
 
     const ctxTotal = intent.context?.length || 0;
+    const ctxHits = countMatches(normalized, intent.context);
+    if (intent.needsContext && ctxHits === 0) continue;
     if (ctxTotal > 0) {
-      const ctxHits = countMatches(normalized, intent.context);
       if (ctxHits > 0) {
         score += CONTEXT_BONUS * (ctxHits / ctxTotal);
       }
@@ -251,7 +299,7 @@ function findBestKeywordMatch(normalized, intents) {
         intent,
         score,
         kwHits,
-        matchedKws: intent.keywords.filter((kw) => normalized.includes(normalize(kw))),
+        matchedKws: intent.keywords.filter((kw) => containsWords(normalized, normalize(kw))),
       };
     }
   }
@@ -260,8 +308,11 @@ function findBestKeywordMatch(normalized, intents) {
 
 /**
  * Tenta casar um texto com um intent conhecido.
+ *
+ * @param {string} rawText
+ * @param {{ projectKey?: string }} [opts] - chave do projeto Jira, para entender "task 71"
  */
-export function matchIntent(rawText) {
+export function matchIntent(rawText, opts = {}) {
   if (!rawText || !String(rawText).trim()) {
     return { intent: null, argv: null, confidence: 'none', reason: 'Texto vazio' };
   }
@@ -272,7 +323,7 @@ export function matchIntent(rawText) {
 
   const text = cleaned || withoutWake || rawText;
   const normalized = normalize(text);
-  const jiraKey = extractJiraKey(text);
+  const jiraKey = extractJiraKey(text, opts.projectKey);
   const prNumber = extractPrNumber(text);
 
   // 2. Intents com argumento: PR (prioridade porque é mais específico)
@@ -333,8 +384,26 @@ export function matchIntent(rawText) {
     }
   }
 
-  // 4. Intents simples — frase mais longa vence
-  const phraseHit = findLongestPhraseMatch(normalized, SIMPLE_INTENTS);
+  // 4. "Tarefas do Fulano"
+  const person = jiraKey ? null : extractPersonFromTasks(text);
+  if (person) {
+    return {
+      intent: 'jira-list-of',
+      argv: ['jira', 'list', 'of', person],
+      confidence: 'high',
+      matchedBy: 'phrase+name',
+      arg: person,
+      description: `Tasks de ${person}`,
+    };
+  }
+
+  // 5. Intents simples — frase mais longa vence
+  // A frase completa também conta: a limpeza de cortesias corta "tarefas pra mim"
+  // e "você tá aí", que são frases do catálogo.
+  const phraseHit = [normalize(withoutWake), normalized]
+    .map((t) => findLongestPhraseMatch(t, SIMPLE_INTENTS))
+    .filter(Boolean)
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.normPhrase.length - a.normPhrase.length)[0];
   if (phraseHit) {
     return {
       intent: phraseHit.intent.id,
@@ -346,7 +415,7 @@ export function matchIntent(rawText) {
     };
   }
 
-  // 5. Intents simples — keywords + context
+  // 6. Intents simples — keywords + context
   const kwHit = findBestKeywordMatch(normalized, SIMPLE_INTENTS);
   if (kwHit && kwHit.score >= KEYWORD_THRESHOLD) {
     return {
@@ -359,7 +428,7 @@ export function matchIntent(rawText) {
     };
   }
 
-  // 6. Fallback: se só veio uma chave Jira, assume jira-view
+  // 7. Fallback: se só veio uma chave Jira, assume jira-view
   if (jiraKey) {
     return {
       intent: 'jira-view',
@@ -371,7 +440,7 @@ export function matchIntent(rawText) {
     };
   }
 
-  // 7. Fallback: se só veio número de PR, assume pr-view
+  // 8. Fallback: se só veio número de PR, assume pr-view
   if (prNumber) {
     return {
       intent: 'pr-view',

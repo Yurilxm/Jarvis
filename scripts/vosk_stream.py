@@ -3,16 +3,15 @@
 Vosk Stream - escuta PCM 16kHz mono 16-bit via stdin e detecta a
 wake word "jarvis" (ou, em modo CANCEL, frases de cancelamento).
 
-Protocolo de stdin (apos este patch):
+Protocolo de stdin:
     LEN:<n>\n<bytes>   -> n bytes de audio PCM (16kHz mono 16-bit LE)
-    CMD:mode\n         -> "mode" pode ser "wake" ou "cancel"
-
-Sem prefixo, o Python assume bytes brutos (compat com versoes antigas).
+    CMD:mode\n         -> "mode" pode ser "wake", "cancel" ou "resume"
 
 Protocolo de stdout:
     READY      -> pronto para receber audio
     __WAKE__   -> wake word detectada (modo wake)
     __CANCEL__ -> pedido de cancelamento detectado (modo cancel)
+    __RESUME__ -> "Jarvis, volta" detectado (modo resume)
     STOPPED    -> encerrado
 
 Erros vao para stderr. Exit code 0 em sucesso, 1 em erro.
@@ -33,23 +32,12 @@ CANCEL_MARKER = "__CANCEL__"
 RESUME_MARKER = "__RESUME__"
 DEBUG = os.environ.get("JARVIS_VOSK_DEBUG") == "1"
 
+# A lista oficial fica em src/voice/vosk/wakewords.js e chega por env.
+# O padrao abaixo so vale para rodar este script a mao.
 WAKE_VARIANTS = [
-    "jarvis",
-    "jarvi",
-    "jarvisk",
-    "jervis",
-    "jervi",
-    "jarvs",
-    "jarves",
-    "jarvez",
-    "jarviz",
-    "jarwis",
-    "jarvys",
-    "jardis",
-    "jardi",
-    "jardim",
-    "jardins",
-    "jarbas",
+    v.strip()
+    for v in os.environ.get("JARVIS_WAKE_VARIANTS", "jarvis,jarvi,javis,jarbas").split(",")
+    if v.strip()
 ]
 
 RESUME_PHRASES = [
@@ -74,7 +62,14 @@ CANCEL_WORDS = [
     "desliga",
     "desligar",
     "basta",
+    "cancela",
+    "cancelar",
+    "interrompe",
+    "interromper",
 ]
+
+# Palavras que podem acompanhar um cancelamento dito sem "Jarvis"
+CANCEL_FILLERS = {"ai", "isso", "agora", "por", "favor", "ja", "tudo", "pode", "parar"}
 
 
 def emit_error(msg):
@@ -108,11 +103,21 @@ def is_resume_match(text):
     return _has_any(norm, RESUME_PHRASES)
 
 
-def is_cancel_match(text):
+def is_cancel_match(text, final=False):
+    """
+    "Jarvis, para" cancela na hora. Sem "Jarvis", so cancela se a frase
+    inteira for o comando ("para", "cancela isso"): o microfone tambem ouve a
+    voz do proprio Jarvis, e "para" e' comum no meio de frases.
+    """
     norm = normalize_text(text)
-    if not _has_any(norm, WAKE_VARIANTS):
+    if _has_any(norm, WAKE_VARIANTS):
+        return _has_any(norm, CANCEL_WORDS)
+    if not final:
         return False
-    return _has_any(norm, CANCEL_WORDS)
+    words = norm.split()
+    if not words or len(words) > 3 or not any(w in CANCEL_WORDS for w in words):
+        return False
+    return all(w in CANCEL_WORDS or w in CANCEL_FILLERS for w in words)
 
 
 def read_line(buffered):
@@ -165,7 +170,7 @@ def main():
 
     print("READY", flush=True)
 
-    def maybe_emit(text):
+    def maybe_emit(text, final=False):
         nonlocal last_emit_at
         if mode == "wake":
             if not is_wake_match(text):
@@ -176,7 +181,7 @@ def main():
                 return
             marker = RESUME_MARKER
         else:  # cancel
-            if not is_cancel_match(text):
+            if not is_cancel_match(text, final):
                 return
             marker = CANCEL_MARKER
 
@@ -198,8 +203,12 @@ def main():
 
         if line.startswith("CMD:"):
             new_mode = line[4:].strip().lower()
-            if new_mode in ("wake", "cancel", "resume"):
+            if new_mode in ("wake", "cancel", "resume") and new_mode != mode:
                 mode = new_mode
+                # Descarta a frase em andamento: sem isto, o "Jarvis" que
+                # acabou de ativar contaria tambem no modo seguinte.
+                rec.Reset()
+                last_emit_at = 0.0
             continue
 
         if line.startswith("LEN:"):
@@ -218,8 +227,7 @@ def main():
             if len(data) < n:
                 break
         else:
-            # Compat: se a linha nao tem prefixo, o buffer inteiro e' audio
-            data = raw_line
+            continue
 
         if not data:
             continue
@@ -230,7 +238,7 @@ def main():
                 text = result.get("text", "")
                 if DEBUG and text:
                     emit_error(f"[vosk final:{mode}] {text}")
-                maybe_emit(text)
+                maybe_emit(text, final=True)
             else:
                 partial = json.loads(rec.PartialResult())
                 partial_text = partial.get("partial", "")

@@ -1,7 +1,7 @@
 ﻿import dotenv from 'dotenv';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { getDataDir } from './paths.js';
 import { error, dim } from '../ui.js';
 
 /**
@@ -10,7 +10,7 @@ import { error, dim } from '../ui.js';
  * @returns {string}
  */
 function getJarvisDevDir() {
-  return path.join(os.homedir(), '.jarvis-dev');
+  return getDataDir();
 }
 
 /**

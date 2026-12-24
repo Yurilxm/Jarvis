@@ -3,8 +3,47 @@ import { runListenMode } from './modes/listen.js';
 import { runWakeMode } from './modes/wake.js';
 import { runConfigMode, runListMicsMode } from './modes/config.js';
 import { runSimulateMode } from './modes/simulate.js';
-import { printBanner, printBox, success, info, error, dim, chalk } from '../ui.js';
-import { pauseVoice, resumeVoice, readVoiceState, parseDuration, formatRemaining } from './state.js';
+import { printBanner, printBox, success, info, error, dim, chalk, muted } from '../ui.js';
+import {
+  pauseVoice,
+  resumeVoice,
+  readVoiceState,
+  readVoiceActivity,
+  sendVoiceControl,
+  parseDuration,
+  formatRemaining,
+  ACTIVITY_LABELS,
+} from './state.js';
+import { runDiagnostics } from './diagnostics.js';
+
+/** `jarvis voz --status`: pausa e atividade do listener. */
+function printStatus() {
+  const st = readVoiceState();
+  const live = readVoiceActivity();
+  const lines = [];
+  let color = "green";
+
+  if (!live) {
+    lines.push(chalk.bold("Estado") + "     " + chalk.yellow("parado"));
+    lines.push(muted("Para escutar: jarvis voz --wake"));
+    color = "yellow";
+  } else {
+    const failed = live.status === "erro";
+    if (failed) color = "red";
+    lines.push(chalk.bold("Estado") + "     " + (failed ? chalk.red : chalk.green)(ACTIVITY_LABELS[live.status] || live.status));
+    if (live.detail) lines.push(chalk.bold("Detalhe") + "    " + live.detail);
+    lines.push(chalk.bold("Desde") + "      " + new Date(live.since).toLocaleTimeString("pt-BR"));
+    lines.push(chalk.bold("Processo") + "   " + live.pid);
+  }
+
+  if (st.paused) {
+    color = "yellow";
+    lines.push(chalk.bold("Pausa") + "      " + chalk.yellow(st.until ? "termina em " + formatRemaining(st.until) : "sem prazo"));
+    if (st.pausedAt) lines.push(chalk.bold("Pausado em") + " " + new Date(st.pausedAt).toLocaleString("pt-BR"));
+    lines.push(muted("Para retomar: jarvis voz --voltar"));
+  }
+  printBox(lines.join("\n"), { title: "jarvis voz", borderColor: color });
+}
 
 /**
  * Fluxo do `jarvis voz`.
@@ -23,6 +62,11 @@ import { pauseVoice, resumeVoice, readVoiceState, parseDuration, formatRemaining
  *   jarvis voz --setup [--model <nome>]       → baixa whisper.cpp + modelo
  *   jarvis voz --instalar-startup             → instala wake word no boot (Windows)
  *   jarvis voz --remover-startup              → remove do boot
+ *   jarvis voz --pausar [30m] / --voltar      → pausa e retoma a escuta
+ *   jarvis voz --status                       → o que o listener está fazendo
+ *   jarvis voz --cancelar                     → interrompe a fala/comando atual
+ *   jarvis voz --parar                        → encerra o listener
+ *   jarvis voz --diagnostico                  → confere cada peça da voz
  *
  * @param {string} [initialText]
  * @param {{
@@ -66,6 +110,10 @@ export async function runVoice(initialText, opts = {}) {
 
   if (opts.voiceResume) {
     const res = resumeVoice();
+    if (!res.ok) {
+      error("Falha ao retomar: " + res.reason);
+      return;
+    }
     if (res.wasPaused) {
       success("Jarvis Voz retomado.");
     } else {
@@ -75,18 +123,22 @@ export async function runVoice(initialText, opts = {}) {
   }
 
   if (opts.voiceStatus) {
-    const st = readVoiceState();
-    if (!st.paused) {
-      printBox(chalk.bold("Estado") + "     " + chalk.green("ativo"), { title: "jarvis voz", borderColor: "green" });
-    } else {
-      const remaining = st.until ? formatRemaining(st.until) : "indefinido";
-      printBox(
-        chalk.bold("Estado") + "     " + chalk.yellow("pausado") + "\n" +
-        chalk.bold("Restante") + "   " + remaining + "\n" +
-        chalk.bold("Pausado em") + " " + (st.pausedAt ? new Date(st.pausedAt).toLocaleString("pt-BR") : "-"),
-        { title: "jarvis voz", borderColor: "yellow" }
-      );
+    printStatus();
+    return;
+  }
+
+  if (opts.voiceControl) {
+    if (!readVoiceActivity()) {
+      info("Nenhum Jarvis Voz em execução.");
+      return;
     }
+    sendVoiceControl(opts.voiceControl);
+    success(opts.voiceControl === "stop" ? "Pedido de encerramento enviado." : "Pedido de cancelamento enviado.");
+    return;
+  }
+
+  if (opts.diagnostics) {
+    runDiagnostics();
     return;
   }
 

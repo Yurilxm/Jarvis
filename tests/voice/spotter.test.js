@@ -1,0 +1,52 @@
+import { describe, test, expect, jest } from '@jest/globals';
+import { WakeSpotter, spotEvent } from '../../src/voice/spotter.js';
+
+function pcm(ms, amplitude) {
+  const buf = Buffer.alloc(ms * 32);
+  for (let i = 0; i < buf.length / 2; i++) buf.writeInt16LE(Math.round(Math.sin(i / 5) * amplitude * 32767), i * 2);
+  return buf;
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+describe('WakeSpotter', () => {
+  test('transcreve só fala e emite o chamado', async () => {
+    const transcribe = jest.fn(async () => 'Jarvis, tá aí?');
+    const s = new WakeSpotter({ transcribe });
+    const wake = jest.fn();
+    s.on('wake', wake);
+    s.write(pcm(5000, 0));
+    s.write(pcm(100, 0.4)); // clique
+    s.write(pcm(1000, 0));
+    await wait(10);
+    expect(transcribe).not.toHaveBeenCalled();
+    s.write(pcm(800, 0.3));
+    s.write(pcm(700, 0));
+    await wait(50);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+
+  test('resultado que chega depois da troca de modo é descartado', async () => {
+    const s = new WakeSpotter({ transcribe: async () => { await wait(30); return 'Jarvis'; } });
+    const wake = jest.fn();
+    s.on('wake', wake);
+    s.write(Buffer.concat([pcm(800, 0.3), pcm(700, 0)]));
+    s.setMode('cancel');
+    await wait(80);
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  test('falha do Whisper não derruba o detector', async () => {
+    let n = 0;
+    const s = new WakeSpotter({ transcribe: async () => { if (n++ === 0) throw new Error('x'); return 'Jarvis'; } });
+    const wake = jest.fn();
+    s.on('wake', wake);
+    for (let i = 0; i < 2; i++) { s.write(Buffer.concat([pcm(800, 0.3), pcm(700, 0)])); await wait(40); }
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each([
+  ['Jarvis, volta.', 'resume', 'resume'], ['Jarvis!', 'resume', null], ['volta aqui', 'resume', null],
+  ['Jarvis, para!', 'cancel', 'cancel'], ['vai para casa', 'cancel', null], ['Bom dia', 'wake', null], ['Oi Jarvis', 'wake', 'wake'],
+])('spotEvent(%s, %s) → %s', (text, mode, expected) => expect(spotEvent(text, mode)).toBe(expected));

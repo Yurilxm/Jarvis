@@ -87,7 +87,7 @@ function applyName(template, name) {
       .replace("Oi, {name}. Estou aqui.", "Oi, estou aqui.")
       .replace("{name}, o que vai querer hoje?", "O que vai querer hoje?")
       .replace("{name}", "")
-      .replace(/\\s+/g, " ")
+      .replace(/\s+/g, " ")
       .trim();
   }
   return template.replace("{name}", name);

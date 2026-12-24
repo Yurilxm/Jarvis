@@ -43,7 +43,6 @@ import {
   installStartup,
   removeStartup,
   isStartupInstalled,
-  getStartupPath,
 } from './startup.js';
 
 export const WHISPER_DIR = path.join(os.homedir(), 'whisper.cpp');
@@ -582,13 +581,8 @@ export function runInstallStartup() {
   info('Instalação do Jarvis Voz no startup do Windows');
   blank();
 
-  if (isStartupInstalled()) {
-    success('Startup já está instalado.');
-    dim(`  Arquivo: ${getStartupPath()}`);
-    blank();
-    dim('Para remover, rode: jarvis voz --remover-startup');
-    return;
-  }
+  // Reinstala por cima: é assim que se conserta um atalho antigo.
+  if (isStartupInstalled()) dim('  Substituindo o atalho existente.');
 
   const result = installStartup();
   if (!result.ok) {
@@ -601,7 +595,8 @@ export function runInstallStartup() {
   printBox(
     `${chalk.bold('Arquivo')}   ${result.path}\n\n` +
     `${muted('A partir do próximo login, o Jarvis Voz vai iniciar')}\n` +
-    `${muted('automaticamente em modo wake word, minimizado.')}\n\n` +
+    `${muted('automaticamente em modo wake word, oculto.')}\n` +
+    `${muted('O log fica em ~/.jarvis-dev/voz.log.')}\n\n` +
     `${muted('Para remover:')} jarvis voz --remover-startup`,
     { title: 'startup configurado', borderColor: 'green' }
   );

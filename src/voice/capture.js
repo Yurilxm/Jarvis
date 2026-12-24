@@ -3,90 +3,189 @@ import path from 'node:path';
 import os from 'node:os';
 import { writeWavFile, rmsLevel } from './wav.js';
 
+const WINDOW_MS = 100;
+const PRE_ROLL_WINDOWS = 5; // 500 ms antes da fala, para não cortar a 1ª sílaba
+const BASE_THRESHOLD = 0.02;
+const MIN_THRESHOLD = 0.012;
+const MAX_THRESHOLD = 0.08;
+
+/**
+ * Estima o ruído de fundo a partir do áudio recente e calcula o volume mínimo
+ * para considerar "voz". Com limiar fixo, um ventilador nunca vira silêncio
+ * (a gravação só parava no tempo máximo) e microfone baixo nunca vira voz.
+ */
+export class NoiseMeter {
+  /** @param {number} [size] - quantas janelas de 100 ms lembrar */
+  constructor(size = 100) {
+    this.size = size;
+    this.levels = [];
+  }
+
+  /** @param {number} level - RMS de uma janela (0 a 1) */
+  push(level) {
+    this.levels.push(level);
+    if (this.levels.length > this.size) this.levels.shift();
+  }
+
+  /** @returns {number} RMS a partir do qual é voz */
+  threshold() {
+    if (this.levels.length < 10) return BASE_THRESHOLD;
+    const sorted = [...this.levels].sort((a, b) => a - b);
+    const floor = sorted[Math.floor(sorted.length * 0.2)];
+    return Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, floor * 2.5));
+  }
+}
+
+/**
+ * Corta PCM em janelas de 100 ms, juntando sobras entre chunks.
+ * @param {number} sampleRate
+ * @param {(window: Buffer) => void} onWindow
+ * @returns {(chunk: Buffer) => void}
+ */
+export function createWindower(sampleRate, onWindow) {
+  const bytes = Math.floor(sampleRate * (WINDOW_MS / 1000)) * 2;
+  let carry = Buffer.alloc(0);
+  return (chunk) => {
+    carry = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+    while (carry.length >= bytes) {
+      onWindow(carry.subarray(0, bytes));
+      carry = carry.subarray(bytes);
+    }
+  };
+}
+
+/** Erro de captura com motivo legível por código. */
+export class CaptureError extends Error {
+  /**
+   * @param {"aborted"|"stalled"|"closed"} code
+   * @param {string} message
+   */
+  constructor(code, message) {
+    super(message);
+    this.name = 'CaptureError';
+    this.code = code;
+  }
+}
+
 /**
  * Grava uma "frase de comando" a partir de um stream PCM 16-bit LE.
- * Para quando:
- *  - passou `maxDurationMs` (padrão 8s), ou
- *  - detectou silêncio por `silenceMs` (padrão 1.5s) após ter havido som,
- *    e já houve pelo menos `minVoiceMs` de voz detectada.
  *
- * @param {NodeJS.ReadableStream} stream
+ * Termina quando: a pessoa fala e depois fica `silenceMs` em silêncio; ninguém
+ * fala por `startTimeoutMs`; ou a fala passa de `maxDurationMs`. Rejeita com
+ * CaptureError se o microfone fechar, parar de mandar áudio ou se `signal`
+ * abortar. Sem isso a sessão ficava presa para sempre.
+ *
+ * @param {import('node:events').EventEmitter} stream - emite data / error / end / close / down
  * @param {number} sampleRate
- * @param {{ maxDurationMs?: number, silenceMs?: number, minVoiceMs?: number }} [opts]
- * @returns {Promise<{ path: string, hadVoice: boolean, durationMs: number }>}
+ * @param {{
+ *   startTimeoutMs?: number,
+ *   maxDurationMs?: number,
+ *   silenceMs?: number,
+ *   minVoiceMs?: number,
+ *   stallMs?: number,
+ *   threshold?: number,
+ *   noise?: NoiseMeter,
+ *   signal?: AbortSignal,
+ * }} [opts]
+ * @returns {Promise<{ path: string|null, hadVoice: boolean, durationMs: number, reason: "silence"|"max"|"no-voice" }>}
+ *   `path` só existe quando houve voz: áudio sem fala não vai para o disco.
  */
 export function captureCommandPhrase(stream, sampleRate, opts = {}) {
-  const maxDurationMs = opts.maxDurationMs ?? 8000;
+  const maxDurationMs = opts.maxDurationMs ?? 12000;
+  const startTimeoutMs = opts.startTimeoutMs ?? maxDurationMs;
   const silenceMs = opts.silenceMs ?? 1500;
   const minVoiceMs = opts.minVoiceMs ?? 300;
+  const stallMs = opts.stallMs ?? 5000;
+  const noise = opts.noise ?? new NoiseMeter();
+  const { signal } = opts;
 
   return new Promise((resolve, reject) => {
-    const chunks = [];
-    const start = Date.now();
-    let lastVoiceAt = null;
-    let totalVoiceMs = 0;
-
-    const frameMs = 100;
-    const bytesPerWindow = Math.floor(sampleRate * 2 * (frameMs / 1000));
-    let carry = Buffer.alloc(0);
+    let windows = [];
+    let totalMs = 0;       // tempo de áudio, não de relógio: chunks chegam em rajadas
+    let speechMs = 0;      // duração desde o início da fala
+    let voiceMs = 0;
+    let quietMs = 0;
+    let stallTimer = null;
 
     const cleanup = () => {
+      clearTimeout(stallTimer);
       stream.removeListener('data', onData);
-      stream.removeListener('error', onError);
+      for (const event of ['error', 'end', 'close', 'down']) stream.removeListener(event, onGone);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const fail = (err) => { cleanup(); reject(err); };
+    const onGone = (err) => fail(new CaptureError('closed', err?.message || 'O microfone parou de enviar áudio.'));
+    const onAbort = () => fail(new CaptureError('aborted', 'Captura cancelada.'));
+    const armStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(
+        () => fail(new CaptureError('stalled', 'O microfone está aberto, mas não envia áudio.')),
+        stallMs
+      );
     };
 
-    const finish = () => {
+    let finished = false;
+    const finish = (reason) => {
+      if (finished) return;
+      finished = true;
       cleanup();
-      const pcm = Buffer.concat(chunks);
-      const outPath = path.join(os.tmpdir(), 'jarvis-voz', `cmd-${Date.now()}.wav`);
-      if (!fs.existsSync(path.dirname(outPath))) {
-        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      if (reason === 'no-voice') {
+        resolve({ path: null, hadVoice: false, durationMs: totalMs, reason });
+        return;
       }
-      writeWavFile(outPath, pcm, { sampleRate });
-      const durationMs = Date.now() - start;
-      resolve({
-        path: outPath,
-        hadVoice: totalVoiceMs >= minVoiceMs,
-        durationMs,
-      });
+      try {
+        const dir = path.join(os.tmpdir(), 'jarvis-voz');
+        fs.mkdirSync(dir, { recursive: true });
+        const outPath = path.join(dir, `cmd-${process.pid}-${Date.now()}.wav`);
+        writeWavFile(outPath, Buffer.concat(windows), { sampleRate });
+        resolve({ path: outPath, hadVoice: true, durationMs: totalMs, reason });
+      } catch (err) {
+        reject(err);
+      }
     };
 
-    const onError = (err) => {
-      cleanup();
-      reject(err);
+    const onWindow = (win) => {
+      if (finished) return;
+      totalMs += WINDOW_MS;
+      windows.push(win);
+
+      const level = rmsLevel(win);
+      const threshold = opts.threshold ?? noise.threshold();
+      noise.push(level);
+
+      if (level > threshold) {
+        voiceMs += WINDOW_MS;
+        quietMs = 0;
+      } else {
+        quietMs += WINDOW_MS;
+      }
+
+      if (voiceMs > 0) speechMs += WINDOW_MS;
+      const spoke = voiceMs >= minVoiceMs;
+
+      if (spoke && quietMs >= silenceMs) return finish('silence');
+      if (spoke && speechMs >= maxDurationMs) return finish('max');
+
+      // Um clique ou batida curta não conta como começo de fala.
+      if (!spoke && quietMs >= Math.min(silenceMs, 1000)) {
+        voiceMs = 0;
+        speechMs = 0;
+        windows = windows.slice(-PRE_ROLL_WINDOWS);
+      }
+      if (!spoke && totalMs >= startTimeoutMs) finish('no-voice');
     };
 
+    const feed = createWindower(sampleRate, onWindow);
     const onData = (chunk) => {
-      chunks.push(chunk);
-      carry = Buffer.concat([carry, chunk]);
-
-      while (carry.length >= bytesPerWindow) {
-        const win = carry.subarray(0, bytesPerWindow);
-        carry = carry.subarray(bytesPerWindow);
-
-        const level = rmsLevel(win);
-        const now = Date.now();
-
-        if (level > 0.02) {
-          lastVoiceAt = now;
-          totalVoiceMs += frameMs;
-        }
-
-        const elapsed = now - start;
-        const silentFor = lastVoiceAt ? now - lastVoiceAt : 0;
-
-        if (totalVoiceMs >= minVoiceMs && silentFor >= silenceMs) {
-          finish();
-          return;
-        }
-        if (elapsed >= maxDurationMs) {
-          finish();
-          return;
-        }
-      }
+      armStall();
+      feed(chunk);
+      if (finished) clearTimeout(stallTimer);
     };
 
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener('abort', onAbort, { once: true });
     stream.on('data', onData);
-    stream.on('error', onError);
+    for (const event of ['error', 'end', 'close', 'down']) stream.on(event, onGone);
+    armStall();
   });
 }

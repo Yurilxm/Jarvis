@@ -1,44 +1,70 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { findInPath } from './dependencies.js';
 import { readVoiceConfig } from './config.js';
 import { checkPiperDependencies } from './piper/dependencies.js';
 
 /**
- * Toca um "plim" curto para sinalizar a wake word. Usa ffplay (que vem
- * com ffmpeg). Retorna true se o som foi disparado (assincrono).
+ * Saída de áudio do Jarvis. Toda fala passa por speakTextControllable: gera o
+ * áudio sem bloquear o processo, toca, e pode ser interrompida a qualquer
+ * momento (inclusive durante a geração).
+ */
+
+const DEFAULT_MAX_CHARS = 300;
+const GENERATION_TIMEOUT_MS = 30000;
+const PLAYBACK_TIMEOUT_MS = 120000;
+const PIPER_RETRY_MS = 60000;
+
+/** Caminhos resolvidos uma vez: `where` e testes de Python custam ~1 s por fala. */
+let ffplayPath;
+let piperCheck = null;
+
+function getFfplay() {
+  if (!ffplayPath) ffplayPath = findInPath('ffplay');
+  return ffplayPath;
+}
+
+function getPiper(cfg) {
+  const key = cfg.piperModelPath || '';
+  const stale = piperCheck && !piperCheck.deps.ok && Date.now() - piperCheck.at > PIPER_RETRY_MS;
+  if (!piperCheck || piperCheck.key !== key || stale) {
+    piperCheck = { key, at: Date.now(), deps: checkPiperDependencies(cfg) };
+    if (!piperCheck.deps.ok) {
+      const { python, model } = piperCheck.deps;
+      console.warn('[jarvis voz] Piper não está pronto; usando a voz do Windows.');
+      for (const dep of [python, model]) if (!dep.ok) console.warn('  - ' + dep.reason);
+    }
+  }
+  return piperCheck.deps;
+}
+
+/**
+ * Toca um "plim" curto para sinalizar a wake word (assíncrono).
  *
  * @param {string} [customPath] - arquivo customizado (.wav/.mp3)
- * @returns {boolean}
+ * @returns {boolean} true se o som foi disparado
  */
 export function playWakeSound(customPath) {
   const cfg = readVoiceConfig();
-
   if (cfg.wakeSound === false) return false;
 
-  const ffplay = findInPath('ffplay');
+  const ffplay = getFfplay();
   if (!ffplay) return false;
 
   const soundPath = customPath || cfg.wakeSoundPath;
-
-  let args;
-  if (soundPath && fs.existsSync(soundPath)) {
-    args = ['-nodisp', '-autoexit', '-loglevel', 'quiet', soundPath];
-  } else {
-    args = [
-      '-nodisp', '-autoexit', '-loglevel', 'quiet',
-      '-f', 'lavfi',
-      '-i', 'sine=frequency=880:duration=0.12',
-    ];
-  }
+  const source = soundPath && fs.existsSync(soundPath)
+    ? [soundPath]
+    : ['-f', 'lavfi', '-i', 'sine=frequency=880:duration=0.12'];
 
   try {
-    const child = spawn(ffplay, args, {
+    const child = spawn(ffplay, ['-nodisp', '-autoexit', '-loglevel', 'quiet', ...source], {
       stdio: 'ignore',
       detached: true,
+      windowsHide: true,
     });
+    child.on('error', () => { /* sem som, segue */ });
     child.unref();
     return true;
   } catch {
@@ -47,740 +73,191 @@ export function playWakeSound(customPath) {
 }
 
 /**
- * Limpa um texto para ser falado: remove caracteres que nao sao PT/EN
- * basicos, colapsa espacos, corta no limite.
+ * Limpa um texto para ser falado e limita o tamanho. O resultado nunca passa
+ * de `maxChars`, já contando o ponto final do corte.
  *
  * @param {string} text
  * @param {number} [maxChars=300]
  * @returns {string}
  */
-export function prepareForSpeech(text, maxChars = 300) {
+export function prepareForSpeech(text, maxChars = DEFAULT_MAX_CHARS) {
   if (!text || typeof text !== 'string') return '';
 
-  const cleaned = String(text)
-    // remove ANSI codes e emojis
+  const cleaned = text
     .replace(/\x1b\[[0-9;]*m/g, '')
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
-    // remove decoracoes de box (│ ─ ╭ ╮ etc)
-    .replace(/[│─╭╮╯╰═║╔╗╚╝]/g, ' ')
-    // colapsa espacos
+    .replace(/https?:\/\/\S+/gi, 'link')
+    .replace(/\p{Extended_Pictographic}|\uFE0F/gu, '')
+    .replace(/[\u2500-\u257F\u2580-\u259F`*#_|]/g, ' ')
+    .replace(/[✔✖√×ℹ⚠●○▸▲·•]/g, ' ')
+    .replace(/→/g, ' para ')
     .replace(/\s+/g, ' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    // o Piper recebe o texto como argumento: "-x" no início viraria opção
+    .replace(/^[\s\-–—]+/, '')
     .trim();
 
   if (cleaned.length <= maxChars) return cleaned;
 
-  // Corta no ultimo espaco antes do limite
-  const truncated = cleaned.slice(0, maxChars);
-  const lastSpace = truncated.lastIndexOf(' ');
-  return (lastSpace > maxChars * 0.7 ? truncated.slice(0, lastSpace) : truncated) + '.';
+  const slice = cleaned.slice(0, maxChars);
+  const sentenceEnd = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
+  if (sentenceEnd > maxChars * 0.5) return slice.slice(0, sentenceEnd + 1);
+
+  const room = slice.slice(0, maxChars - 1);
+  const lastSpace = room.lastIndexOf(' ');
+  const cut = lastSpace > maxChars * 0.5 ? room.slice(0, lastSpace) : room;
+  return cut.replace(/[\s,;:.]+$/, '') + '.';
 }
 
 /**
- * Toca um arquivo .wav via ffplay em background (detached).
- *
- * @param {string} wavPath
- * @returns {boolean}
+ * Roda um processo guardando a referência em `state`, para o cancelamento.
+ * @returns {Promise<{ ok: boolean, stderr: string }>}
  */
-function playWavDetached(wavPath) {
-  const ffplay = findInPath('ffplay');
-  if (!ffplay) return false;
-
-  try {
-    const child = spawn(
-      ffplay,
-      ['-nodisp', '-autoexit', '-loglevel', 'quiet', wavPath],
-      { stdio: 'ignore', detached: true }
-    );
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Fala um texto usando System.Speech do Windows (via PowerShell) — motor SAPI.
- * Retorna true se o comando foi disparado (assincrono).
- *
- * @param {string} prepared - texto ja sanitizado
- * @param {{ voice?: string, rate?: number }} opts
- * @returns {boolean}
- */
-function speakWithSapi(prepared, opts = {}) {
-  const cfg = readVoiceConfig();
-  const voice = opts.voice || cfg.ttsVoice || '';
-  const rate = opts.rate ?? cfg.ttsRate ?? 1;
-
-  // System.Speech.Synthesis usa Rate de -10 a 10 (0 = normal).
-  const psRate = Math.max(-10, Math.min(10, Math.round((rate - 1) * 5)));
-
-  const voiceLine = voice
-    ? `try { $synth.SelectVoice('${voice.replace(/'/g, "''")}') } catch { }`
-    : '';
-
-  const script = [
-    'Add-Type -AssemblyName System.Speech',
-    '$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer',
-    voiceLine,
-    `$synth.Rate = ${psRate}`,
-    `$synth.Speak('${prepared.replace(/'/g, "''")}')`,
-    '$synth.Dispose()',
-  ].filter(Boolean).join('\r\n');
-
-  const scriptPath = path.join(
-    os.tmpdir(),
-    'jarvis-voz',
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.ps1`
-  );
-
-  try {
-    if (!fs.existsSync(path.dirname(scriptPath))) {
-      fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-    }
-    fs.writeFileSync(scriptPath, script, 'utf-8');
-
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-      { stdio: 'ignore', detached: true, windowsHide: true }
-    );
-    child.unref();
-
-    setTimeout(() => {
-      try { fs.unlinkSync(scriptPath); } catch { /* ignore */ }
-    }, 60000).unref();
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Fala um texto usando Piper (piper-tts via Python) — motor neural local.
- *
- * Fluxo:
- *   1. Gera um .wav temporario via `python -m piper` (texto vai por stdin).
- *   2. Toca o .wav com ffplay em background.
- *   3. Limpa o .wav depois de 60s.
- *
- * Se as dependencias estiverem OK, retorna true. Se nao estiverem, faz
- * fallback para SAPI e avisa o usuario.
- *
- * @param {string} prepared - texto ja sanitizado
- * @param {{ voice?: string, rate?: number }} opts
- * @returns {boolean}
- */
-function speakWithPiper(prepared, opts = {}) {
-  const cfg = readVoiceConfig();
-
-  const deps = checkPiperDependencies(cfg);
-  if (!deps.ok) {
-    // Aviso unico e claro, sem travar o fluxo
-    console.warn(
-      '[jarvis voz] Piper nao esta pronto; usando SAPI como fallback.'
-    );
-    if (!deps.python.ok) console.warn('  - ' + deps.python.reason);
-    if (!deps.model.ok) console.warn('  - ' + deps.model.reason);
-    return speakWithSapi(prepared, opts);
-  }
-
-  const wavPath = path.join(
-    os.tmpdir(),
-    'jarvis-voz',
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`
-  );
-
-  try {
-    if (!fs.existsSync(path.dirname(wavPath))) {
-      fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-    }
-
-    // O texto vai como ARGUMENTO (nao via stdin). No Windows, stdin de um
-    // processo Python usa o codepage do sistema (cp1252), o que quebra
-    // acentos ("Arvore", "main (protegida)") que vem do output dos comandos.
-    // Passando como argumento, o spawnSync cuida do encoding via Node.
-    const args = [
-      ...deps.python.python.args,
-      '-m', 'piper',
-      '-m', deps.model.path,
-      '-f', wavPath,
-      prepared,
-    ];
-
-    // PYTHONUTF8=1 forca Python em modo UTF-8 em qualquer lugar.
-    const result = spawnSync(deps.python.python.cmd, args, {
-      timeout: 20000,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        PYTHONUTF8: '1',
-        PYTHONIOENCODING: 'utf-8',
-      },
-    });
-
-    if (result.status !== 0 || !fs.existsSync(wavPath)) {
-      console.warn('[jarvis voz] Piper falhou ao gerar o audio; usando SAPI.');
-      if (result.stderr) {
-        // Mostra as ultimas 3 linhas do traceback (o erro real fica no final)
-        const lines = String(result.stderr).trim().split('\n');
-        const relevant = lines.slice(-3).map((l) => '  ' + l).join('\n');
-        console.warn(relevant);
-      }
-      return speakWithSapi(prepared, opts);
-    }
-
-    // Toca em background e limpa depois
-    const played = playWavDetached(wavPath);
-    setTimeout(() => {
-      try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
-    }, 60000).unref();
-
-    return played;
-  } catch (err) {
-    console.warn('[jarvis voz] Erro ao invocar Piper: ' + err.message);
-    return speakWithSapi(prepared, opts);
-  }
-}
-
-/**
- * Fala um texto usando o motor configurado (Piper ou SAPI).
- *
- * A assinatura publica nao muda: quem chama (handlers.js) so precisa saber
- * que o texto sera falado. O motor e escolhido por `ttsEngine` no voice.json.
- *
- * @param {string} text
- * @param {{ voice?: string, rate?: number, maxChars?: number }} [opts]
- * @returns {boolean}
- */
-export function speakText(text, opts = {}) {
-  if (process.platform !== 'win32') return false;
-
-  const cfg = readVoiceConfig();
-  if (cfg.ttsEnabled === false) return false;
-
-  const maxChars = opts.maxChars ?? cfg.ttsMaxChars ?? 300;
-  const prepared = prepareForSpeech(text, maxChars);
-  if (!prepared) return false;
-
-  const engine = (cfg.ttsEngine || 'sapi').toLowerCase();
-  if (engine === 'piper') {
-    return speakWithPiper(prepared, opts);
-  }
-  return speakWithSapi(prepared, opts);
-}
-
-/**
- * Variante BLOQUEANTE de speakText: retorna uma Promise que resolve quando
- * o audio termina de tocar (ou apos timeout de seguranca).
- *
- * Usado pelo wake-loop pra garantir que o greeting/despedida terminou ANTES
- * de abrir a captura do comando. Sem isso, o proprio audio do Jarvis vira
- * input do microfone e o Whisper transcreve a fala dele misturada com a sua.
- *
- * @param {string} text
- * @param {{ voice?: string, rate?: number, maxChars?: number, timeoutMs?: number }} [opts]
- * @returns {Promise<boolean>}
- */
-export async function speakTextAwait(text, opts = {}) {
-  if (process.platform !== 'win32') return false;
-
-  const cfg = readVoiceConfig();
-  if (cfg.ttsEnabled === false) return false;
-
-  const maxChars = opts.maxChars ?? cfg.ttsMaxChars ?? 300;
-  const prepared = prepareForSpeech(text, maxChars);
-  if (!prepared) return false;
-
-  const engine = (cfg.ttsEngine || 'sapi').toLowerCase();
-  if (engine === 'piper') {
-    return await speakWithPiperAwait(prepared, opts);
-  }
-  return await speakWithSapiAwait(prepared, opts);
-}
-
-/**
- * Toca um WAV com ffplay e aguarda o processo filho terminar.
- *
- * @param {string} wavPath
- * @param {number} [timeoutMs=30000]
- * @returns {Promise<boolean>}
- */
-function playWavAwait(wavPath, timeoutMs = 30000) {
+function runChild(state, cmd, args, { timeoutMs, env, captureStderr = false } = {}) {
   return new Promise((resolve) => {
-    const ffplay = findInPath('ffplay');
-    if (!ffplay) {
-      console.warn('[jarvis voz] ffplay nao encontrado; sem audio.');
-      return resolve(false);
-    }
+    if (state.cancelled) return resolve({ ok: false, stderr: '' });
 
-    let resolved = false;
-    const done = (val) => {
-      if (resolved) return;
-      resolved = true;
-      resolve(val);
+    let stderr = '';
+    let timer = null;
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      state.child = null;
+      resolve({ ok: ok && !state.cancelled, stderr });
     };
 
     let child;
     try {
-      child = spawn(
-        ffplay,
-        ['-nodisp', '-autoexit', '-loglevel', 'quiet', wavPath],
-        { stdio: 'ignore', windowsHide: true }
-      );
+      child = spawn(cmd, args, {
+        stdio: ['ignore', 'ignore', captureStderr ? 'pipe' : 'ignore'],
+        windowsHide: true,
+        env: env ? { ...process.env, ...env } : process.env,
+      });
     } catch (err) {
-      console.warn('[jarvis voz] Falha ao invocar ffplay: ' + err.message);
+      stderr = err.message;
       return done(false);
     }
 
-    const t = setTimeout(() => {
-      try { child.kill(); } catch { /* ignore */ }
+    state.child = child;
+    child.stderr?.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
+    child.on('error', (err) => { stderr = err.message; done(false); });
+    child.on('close', (code) => done(code === 0));
+    timer = setTimeout(() => {
+      stderr = 'tempo esgotado';
+      try { child.kill('SIGKILL'); } catch { /* já encerrou */ }
       done(false);
     }, timeoutMs);
-    t.unref();
-
-    child.on('exit', () => {
-      clearTimeout(t);
-      done(true);
-    });
-    child.on('error', () => {
-      clearTimeout(t);
-      done(false);
-    });
   });
 }
 
-/**
- * Piper BLOQUEANTE: gera o WAV, toca e so retorna quando o ffplay sai.
- * Cai para SAPI se as dependencias do Piper estiverem ausentes.
- *
- * @param {string} prepared
- * @param {object} opts
- * @returns {Promise<boolean>}
- */
-async function speakWithPiperAwait(prepared, opts = {}) {
-  const cfg = readVoiceConfig();
+/** Piper: gera um WAV local e toca com ffplay. */
+async function speakWithPiper(prepared, state, cfg) {
+  const deps = getPiper(cfg);
+  const ffplay = getFfplay();
+  if (!deps.ok || !ffplay) return { ok: false, fallback: true };
 
-  const deps = checkPiperDependencies(cfg);
-  if (!deps.ok) {
-    console.warn('[jarvis voz] Piper nao esta pronto; usando SAPI como fallback.');
-    if (!deps.python.ok) console.warn('  - ' + deps.python.reason);
-    if (!deps.model.ok) console.warn('  - ' + deps.model.reason);
-    return await speakWithSapiAwait(prepared, opts);
-  }
-
-  const wavPath = path.join(
-    os.tmpdir(),
-    'jarvis-voz',
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`
-  );
+  const dir = path.join(os.tmpdir(), 'jarvis-voz');
+  const wavPath = path.join(dir, `tts-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`);
 
   try {
-    if (!fs.existsSync(path.dirname(wavPath))) {
-      fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-    }
-
-    const args = [
-      ...deps.python.python.args,
-      '-m', 'piper',
-      '-m', deps.model.path,
-      '-f', wavPath,
-      prepared,
-    ];
-
-    const genResult = spawnSync(deps.python.python.cmd, args, {
-      timeout: 20000,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        PYTHONUTF8: '1',
-        PYTHONIOENCODING: 'utf-8',
-      },
+    fs.mkdirSync(dir, { recursive: true });
+    // O texto vai como argumento, não via stdin: no Windows o Python leria o
+    // stdin em cp1252 e quebraria os acentos.
+    const generated = await runChild(state, deps.python.python.cmd, [
+      ...deps.python.python.args, '-m', 'piper', '-m', deps.model.path, '-f', wavPath, prepared,
+    ], {
+      timeoutMs: GENERATION_TIMEOUT_MS,
+      env: { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+      captureStderr: true,
     });
 
-    if (genResult.status !== 0 || !fs.existsSync(wavPath)) {
-      console.warn('[jarvis voz] Piper falhou ao gerar o audio; usando SAPI.');
-      if (genResult.stderr) {
-        const lines = String(genResult.stderr).trim().split('\n');
-        const relevant = lines.slice(-3).map((l) => '  ' + l).join('\n');
-        console.warn(relevant);
-      }
-      return await speakWithSapiAwait(prepared, opts);
+    if (state.cancelled) return { ok: false };
+    if (!generated.ok || !fs.existsSync(wavPath)) {
+      const reason = generated.stderr.trim().split('\n').pop();
+      console.warn('[jarvis voz] Piper falhou; usando a voz do Windows.' + (reason ? ` (${reason})` : ''));
+      return { ok: false, fallback: true };
     }
 
-    const played = await playWavAwait(wavPath);
-
-    setTimeout(() => {
-      try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
-    }, 5000).unref();
-
-    return played;
-  } catch (err) {
-    console.warn('[jarvis voz] Erro ao invocar Piper: ' + err.message);
-    return await speakWithSapiAwait(prepared, opts);
+    return await runChild(state, ffplay, ['-nodisp', '-autoexit', '-loglevel', 'quiet', wavPath], {
+      timeoutMs: PLAYBACK_TIMEOUT_MS,
+    });
+  } finally {
+    try { fs.rmSync(wavPath, { force: true }); } catch { /* em uso: some com o %TEMP% */ }
   }
 }
 
 /**
- * SAPI BLOQUEANTE: gera o script PowerShell, executa e so retorna quando
- * o processo termina (ou seja, quando a voz terminou de tocar).
+ * Monta o script da voz do Windows (SAPI). O texto entra em base64: além de
+ * preservar acentos, impede que aspas vindas de um título de issue ou e-mail
+ * escapem da string e virem código PowerShell.
  *
  * @param {string} prepared
- * @param {object} opts
- * @returns {Promise<boolean>}
+ * @param {{ voice?: string, rate?: number }} [opts]
+ * @returns {string}
  */
-async function speakWithSapiAwait(prepared, opts = {}) {
-  const cfg = readVoiceConfig();
-  const voice = opts.voice || cfg.ttsVoice || '';
-  const rate = opts.rate ?? cfg.ttsRate ?? 1;
-  const psRate = Math.max(-10, Math.min(10, Math.round((rate - 1) * 5)));
+export function buildSapiScript(prepared, { voice = '', rate = 1 } = {}) {
+  const decode = (value) =>
+    `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value, 'utf-8').toString('base64')}'))`;
+  // System.Speech usa Rate de -10 a 10 (0 = normal).
+  const psRate = Math.max(-10, Math.min(10, Math.round((Number(rate) - 1) * 5) || 0));
 
-  const voiceLine = voice
-    ? `try { $synth.SelectVoice('${voice.replace(/'/g, "''")}') } catch { }`
-    : '';
-
-  const script = [
+  return [
     'Add-Type -AssemblyName System.Speech',
     '$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer',
-    voiceLine,
+    voice ? `try { $synth.SelectVoice(${decode(voice)}) } catch { }` : '',
     `$synth.Rate = ${psRate}`,
-    `$synth.Speak('${prepared.replace(/'/g, "''")}')`,
+    `$synth.Speak(${decode(prepared)})`,
     '$synth.Dispose()',
-  ].filter(Boolean).join('\r\n');
+  ].filter(Boolean).join('\n');
+}
 
-  const scriptPath = path.join(
-    os.tmpdir(),
-    'jarvis-voz',
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.ps1`
-  );
-
-  try {
-    if (!fs.existsSync(path.dirname(scriptPath))) {
-      fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-    }
-    fs.writeFileSync(scriptPath, script, 'utf-8');
-
-    const ok = await new Promise((resolve) => {
-      let resolved = false;
-      const done = (val) => {
-        if (resolved) return;
-        resolved = true;
-        resolve(val);
-      };
-
-      let child;
-      try {
-        child = spawn(
-          'powershell.exe',
-          ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-          { stdio: 'ignore', windowsHide: true }
-        );
-      } catch (err) {
-        return done(false);
-      }
-
-      const t = setTimeout(() => {
-        try { child.kill(); } catch { /* ignore */ }
-        done(false);
-      }, 30000);
-      t.unref();
-
-      child.on('exit', () => { clearTimeout(t); done(true); });
-      child.on('error', () => { clearTimeout(t); done(false); });
-    });
-
-    setTimeout(() => {
-      try { fs.unlinkSync(scriptPath); } catch { /* ignore */ }
-    }, 60000).unref();
-
-    return ok;
-  } catch {
-    return false;
-  }
+async function speakWithSapi(prepared, state, cfg, opts) {
+  if (process.platform !== 'win32') return { ok: false };
+  const script = buildSapiScript(prepared, {
+    voice: opts.voice || cfg.ttsVoice || '',
+    rate: opts.rate ?? cfg.ttsRate ?? 1,
+  });
+  return runChild(state, 'powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
+  ], { timeoutMs: PLAYBACK_TIMEOUT_MS });
 }
 
 /**
- * Variante CONTROLavel de speakText. Retorna um objeto com:
- *   - promise: resolve quando o audio termina (ou foi cancelado)
- *   - cancel:  funcao que mata o ffplay imediatamente
- *   - isCancelled: consulta o estado
- *
- * Usado pelo wake-loop pra permitir "jarvis para" durante a fala.
- * Reaproveita a mesma logica de Piper/SAPI do speakText, mas expoe o
- * handle do processo filho pra ser morto.
+ * Fala um texto com o motor configurado (`ttsEngine`: piper ou sapi; o SAPI é
+ * a reserva do Piper no Windows).
  *
  * @param {string} text
  * @param {{ voice?: string, rate?: number, maxChars?: number }} [opts]
  * @returns {{ promise: Promise<boolean>, cancel: () => void, isCancelled: () => boolean }}
+ *   `promise` resolve quando a fala termina (true) ou não acontece (false); nunca rejeita.
  */
 export function speakTextControllable(text, opts = {}) {
-  const state = {
-    cancelled: false,
-    ffplayChild: null,
-  };
+  const state = { cancelled: false, child: null };
 
   const cancel = () => {
-    if (state.cancelled) return;
     state.cancelled = true;
-    if (state.ffplayChild) {
-      try { state.ffplayChild.kill("SIGKILL"); } catch { /* ignore */ }
-      state.ffplayChild = null;
-    }
+    try { state.child?.kill('SIGKILL'); } catch { /* já encerrou */ }
   };
 
   const promise = (async () => {
-    if (process.platform !== "win32") return false;
     const cfg = readVoiceConfig();
     if (cfg.ttsEnabled === false) return false;
-    if (state.cancelled) return false;
 
-    const maxChars = opts.maxChars ?? cfg.ttsMaxChars ?? 300;
-    const prepared = prepareForSpeech(text, maxChars);
+    const prepared = prepareForSpeech(text, opts.maxChars ?? cfg.ttsMaxChars ?? DEFAULT_MAX_CHARS);
     if (!prepared) return false;
-    if (state.cancelled) return false;
 
-    const engine = (cfg.ttsEngine || "sapi").toLowerCase();
-    if (engine === "piper") {
-      return await speakWithPiperControllable(prepared, state, opts);
+    // Padrão histórico: SAPI no Windows; fora dele só o Piper existe.
+    const engine = (cfg.ttsEngine || (process.platform === 'win32' ? 'sapi' : 'piper')).toLowerCase();
+    if (engine === 'piper') {
+      const result = await speakWithPiper(prepared, state, cfg);
+      if (!result.fallback || state.cancelled) return result.ok;
     }
-    return await speakWithSapiControllable(prepared, state, opts);
-  })();
-
-  return {
-    promise,
-    cancel,
-    isCancelled: () => state.cancelled,
-  };
-}
-
-/**
- * Piper controlavel: gera o WAV e toca com ffplay controlando o child.
- * @param {string} prepared
- * @param {{ cancelled: boolean, ffplayChild: object|null }} state
- * @param {object} opts
- * @returns {Promise<boolean>}
- */
-async function speakWithPiperControllable(prepared, state, opts = {}) {
-  const cfg = readVoiceConfig();
-
-  const deps = checkPiperDependencies(cfg);
-  if (!deps.ok) {
-    console.warn("[jarvis voz] Piper nao esta pronto; usando SAPI como fallback.");
-    return await speakWithSapiControllable(prepared, state, opts);
-  }
-
-  const wavPath = path.join(
-    os.tmpdir(),
-    "jarvis-voz",
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`
-  );
-
-  try {
-    if (!fs.existsSync(path.dirname(wavPath))) {
-      fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-    }
-
-    const args = [
-      ...deps.python.python.args,
-      "-m", "piper",
-      "-m", deps.model.path,
-      "-f", wavPath,
-      prepared,
-    ];
-
-    const genResult = spawnSync(deps.python.python.cmd, args, {
-      timeout: 20000,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        PYTHONUTF8: "1",
-        PYTHONIOENCODING: "utf-8",
-      },
-    });
-
-    if (state.cancelled) {
-      try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
-      return false;
-    }
-
-    if (genResult.status !== 0 || !fs.existsSync(wavPath)) {
-      console.warn("[jarvis voz] Piper falhou ao gerar o audio; usando SAPI.");
-      return await speakWithSapiControllable(prepared, state, opts);
-    }
-
-    const played = await playWavControllable(wavPath, state);
-
-    setTimeout(() => {
-      try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
-    }, 5000).unref();
-
-    return played;
-  } catch (err) {
-    console.warn("[jarvis voz] Erro ao invocar Piper: " + err.message);
-    return await speakWithSapiControllable(prepared, state, opts);
-  }
-}
-
-/**
- * Toca um WAV controlando o child process (pra permitir cancel).
- * @param {string} wavPath
- * @param {{ cancelled: boolean, ffplayChild: object|null }} state
- * @returns {Promise<boolean>}
- */
-function playWavControllable(wavPath, state) {
-  return new Promise((resolve) => {
-    const ffplay = findInPath("ffplay");
-    if (!ffplay) {
-      console.warn("[jarvis voz] ffplay nao encontrado; sem audio.");
-      return resolve(false);
-    }
-
-    let resolved = false;
-    const done = (val) => {
-      if (resolved) return;
-      resolved = true;
-      resolve(val);
-    };
-
-    let child;
-    try {
-      child = spawn(
-        ffplay,
-        ["-nodisp", "-autoexit", "-loglevel", "quiet", wavPath],
-        { stdio: "ignore", windowsHide: true }
-      );
-      state.ffplayChild = child;
-    } catch (err) {
-      console.warn("[jarvis voz] Falha ao invocar ffplay: " + err.message);
-      return done(false);
-    }
-
-    const t = setTimeout(() => {
-      try { child.kill("SIGKILL"); } catch { /* ignore */ }
-      done(false);
-    }, 30000);
-    t.unref();
-
-    child.on("exit", () => {
-      clearTimeout(t);
-      state.ffplayChild = null;
-      done(!state.cancelled);
-    });
-    child.on("error", () => {
-      clearTimeout(t);
-      state.ffplayChild = null;
-      done(false);
-    });
+    return (await speakWithSapi(prepared, state, cfg, opts)).ok;
+  })().catch((err) => {
+    console.warn('[jarvis voz] Falha ao falar: ' + err.message);
+    return false;
   });
-}
 
-/**
- * SAPI controlavel: roda o PowerShell e mata se cancelado.
- * @param {string} prepared
- * @param {{ cancelled: boolean, ffplayChild: object|null }} state
- * @param {object} opts
- * @returns {Promise<boolean>}
- */
-async function speakWithSapiControllable(prepared, state, opts = {}) {
-  const cfg = readVoiceConfig();
-  const voice = opts.voice || cfg.ttsVoice || "";
-  const rate = opts.rate ?? cfg.ttsRate ?? 1;
-  const psRate = Math.max(-10, Math.min(10, Math.round((rate - 1) * 5)));
-
-  const voiceLine = voice
-    ? `try { $synth.SelectVoice('${voice.replace(/'/g, "''")}') } catch { }`
-    : "";
-
-  const script = [
-    "Add-Type -AssemblyName System.Speech",
-    "$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer",
-    voiceLine,
-    `$synth.Rate = ${psRate}`,
-    `$synth.Speak('${prepared.replace(/'/g, "''")}')`,
-    "$synth.Dispose()",
-  ].filter(Boolean).join("\r\n");
-
-  const scriptPath = path.join(
-    os.tmpdir(),
-    "jarvis-voz",
-    `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.ps1`
-  );
-
-  try {
-    if (!fs.existsSync(path.dirname(scriptPath))) {
-      fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
-    }
-    fs.writeFileSync(scriptPath, script, "utf-8");
-
-    const ok = await new Promise((resolve) => {
-      let resolved = false;
-      const done = (val) => {
-        if (resolved) return;
-        resolved = true;
-        resolve(val);
-      };
-
-      let child;
-      try {
-        child = spawn(
-          "powershell.exe",
-          ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-          { stdio: "ignore", windowsHide: true }
-        );
-        state.ffplayChild = child;
-      } catch {
-        return done(false);
-      }
-
-      const t = setTimeout(() => {
-        try { child.kill("SIGKILL"); } catch { /* ignore */ }
-        done(false);
-      }, 30000);
-      t.unref();
-
-      child.on("exit", () => {
-        clearTimeout(t);
-        state.ffplayChild = null;
-        done(!state.cancelled);
-      });
-      child.on("error", () => {
-        clearTimeout(t);
-        state.ffplayChild = null;
-        done(false);
-      });
-    });
-
-    setTimeout(() => {
-      try { fs.unlinkSync(scriptPath); } catch { /* ignore */ }
-    }, 60000).unref();
-
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Verifica se uma voz especifica existe no sistema (SAPI).
- * @param {string} voiceName
- * @returns {boolean}
- */
-export function hasVoice(voiceName) {
-  if (process.platform !== 'win32') return false;
-  try {
-    const out = spawnSync(
-      'powershell.exe',
-      ['-NoProfile', '-Command',
-        'Add-Type -AssemblyName System.Speech; ' +
-        '(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ' +
-        'ForEach-Object { $_.VoiceInfo.Name }'],
-      { encoding: 'utf-8', timeout: 5000 }
-    ).stdout || '';
-    return out.split(/\r?\n/).some((l) => l.trim() === voiceName);
-  } catch {
-    return false;
-  }
+  return { promise, cancel, isCancelled: () => state.cancelled };
 }
