@@ -20,6 +20,9 @@ import { openTogether } from '../painel/together.js';
 import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launch.js';
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
+import { hear, stopHearing } from '../painel/hear.js';
+import { screenshot } from '../pc/apps.js';
+import { linkCable } from '../phone/adb.js';
 import { VoiceLink } from '../painel/voice.js';
 import { openUrl } from '../voice/open-url.js';
 import { getLastProjectPath } from '../config/preferences.js';
@@ -27,6 +30,7 @@ import { printBanner, info, success, warn, dim, blank } from '../ui.js';
 
 const DEFAULT_PORT = 4747;
 const ROUTINE_MS = 60 * 1000;
+const CABLE_MS = 15 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
 function enterProject() {
@@ -133,6 +137,9 @@ export async function runPainel(args) {
     hub,
     voice,
     info: panelInfo,
+    remoteHost: () => readVoiceConfig().celularHost ?? null,
+    hear,
+    screen: process.platform === 'win32' ? () => screenshot() : null,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);
@@ -158,6 +165,10 @@ export async function runPainel(args) {
     startFcc().then((r) => r === 'iniciado' && success('fcc-server iniciado.'), (err) => warn(err.message));
   }
   const routine = startRoutine(hub, Boolean(values.avisos), cards);
+  // Tirou e pôs o cabo: a ligação volta sozinha
+  const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
+  cable();
+  const cableTimer = setInterval(cable, CABLE_MS);
   if (values.voz) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');
@@ -179,6 +190,8 @@ export async function runPainel(args) {
   });
   info('Encerrando o painel...');
   clearInterval(routine);
+  clearInterval(cableTimer);
+  stopHearing();
   clearPanelLink();
   await server.close();
   await voice.close();

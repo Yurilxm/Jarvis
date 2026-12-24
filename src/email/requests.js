@@ -1,4 +1,4 @@
-import { normalize } from '../voice/intentMatcher.js';
+import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 
 /**
  * Pedidos sobre e-mail em linguagem natural: o que fazer e com quais. Tudo
@@ -14,6 +14,10 @@ const FIND = /\b(ach\w+|encontr\w+|procur\w+|busc\w+|localiz\w+|cade|onde|mostr\
 const NOT = /\bnao (precisa )?(apag|exclu|delet|tir|mov|arquiv|mex)\w*/;
 const FAILURE = /\b(erros?|falh\w+|quebr\w+|deu errado|workflow)\b/;
 const OTHER_WORK = /\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?|arquivos?|pastas?|projetos?|repositorios?)\b/;
+const TRANSLATE = /\b(traduz\w*|traduc\w*|em portugues)\b/;
+const LATEST = /\b(ultim[oa]s?|mais (recente|novo))\b/;
+/** "...pra gente corrigir": diz para quê, não qual e-mail. */
+const PURPOSE = /\b(para|pra) (?:(?:a )?gente |nos |eu |ele |ela |voce )?(?:(?:poder|comecar a|ir) )?(corrig|consert|arrum|resolv|codar|analis|olhar|investig|mex|trabalh)\w*.*$/;
 const COMPOSE = /\b(respond\w+|escrev\w+|envi\w+)\b/;
 const MAIL = /\b(emails?|quarentena|lixeira|spams?|propagandas?|promocoes|newsletters?)\b/;
 const MANY = /\b(emails|tudo|todos|todas|esses|spams?|propagandas?|promocoes|newsletters?|os lixos?|o lixo|de lixo)\b/;
@@ -24,6 +28,7 @@ const FILLER = new Set(`a o as os um uma uns umas de do da dos das d e em no na 
 ai aqui la ali ta to esta estao estou tava foi ser sao era deu dar da pode poderia consegue conseguir quero queria favor jarvis agora ja so mais outro outra tudo todo todos toda todas tambem entao assim mesmo sim nao tipo ne oi ei bom cara
 email emails caixa entrada mensagem mensagens lixo lixeira spam quarentena propaganda propagandas promocoes promocao newsletter newsletters fora volta importante importantes lido lidos ler ultimo ultimos novo novos recente recentes primeiro
 dizendo falando fala diz sobre veio vieram mandou mandaram chegou recebi tem tenho vendo ve ver viu cade onde le leia lendo leu resume resuma escrito trata se como tela painel conversa chat voz alto alta depois
+acesso acabou acabei fale perfeito obrigado obrigada legal beleza verdade traduz traduzir traduza portugues ingles porque como
 algum alguma alguns algumas quantos quantas quanto traz traga trazer desfaz devolve leva levar leve realmente pro pra lixos serio certeza
 agente claude codar coding programar codigo projeto aplicativo app site repositorio comeca comecar gente abre abrir abra acha achar ache encontra encontrar encontre procura procurar procure busca buscar busque localiza mostra mostrar mostre
 apaga apagar apague exclui excluir exclua deleta deletar delete esvazia esvaziar joga jogar jogue tira tirar tire remove remover remova retira retirar arquiva arquivar limpa limpar limpe move mover mova manda mandar mande coloca colocar coloque bota botar poe`.split(/\s+/));
@@ -37,11 +42,11 @@ const FAILURE_WORD = /^(erros?|falh\w*|quebr\w*|errado|workflow)$/;
 export function mailRequest(text, { recent = false, project } = {}) {
   const t = normalize(text);
   const about = MAIL.test(t);
-  if (NOT.test(t)) return null;
+  if (NOT.test(t) || extensionRequest(text)) return null;
   const failure = FAILURE.test(t);
-  if (!about && !(recent && (THIS.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
+  if (!about && !(recent && (THIS.test(t) || TRANSLATE.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
 
-  const words = t.split(' ').filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w) && !FAILURE_WORD.test(w));
+  const words = (AGENT.test(t) ? t.replace(PURPOSE, '') : t).split(' ').filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w) && !FAILURE_WORD.test(w));
   const sender = [...t.matchAll(/\b(?:emails?|propagandas?|tudo|todos|promocoes|newsletters?) (?:que (?:veio|vieram|chegou) )?(?:d[aeo]s?|pel[ao]) (?:(?:o|a) )?([\p{L}\p{N}]+)/gu)].map((m) => m[1]).find((w) => words.includes(w));
   const busca = { palavras: words, falha: failure, ...(sender ? { remetente: sender } : {}), ...(project ? { projeto: project.name } : {}) };
   const some = words.length > 0 || failure || Boolean(project);
@@ -50,14 +55,30 @@ export function mailRequest(text, { recent = false, project } = {}) {
   const limite = Number(t.match(/\b(\d{1,4})\b/)?.[1]) || undefined;
 
   if (UNDO.test(t)) return request('desfazer');
-  if (AGENT.test(t)) return request('agente');
+  if (TRANSLATE.test(t)) return request('traduzir', { atual: recent || !some });
+  // "Leva esse erro para o agente": é o da conversa, mesmo que sobre alguma palavra na frase
+  if (AGENT.test(t)) return request('agente', recent && THIS.test(t) && !project && !sender ? { atual: true } : {});
   if (TRASH.test(t)) return request('lixeira', { limite, naQuarentena: /\bquarentena\b/.test(t) });
   if (about && COMPOSE.test(t)) return null;
   if (/\bquarentena\b/.test(t) && !AWAY.test(t) && /\b(como|quantos|status|tem|esta)\b/.test(t)) return request('estado');
   if (AWAY.test(t) && (about || recent) && !(OTHER_WORK.test(t) && !about) && !/\b(tela|conversa|chat|terminal)\b/.test(t)) return request('quarentena', { limite });
+  const latest = about && !varios && LATEST.test(t);
+  if (latest && !some) return request(READ.test(t) && !/\bqual\b/.test(t) ? 'ler' : 'achar', { ultimo: true, atual: false });
   if (READ.test(t) && !varios && (some || THIS.test(t) || /\bultimo\b/.test(t))) return request('ler');
   if (about && some && FIND.test(t)) return request('achar');
   return null;
+}
+
+/**
+ * Assunto é a própria extensão, não os e-mails: "já instalei, vê se deu certo",
+ * "tem como excluir o arquivo jarvis-quarentena?".
+ * @returns {'extension-status'|'extension-files'|null}
+ */
+export function extensionRequest(text) {
+  const t = normalize(stripWakeWord(text));
+  if (!/\b(extensao|extensoes|xpi|complemento)\b|\bjarvis[-_ .]quarentena\b/.test(t)) return null;
+  if (/\b(verific\w*|confer\w*|confir\w*|(ve|ver|veja|olha|sabe|saber) se|instalei|instalhei|instalad[oa]|adicionei|adicionad[oa]|passei|coloquei|arrastei|funcionando|funcionou|deu certo|status|como (esta|ta))\b/.test(t) && !TRASH.test(t)) return 'extension-status';
+  return TRASH.test(t) || /\b(arquivos?|pasta|corrompid\w+|xpi|dois|duas)\b|jarvis[-_ .]quarentena/.test(t) ? 'extension-files' : null;
 }
 
 const squash = (s) => normalize(s).replace(/[^\p{L}\p{N}]/gu, '');

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, afterAll, beforeAll } from '@jest/globals';
+import { describe, jest, test, expect, beforeEach, afterAll, beforeAll } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -127,6 +127,19 @@ test('ligada, a ponte entrega a ordem assim que ela é aprovada', async () => {
   expect(answers[1].ordem.id).toBe(order.id);
   child.stdin.end();
   await new Promise((r) => child.once('close', r));
+});
+
+test('atualização separa a ponte do .xpi, sem deixar o arquivo que confundia', () => {
+  const { xpi, manifest } = setup.buildExtension();
+  const dir = path.dirname(xpi);
+  const old = path.join(dir, 'jarvis_quarentena.json');
+  fs.copyFileSync(manifest, old);
+  const register = jest.fn();
+  expect(setup.refreshExtension({ registered: () => old, register })).toBe(true);
+  expect(register).toHaveBeenCalledWith(manifest);
+  expect(fs.existsSync(old)).toBe(false);
+  expect(fs.readdirSync(dir).filter((f) => /quarentena/.test(f))).toEqual(['jarvis-quarentena.xpi']);
+  expect(setup.refreshExtension({ registered: () => manifest, register })).toBe(false);
 });
 
 test('a ponte fala o protocolo do Thunderbird, mesmo com a mensagem em pedaços', async () => {

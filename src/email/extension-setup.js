@@ -62,12 +62,14 @@ export function buildExtension({ hostName = HOST_NAME } = {}) {
   fs.writeFileSync(xpi, buildXpi(hostName));
 
   const windows = process.platform === 'win32';
-  const launcher = path.join(out, windows ? 'ponte.cmd' : 'ponte.sh');
+  const bridge = path.join(out, 'ponte'); // à parte: na pasta que a pessoa abre fica só o .xpi
+  fs.mkdirSync(bridge, { recursive: true });
+  const launcher = path.join(bridge, windows ? 'ponte.cmd' : 'ponte.sh');
   fs.writeFileSync(launcher, windows
     ? `@echo off\r\nchcp 65001 >nul\r\n"${process.execPath}" "${HOST_SCRIPT}"\r\n`
     : `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' '${HOST_SCRIPT.replaceAll("'", "'\\''")}'\n`, { encoding: 'utf-8', mode: 0o700 });
 
-  const manifest = path.join(out, `${hostName}.json`);
+  const manifest = path.join(bridge, `${hostName}.json`);
   fs.writeFileSync(manifest, JSON.stringify({
     name: hostName, description: 'Ponte do Jarvis com o Thunderbird', path: launcher, type: 'stdio', allowed_extensions: [EXTENSION_ID],
   }, null, 2), 'utf-8');
@@ -80,11 +82,16 @@ export function buildExtension({ hostName = HOST_NAME } = {}) {
  * continua sendo com a pessoa.
  * @returns {boolean} true se refez
  */
-export function refreshExtension() {
-  if (!registeredManifest()) return false;
+export function refreshExtension({ registered = registeredManifest, register = registerHost } = {}) {
+  if (!registered()) return false;
   const xpi = path.join(dataPath('thunderbird'), 'jarvis-quarentena.xpi');
-  if (fs.existsSync(xpi) && fs.readFileSync(xpi).equals(buildXpi())) return false;
-  buildExtension();
+  const old = path.join(dataPath('thunderbird'), `${HOST_NAME}.json`);
+  const moved = !fs.existsSync(old);
+  if (moved && fs.existsSync(xpi) && fs.readFileSync(xpi).equals(buildXpi())) return false;
+  const { manifest } = buildExtension();
+  // Até a 2.2 a ponte ficava ao lado do .xpi e era confundida com ele
+  if (!moved) register(manifest);
+  if (!moved) for (const file of [old, path.join(dataPath('thunderbird'), process.platform === 'win32' ? 'ponte.cmd' : 'ponte.sh')]) fs.rmSync(file, { force: true });
   return true;
 }
 
@@ -111,8 +118,8 @@ export function registeredManifest(hostName = HOST_NAME) {
   }
   // O caminho registrado é sempre o que buildExtension gera; a saída do reg vem na página de código do console e estraga acentos
   const res = spawnSync('reg', ['query', registryKey(hostName), '/ve'], { windowsHide: true });
-  const file = path.join(dataPath('thunderbird'), `${hostName}.json`);
-  return res.status === 0 && fs.existsSync(file) ? file : null;
+  const file = [dataPath('thunderbird', 'ponte', `${hostName}.json`), dataPath('thunderbird', `${hostName}.json`)].find((f) => fs.existsSync(f));
+  return res.status === 0 && file ? file : null;
 }
 
 export function unregisterHost(hostName = HOST_NAME) {

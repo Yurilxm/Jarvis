@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Conectar ao Jarvis</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="parear">
+<main>
+  <h1>Conectar ao Jarvis</h1>
+  <p>No computador, rode <code>jarvis celular parear</code> ou diga “Jarvis, conecta meu celular”. Digite aqui o código de 6 números que aparecer.</p>
+  <form id="parear">
+    <label for="codigo">Código</label>
+    <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+    <label for="nome">Nome deste celular</label>
+    <input id="nome" maxlength="40" value="Meu celular" required>
+    <button type="submit">Conectar</button>
+    <p id="erro" class="erro" role="alert"></p>
+  </form>
+</main>
+<script src="/celular.js"></script>
+</body>
+</html>

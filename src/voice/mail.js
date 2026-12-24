@@ -107,6 +107,8 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
     return ask(`Mando ${ids.length === 1 ? 'o e-mail' : `os ${n(ids.length)}`} da quarentena para a lixeira? ${TRASH_NOTE}`, 'Exclui os e-mails da quarentena', { tipo: 'lixeira', ids, de: 'quarentena' });
   }
 
+  if (acao === 'traduzir') return say('Não traduzi. Para isso o texto do e-mail teria que ir para a IA, e a regra é que e-mail não sai deste computador.');
+
   const items = d.load();
 
   if (varios && (acao === 'quarentena' || acao === 'lixeira')) {
@@ -128,7 +130,10 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
 
   // Daqui em diante, um e-mail só: o citado, o aberto no painel ou o da conversa
   let message; let similar = 0;
-  if (atual || (acao === 'agente' && !busca.palavras.length && !busca.projeto)) {
+  if (request.ultimo) {
+    [message] = [...items].sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+    if (!message) return say('Você não tem e-mails não lidos.');
+  } else if (atual || (acao === 'agente' && !busca.palavras.length && !busca.projeto)) {
     const uid = (await focus()) ?? mailTopic()?.uid;
     message = Number.isInteger(uid) ? items.find((m) => m.uid === uid) ?? d.byUid(uid) : null;
     if (!message && acao === 'agente') message = searchMail(items, { falha: true }).map((x) => x.m).find(parseFailure);
@@ -145,7 +150,7 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
   if (acao === 'achar') {
     const shown = await show({ tela: 'email', nome: String(message.uid) });
     const more = similar > 0 ? ` É o mais recente de ${similar + 1} parecidos.` : '';
-    return say(`Achei: ${label(message)}.${more}${fake}${shown ? ' Abri no painel.' : ''}${parseFailure(message) ? ' Se quiser, diga: leva esse erro para o agente.' : ''}`, { maxChars: 600 });
+    return say(`${request.ultimo ? 'O mais recente não lido é' : 'Achei'}: ${label(message)}.${more}${fake}${shown ? ' Abri no painel.' : ''}${parseFailure(message) ? ' Se quiser, diga: leva esse erro para o agente.' : ''}`, { maxChars: 600 });
   }
 
   if (acao === 'ler') {

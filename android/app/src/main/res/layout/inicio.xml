@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+
+    <WebView android:id="@+id/pagina" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+
+    <ScrollView android:id="@+id/conexao" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical" android:padding="28dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Conectar ao computador" android:textColor="#E8F0F4" android:textSize="24sp" android:textStyle="bold" />
+            <TextView android:id="@+id/aviso" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="O painel do Jarvis precisa estar aberto no computador." android:textColor="#9DB0BC" android:textSize="16sp" />
+            <Button android:id="@+id/cabo" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="28dp" android:text="Usar cabo USB" android:textAllCaps="false" android:textSize="17sp" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:labelFor="@+id/endereco" android:text="Sem cabo: endereço do Tailscale" android:textColor="#9DB0BC" android:textSize="15sp" />
+            <EditText android:id="@+id/endereco" android:layout_width="match_parent" android:layout_height="56dp" android:hint="meu-pc.nome.ts.net" android:importantForAutofill="no" android:inputType="textUri" android:maxLines="1" android:textColor="#E8F0F4" android:textColorHint="#7D919E" />
+            <Button android:id="@+id/rede" android:layout_width="match_parent" android:layout_height="56dp" android:text="Conectar sem cabo" android:textAllCaps="false" android:textSize="17sp" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

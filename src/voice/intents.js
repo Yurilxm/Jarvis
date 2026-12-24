@@ -1312,6 +1312,19 @@ export const SIMPLE_INTENTS = [
     phrases: ['instala a extensao', 'instalar a extensao', 'instala a extensao do thunderbird', 'atualiza a extensao', 'prepara a extensao'],
   },
   {
+    id: 'celular-parear',
+    argv: ['celular', 'parear'],
+    description: 'Mostra o código para conectar um celular',
+    window: true,
+    phrases: ['conecta meu celular', 'conectar meu celular', 'conecta o celular', 'parear o celular', 'pareia meu celular', 'conecta meu telefone', 'conectar meu telefone', 'codigo do celular'],
+  },
+  {
+    id: 'extension-status',
+    argv: ['__system__', 'extension-status'],
+    description: 'Diz se a extensão do Thunderbird está instalada e respondendo',
+    phrases: ['a extensao esta instalada', 'a extensao esta funcionando', 'verifica a extensao', 'confere a extensao', 'status da extensao'],
+  },
+  {
     id: 'project-readme',
     argv: ['__readme__'],
     description: 'Lê o resumo do README de um projeto',

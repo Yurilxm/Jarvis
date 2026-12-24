@@ -31,14 +31,24 @@ export function parseYesNo(text) {
   return null;
 }
 
+const YES_WORDS = /^(sim|pode|confirm\w+|claro|isso|quero|favor|por|para|pra|mim|gente|voce|jarvis|esse|essa|nesse|nessa|este|esta|dele|tudo|todos|faz|fazer|faca|vai|manda|mandar|abre|abrir|agora|ali|ainda|mesmo|que|com|certeza|beleza|bom|obrigad[oa]|perfeito)$/;
+
 /**
  * Resposta a "Posso fazer?". Mais rígida que parseYesNo, porque o "sim" altera
  * algo: qualquer "não" na frase nega, e o que não for claro não confirma.
  * @param {string} text
  * @returns {boolean|null}
  */
-export function parseConfirmation(text) {
+export function parseConfirmation(text, question = "") {
   const t = normalize(text);
+  if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && /\b(mas|porem|antes|depois|outr[oa]|talvez|acho)\b/.test(t)) return null;
+  if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|porem|antes|depois|outr[oa]|errado|talvez|acho)\b|\b(para|pare)$/.test(t)) {
+    // Frase longa vale se só repete a pergunta: "sim, pode abrir o agente nesse projeto".
+    // Palavra nova é outro pedido, e o "sim" não pode valer para ele.
+    const asked = normalize(question).split(/[^\p{L}\p{N}]+/u);
+    const known = (w) => w.length < 3 || YES_WORDS.test(w) || asked.some((q) => q === w || (w.length > 3 && q.slice(0, 3) === w.slice(0, 3)));
+    return t.split(/[^\p{L}\p{N}]+/u).every(known) ? true : null;
+  }
   // "Sim, pode mandar para a lixeira": aqui o "para" não é "pare"
   if (/^(sim|pode|confirmo)\b/.test(t) && /\bpara (a |o )?(lixeira|quarentena|entrada|agente)$/.test(t) && !/\b(nao|cancela|cancelar|espera|nunca)\b/.test(t)) return true;
   if (t.split(" ").length > 5) return null;
@@ -366,7 +376,7 @@ export class VoiceSession {
         continue;
       }
       if (pendingAction) {
-        const answer = parseConfirmation(heard.text);
+        const answer = parseConfirmation(heard.text, this.question);
         if (answer === true) confirmed = pendingAction;
         pendingAction = null; // sem um "sim" claro, a ação é esquecida
         if (answer === false) {
@@ -454,6 +464,7 @@ export class VoiceSession {
    */
   async _ask({ question, match }) {
     this.interrupted = false;
+    this.question = question;
     return (await this.say(question, { bargeIn: false })) || !this.interrupted ? match : null;
   }
 

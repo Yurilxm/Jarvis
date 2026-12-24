@@ -10,6 +10,11 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Voz: "leva esse erro para o agente, pra gente corrigir" pegava o erro de outro projeto.
+- Voz: "sim, pode abrir o agente nesse projeto" não valia como confirmação. No painel, "sim" escrito também responde à pergunta.
+- Voz: perguntar se a extensão foi instalada caía no check-up, na quarentena ou em "não entendi".
+- Voz: "qual é meu último e-mail" era respondido pela IA, que dizia não ter acesso.
+- Extensão: o arquivo da ponte ficava ao lado do instalável, com nome parecido, e parecia corrompido.
 - Quarentena: a extensão só funcionava na sessão em que foi instalada. Exige instalar a versão 1.0.2.
 - Voz: "o que faz o review?" abria a lista de comandos ou recebia uma resposta inventada.
 - Voz: "review do projeto X" sem alterações só dizia que não havia nada. Agora oferece avaliar o projeto inteiro.
@@ -38,6 +43,8 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- Aplicativo Android: o mesmo painel no celular, com fala, confirmações e a tela do computador. Pelo cabo USB ou pela rede privada do Tailscale, com pareamento por código.
+- Controle do computador: abrir e fechar programas, jogos, pastas e sites, volume, música, bloquear e desligar.
 - E-mail por voz: achar, ler, tirar da entrada, mandar para a lixeira e desfazer, com confirmação falada.
 - Aviso de falha do GitHub vira tarefa para o agente, com o registro do erro.
 - Thunderbird em segundo plano, sem janela, e extensão 1.1.0, que responde na hora.

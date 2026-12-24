@@ -455,7 +455,8 @@ A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do q
 | `jarvis analyze` | Analisa arquitetura do projeto (somente leitura) |
 | `jarvis ux` | Analisa usabilidade do frontend (somente leitura) |
 | `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
-| `jarvis celular [ligar\|desligar\|testar]` | Envio opcional de contagens ao PhoneBox. Veja `docs/celular.md` |
+| `jarvis celular instalar` | Gera o aplicativo Android, instala pelo cabo e mostra o código para parear |
+| `jarvis celular [parear\|cabo\|tailscale\|lista\|remover]` | Conexões do celular. Veja `docs/celular.md` |
 
 ### Pull Requests
 
@@ -636,7 +637,7 @@ Tudo é só leitura. Com o painel aberto, o check-up roda sozinho uma vez por di
 
 Opções: `--porta N` e `--sem-navegador`. Ctrl+C ou o botão "Encerrar" fecham. O atalho liga a voz e os avisos. Por voz: "Jarvis, abre o painel".
 
-O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. A proposta para usar pelo celular está em [docs/celular.md](docs/celular.md).
+O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. Pelo celular, o aplicativo mostra o mesmo painel, com botão de falar e a tela do computador: veja [docs/celular.md](docs/celular.md).
 
 Clique em um e-mail de "Importantes sem ler" para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
 
@@ -653,6 +654,15 @@ Com `jarvis voz --instalar-startup`, o Jarvis fica ouvindo desde o login, sem ja
 O Thunderbird e o `fcc-server` rodam em segundo plano, sem janela; só o painel aparece. Para ver o Thunderbird, clique no ícone dele ou diga "abre o Thunderbird". Se você fechar essa janela, ele encerra e volta escondido no próximo "Jarvis".
 
 Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha o painel" (a escuta continua). O Thunderbird é fechado como no X, sem forçar.
+
+### Controlar o computador (Windows)
+
+Por voz, no painel ou pelo celular:
+
+- **Abrir e fechar:** "abre a Steam", "abre o jogo Terraria", "abre o YouTube", "fecha o Brave". Só abre o que o Windows e a Steam já listam; o nome falado nunca vira caminho nem comando. Fechar é como clicar no X: o programa ainda pergunta se quer salvar.
+- **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
+- **Som e música:** "aumenta o volume", "volume em 30", "tira o som", "próxima música", "pausa a música".
+- **Computador:** "bloqueia o computador", "minimiza tudo". Desligar e reiniciar perguntam antes e dão um minuto: "cancela o desligamento".
 
 ### Falar com naturalidade
 

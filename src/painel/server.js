@@ -1,17 +1,24 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { PHONE_PORT } from '../phone/adb.js';
+import { findPhone, Pairing } from './phones.js';
 
 /**
  * Servidor do painel. Escuta só em 127.0.0.1, então a rede não o alcança.
  *
  * Sites abertos no navegador, porém, alcançam o localhost. Por isso todo
- * pedido passa por três barreiras: o Host precisa ser o próprio painel (DNS
+ * pedido passa por três barreiras (o celular pareado tem o próprio cookie e as
+ * mesmas barreiras; chega pelo cabo USB ou pelo Tailscale, nunca por porta aberta): o Host precisa ser o próprio painel (DNS
  * rebinding), a página precisa do cookie entregue pelo link do terminal, e
  * quem altera algo precisa vir da mesma origem (CSRF).
  */
 
 const COOKIE = 'jarvis_painel';
+const PHONE_COOKIE = 'jarvis_celular';
+const PHONE_AGE_S = 365 * 24 * 3600;
+const MAX_AUDIO = 4 * 1024 * 1024;
+const TAILNET = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/;
 const MAX_BODY = 16 * 1024;
 const HEARTBEAT_MS = 20000;
 const FOCUS_MS = 15 * 60 * 1000;
@@ -25,8 +32,15 @@ const STATIC = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 
+/** O que o celular ainda não pareado pode ver: a tela do código. */
+const PUBLIC = {
+  '/celular': ['celular.html', 'text/html; charset=utf-8'],
+  '/celular.js': ['celular.js', 'text/javascript; charset=utf-8'],
+  '/style.css': STATIC['/style.css'],
+};
+
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Resource-Policy': 'same-origin',
@@ -48,17 +62,22 @@ class HttpError extends Error {
   }
 }
 
-async function readJson(req) {
-  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Esperava JSON.');
+async function readBody(req, max) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new HttpError(413, 'Mensagem grande demais.');
+    if (size > max) throw new HttpError(413, 'Mensagem grande demais.');
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req) {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Esperava JSON.');
+  const raw = await readBody(req, MAX_BODY);
   try {
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+    const data = JSON.parse(raw.toString('utf-8'));
     if (data && typeof data === 'object') return data;
   } catch { /* cai no erro abaixo */ }
   throw new HttpError(400, 'JSON inválido.');
@@ -79,10 +98,11 @@ async function readJson(req) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }) }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
-  const streams = new Set();
+  const streams = new Map(); // resposta → celular, ou null para a janela deste computador
+  const windows = () => [...streams.values()].filter((p) => !p).length;
   let openEmail = null; // o e-mail na tela, para "tira esse e-mail da entrada"
   const focus = () => (openEmail && Date.now() - openEmail.at < FOCUS_MS ? openEmail.uid : null);
   const show = ({ tela, nome }) => {
@@ -97,14 +117,19 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     return streams.size > 0;
   };
 
-  const broadcast = (event, data) => {
-    for (const res of streams) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const broadcast = (event, data, only = () => true) => {
+    for (const [res, phone] of streams) if (only(phone)) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
   hub.on('ocupado', () => broadcast('status', status()));
   voice.on('status', () => broadcast('status', status()));
-  const heartbeat = setInterval(() => { for (const res of streams) res.write(': vivo\n\n'); }, HEARTBEAT_MS);
+  const heartbeat = setInterval(() => {
+    for (const [res, phone] of streams) {
+      if (phone && !findPhone(phone.key)) res.end(); // removido: cai na hora
+      else res.write(': vivo\n\n');
+    }
+  }, HEARTBEAT_MS);
   heartbeat.unref();
 
   const json = (res, code, data) => {
@@ -115,8 +140,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   async function route(req, res) {
     const { port } = server.address();
     const { host, origin } = req.headers;
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw new HttpError(403, 'Endereço não permitido.');
-    const url = new URL(req.url, `http://${host}`);
+    const local = host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `127.0.0.1:${PHONE_PORT}`; // a última: pelo cabo
+    const tailnet = remoteHost();
+    if (!local && !(tailnet && TAILNET.test(tailnet) && host === tailnet)) throw new HttpError(403, 'Endereço não permitido.');
+    const self = `${local ? 'http' : 'https'}://${host}`; // pela rede privada, quem faz o HTTPS é o Tailscale
+    const url = new URL(req.url, self);
+    if (!local && (url.pathname.startsWith('/interno/') || url.searchParams.has('chave'))) throw new HttpError(403, 'Só neste computador.');
 
     if (req.method === 'POST' && url.pathname === '/interno/mensagem') {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
@@ -126,12 +155,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       return json(res, 200, { ok: true });
     }
 
-    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear'].includes(url.pathname)) {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const body = await readJson(req);
+      if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {
-        if (body.fechar === true) broadcast('fechar', {});
-        return json(res, 200, { abertas: streams.size });
+        if (body.fechar === true) broadcast('fechar', {}, (phone) => !phone);
+        return json(res, 200, { abertas: windows() });
       }
       return json(res, 200, url.pathname === '/interno/foco' ? { email: focus() } : { visto: show(body) });
     }
@@ -144,9 +174,37 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     }
 
     const cookies = Object.fromEntries((req.headers.cookie ?? '').split(/;\s*/).map((c) => c.split(/=(.*)/s).slice(0, 2)));
-    if (!sameToken(cookies[COOKIE], accessToken)) throw new HttpError(403, 'Abra o painel pelo terminal: jarvis painel');
+    const owner = local && sameToken(cookies[COOKIE], accessToken);
+    const phone = owner ? null : findPhone(cookies[PHONE_COOKIE]);
+    if (!owner && !phone) {
+      if (req.method === 'POST' && url.pathname === '/celular/parear') {
+        if (origin !== self) throw new HttpError(403, 'Origem não permitida.');
+        const { codigo, nome } = await readJson(req);
+        const key = pairing.finish(codigo, nome);
+        if (!key) throw new HttpError(403, 'Código errado ou vencido. Gere outro no computador: jarvis celular parear');
+        hub.add('jarvis', 'Um celular foi conectado. Se não foi você, rode: jarvis celular lista');
+        res.setHeader('Set-Cookie', `${PHONE_COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${PHONE_AGE_S}${local ? '' : '; Secure'}`);
+        return json(res, 200, { ok: true });
+      }
+      if (req.method === 'GET' && Object.hasOwn(PUBLIC, url.pathname)) {
+        const [file, type] = PUBLIC[url.pathname];
+        res.writeHead(200, { ...HEADERS, 'Content-Type': type });
+        return res.end(fs.readFileSync(web(file)));
+      }
+      throw new HttpError(403, 'Abra o painel pelo terminal: jarvis painel');
+    }
 
     if (req.method === 'GET') {
+      if (url.pathname === '/celular') {
+        res.writeHead(302, { ...HEADERS, Location: '/' });
+        return res.end();
+      }
+      if (url.pathname === '/api/tela' && phone && screen) {
+        let image;
+        try { image = await screen(); } catch { throw new HttpError(502, 'Não consegui ver a tela. O computador pode estar bloqueado.'); }
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg' });
+        return res.end(image);
+      }
       if (Object.hasOwn(STATIC, url.pathname)) {
         const [file, type] = STATIC[url.pathname];
         res.writeHead(200, { ...HEADERS, 'Content-Type': type });
@@ -154,8 +212,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/eventos') {
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
-        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: info() })}\n\n`);
-        streams.add(res);
+        res.write(`event: inicio\ndata: ${JSON.stringify({ mensagens: hub.messages, status: status(), info: { ...info(), ...(phone ? { celular: phone.nome } : {}) } })}\n\n`);
+        streams.set(res, phone && { ...phone, key: cookies[PHONE_COOKIE] });
         res.on('close', () => streams.delete(res));
         return undefined;
       }
@@ -188,7 +246,16 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     }
 
     if (req.method === 'POST') {
-      if (origin !== `http://${host}`) throw new HttpError(403, 'Origem não permitida.');
+      if (origin !== self) throw new HttpError(403, 'Origem não permitida.');
+      if (url.pathname === '/api/ouvir' && hear) {
+        if (!/^audio\/webm\b/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Esperava áudio WebM.');
+        const audio = await readBody(req, MAX_AUDIO);
+        let texto;
+        try { texto = await hear(audio); } catch (err) { throw new HttpError(502, err.message); }
+        if (!texto) throw new HttpError(422, 'Não ouvi nada. Fale mais perto do celular.');
+        if (!hub.say(texto.slice(0, 500))) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true, texto });
+      }
       const body = await readJson(req);
       if (url.pathname === '/api/falar') {
         const texto = typeof body.texto === 'string' ? body.texto.trim() : '';
@@ -229,6 +296,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         return json(res, 200, { ok: true });
       }
       if (url.pathname === '/api/encerrar') {
+        if (phone) throw new HttpError(403, 'Só dá para encerrar no computador.');
         json(res, 202, { ok: true });
         res.once('finish', onQuit);
         return undefined;
@@ -259,7 +327,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     },
     async close() {
       clearInterval(heartbeat);
-      for (const res of streams) res.end();
+      for (const res of streams.keys()) res.end();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     },

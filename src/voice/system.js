@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { startFcc, stopFcc, fccStatus } from '../ai/fcc.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
-import { openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
+import { diagnose, openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
 import { closePanelWindow } from '../painel/link.js';
 
 const CLOSE_WAIT_MS = 8000;
@@ -25,7 +25,7 @@ function prepareExtension() {
   if (process.platform === 'win32') spawn('explorer.exe', [`/select,"${xpi}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
 }
 
-const DEFAULTS = { prepareExtension, mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
+const DEFAULTS = { diagnose, prepareExtension, mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
 
 const ACTIONS = {
   'thunderbird-open': async (d) => {
@@ -35,8 +35,17 @@ const ACTIONS = {
   'extension-install': async (d) => {
     d.prepareExtension();
     d.openMail({ visible: true });
-    return 'Preparei tudo e abri o Thunderbird e a pasta com o arquivo. Agora arraste o arquivo jarvis-quarentena para dentro da janela de Extensões e temas do Thunderbird e clique em Adicionar.';
+    return 'Preparei tudo e abri o Thunderbird e a pasta com o arquivo. Agora arraste o único arquivo dessa pasta que se chama jarvis-quarentena para dentro da janela de Extensões e temas do Thunderbird e clique em Adicionar.';
   },
+  'extension-status': async (d) => {
+    const steps = d.diagnose();
+    const missing = steps.filter((s) => !s.ok).map((s) => s.nome);
+    if (!missing.length) return 'Está tudo certo: a extensão está instalada, ativa e respondendo. Já posso guardar, excluir e devolver e-mails.';
+    if (missing.includes('Extensão no Thunderbird')) return `Ainda não: a extensão aparece como ${steps.find((s) => s.nome === 'Extensão no Thunderbird').detalhe}. Diga: instala a extensão.`;
+    if (missing.includes('Ponte com o Jarvis')) return 'A extensão está instalada, mas a ligação com o Jarvis não respondeu. Diga: instala a extensão, e eu refaço essa parte.';
+    return 'A extensão está instalada e ativa. O Thunderbird está fechado ou ainda não respondeu, mas eu o abro sozinho quando precisar.';
+  },
+  'extension-files': async () => 'O arquivo certo é o jarvis-quarentena que termina em x p i. O outro, de nome parecido, é a ligação entre mim e o Thunderbird: se for apagado, eu paro de mover e-mails. Já o deixei em uma pasta separada, para não confundir. Não apaguei nada.',
   'thunderbird-close': async (d) => {
     if (!d.mailRunning()) return 'O Thunderbird já estava fechado.';
     if (!(await d.closeMail())) throw new Error('O Thunderbird não fechou. Veja se ele está perguntando algo.');

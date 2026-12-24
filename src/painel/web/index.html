@@ -17,6 +17,7 @@
   </dl>
   <ul id="sistemas" aria-label="Sistemas"></ul>
   <p class="relogio"><time id="hora"></time><span id="data"></span></p>
+  <button type="button" id="tela" class="contorno" hidden>Ver a tela</button>
   <button type="button" id="comandos" class="contorno">Comandos</button>
   <button type="button" id="encerrar" class="quieto">Encerrar</button>
 </header>
@@ -44,6 +45,7 @@
         <h2 id="estado" role="status">Conectando…</h2>
         <p id="dica" class="nota"></p>
         <div class="acoes">
+          <button type="button" id="falar" hidden>Falar</button>
           <button type="button" id="microfone" disabled>Ligar microfone</button>
           <button type="button" id="cancelar" class="contorno" hidden>Interromper</button>
         </div>

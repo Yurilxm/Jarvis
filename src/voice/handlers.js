@@ -19,7 +19,9 @@ import { openUrl } from "./open-url.js";
 import { emailCard } from "../painel/cards.js";
 import { explainCommands } from "./explain.js";
 import { mailAction, mailTopic, runApprovedMail } from "./mail.js";
-import { mailRequest } from "../email/requests.js";
+import { extensionRequest, mailRequest } from "../email/requests.js";
+import { pcRequest } from "../pc/requests.js";
+import { pcAction } from "./pc.js";
 import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
 import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
@@ -310,6 +312,16 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
   if (argv[0] === "__emails__") return { action: await speakEmails(speak, emails), intent };
   if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
+  if (argv[0] === "__pc__") {
+    const request = match.request ?? pcRequest(`abre ${argv[2]}`) ?? { acao: "abrir", alvo: argv[2] };
+    try {
+      const result = await pcAction(request, { speak, pc: opts.pc, confirmed: Boolean(opts.confirmed), projects: opts.projects ?? workspaceProjects() });
+      return { ...result, intent, ...(result.match ? { match: { ...result.match, intent } } : {}) };
+    } catch (err) {
+      await speak(err.message);
+      return { action: "error", intent };
+    }
+  }
   if (intent === "agente") return { action: await openAgent(match, cwd, speak, openWindow), intent };
   if (argv[0] === "__explain__") {
     await speak(argv[1], { maxChars: 1500 });
@@ -487,29 +499,36 @@ export async function handleText(text, opts = {}) {
   const speak = opts.speak || speakAndWait;
   const cfg = readRuntimeVoiceConfig();
   const mention = findMention(stripWakeWord(text), opts.projects ?? workspaceProjects());
-  if (mention.ambiguous) {
+  if (mention.ambiguous && pcRequest(text)?.tipo !== "pasta") {
     await speak(`Mais de um projeto combina: ${mention.ambiguous.map((p) => p.name).join(", ")}. Diga o nome completo.`);
     return { action: "done", intent: "project-ambiguous" };
   }
   const { project } = mention;
+  const said = text;
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
   const explained = explainCommands(text);
-  const mail = explained ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
+  const extension = explained ? null : extensionRequest(text);
+  const asked = explained || extension ? null : pcRequest(said);
+  // "Abre o painel" e outras frases prontas ganham de um programa de nome parecido
+  const pc = asked && (!/^(abrir|fechar)$/.test(asked.acao) || !match.intent || match.matchedBy !== "phrase" || asked.claro) ? asked : null;
+  const mail = explained || extension || pc ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
   if (explained) match = { intent: "explain", argv: ["__explain__", explained.speech], confidence: "high", matchedBy: "phrase", description: "Explica comandos do Jarvis" };
+  else if (extension) match = { intent: extension, argv: ["__system__", extension], confidence: "high", matchedBy: "phrase", description: "Extensão do Thunderbird" };
+  else if (pc) match = { intent: "pc", argv: ["__pc__", pc.acao], request: pc, confidence: "high", matchedBy: "phrase", description: "Abre ou controla algo no computador" };
   else if (mail) match = { intent: `email-${mail.acao}`, argv: ["__mail__", mail.acao], request: mail, confidence: "high", matchedBy: "phrase", description: "Pedido sobre e-mail" };
   else if (match.intent === "agente") match = { ...match, said: text };
   const now = Date.now();
   const recent = now - topic.at < TOPIC_MS ? topic.project : undefined;
   let target = project;
-  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && aboutReadme(text, project, now)) {
+  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && !pc && !extension && aboutReadme(text, project, now)) {
     match = { ...matchIntent("mostra o readme"), said: text };
     target ??= recent;
   }
   if (target || match.intent) topic = { at: now, project: target ?? recent, readme: match.intent === "project-readme" };
   if (project && !match.intent && PROJECT_QUESTION.test(normalize(stripPoliteness(text)))) match = matchIntent("detalhes do projeto");
   // Rodar no projeto errado seria pior que não rodar
-  if (mention.unknown && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
+  if (mention.unknown && !pc && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
     await speak(`Não achei o projeto ${mention.unknown}. Diga: meus projetos, para ver a lista.`);
     return { action: "done", intent: "project-unknown" };
   }

@@ -65,16 +65,18 @@
     erro: ['problema', 'Problema na voz', 'Confira no terminal: jarvis voz --diagnostico'],
   };
   let vozLigada = false;
+  let noCelular = false;
 
   function mostrarEstado({ voz, ocupado, problema }) {
     const parado = voz === 'desligado' || voz === 'aguardando' || voz === 'pausado';
     const [classe, titulo, dica] = ESTADOS[ocupado && parado ? 'processando' : voz] ?? ESTADOS.erro;
     vozLigada = voz !== 'desligado';
     $('voz').setAttribute('class', `voz ${classe}`);
-    if ($('estado').textContent !== titulo) $('estado').textContent = titulo;
-    $('dica').textContent = problema ?? dica;
+    const nome = noCelular && voz === 'desligado' && !ocupado ? 'Pronto' : titulo;
+    if ($('estado').textContent !== nome) $('estado').textContent = nome;
+    $('dica').textContent = problema ?? (noCelular && voz === 'desligado' ? 'Toque em Falar ou escreva aqui embaixo.' : dica);
     $('microfone').disabled = false;
-    $('microfone').textContent = vozLigada ? 'Desligar microfone' : 'Ligar microfone';
+    $('microfone').textContent = `${vozLigada ? 'Desligar' : 'Ligar'} microfone${noCelular ? ' do computador' : ''}`;
     $('cancelar').hidden = !['escutando', 'transcrevendo', 'processando', 'falando'].includes(voz);
   }
 
@@ -203,6 +205,7 @@
     evento.preventDefault();
     const campo = $('texto');
     const texto = campo.value.trim();
+    falouAqui = false;
     if (texto && await enviar(texto)) campo.value = '';
   };
 
@@ -213,6 +216,7 @@
     $('ia').textContent = info.ia;
     acoes = info.acoes ?? [];
     comandos = info.comandos ?? [];
+    if (info.celular) modoCelular();
     if (!info.comandos) avisarVersao(); // servidor anterior ao quadro de comandos
     itens.clear();
     lista.replaceChildren();
@@ -221,7 +225,11 @@
     mostrarEstado(status);
     $('erro').textContent = '';
   });
-  eventos.addEventListener('mensagem', (e) => mostrarMensagem(JSON.parse(e.data)));
+  eventos.addEventListener('mensagem', (e) => {
+    const m = JSON.parse(e.data);
+    if (falouAqui && m.de === 'jarvis' && !itens.has(m.id)) window.JarvisApp?.falar(m.texto);
+    mostrarMensagem(m);
+  });
   eventos.addEventListener('mostrar', (e) => {
     const { tela, nome } = JSON.parse(e.data);
     if (tela === 'comandos') abrirComandos();
@@ -236,6 +244,73 @@
     $('dica').textContent = 'Para voltar, use o atalho do Jarvis ou rode: jarvis painel';
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
+  };
+
+  // ─── No celular: falar pelo aparelho e ver a tela do computador ───────
+
+  const GRAVAR_MS = 30000;
+  let falouAqui = false; // a resposta sai em voz no aparelho que perguntou
+  let gravador = null;
+  function modoCelular() {
+    if (document.body.classList.contains('celular')) return;
+    noCelular = true;
+    document.body.classList.add('celular');
+    $('microfone').classList.add('contorno');
+    $('encerrar').hidden = true;
+    $('tela').hidden = false;
+    $('falar').hidden = false;
+  }
+
+  $('falar').onclick = async () => {
+    const botao = $('falar');
+    if (gravador) { gravador.stop(); return; }
+    $('erro').textContent = '';
+    window.JarvisApp?.calar();
+    let som;
+    try { som = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch {
+      $('erro').textContent = 'Libere o microfone para o Jarvis nas permissões do celular.';
+      return;
+    }
+    const partes = [];
+    gravador = new MediaRecorder(som, { mimeType: 'audio/webm' });
+    const limite = setTimeout(() => gravador?.stop(), GRAVAR_MS);
+    gravador.ondataavailable = (e) => partes.push(e.data);
+    gravador.onstop = async () => {
+      clearTimeout(limite);
+      som.getTracks().forEach((t) => t.stop());
+      gravador = null;
+      botao.disabled = true;
+      botao.textContent = 'Entendendo…';
+      falouAqui = true;
+      try {
+        const res = await fetch('/api/ouvir', { method: 'POST', headers: { 'Content-Type': 'audio/webm' }, body: new Blob(partes) });
+        if (!res.ok) throw new Error((await res.json()).erro);
+      } catch (err) { mostrarErro(err); }
+      botao.disabled = false;
+      botao.textContent = 'Falar';
+    };
+    gravador.start();
+    botao.textContent = 'Parar e enviar';
+  };
+
+  $('tela').onclick = () => {
+    const aviso = el('p', { classe: 'nota', texto: 'Carregando…' });
+    const imagem = el('img', { classe: 'tela', alt: 'Tela do computador' });
+    imagem.onclick = () => imagem.classList.toggle('grande');
+    abrirGaveta('Tela do computador', aviso, el('div', { classe: 'moldura' }, imagem));
+    const atualizar = async () => {
+      if (!imagem.isConnected) { URL.revokeObjectURL(imagem.src); return; }
+      try {
+        const res = await fetch('/api/tela');
+        if (!res.ok) throw new Error((await res.json()).erro);
+        const antiga = imagem.src;
+        imagem.src = URL.createObjectURL(await res.blob());
+        URL.revokeObjectURL(antiga);
+        aviso.textContent = 'Atualiza sozinha. Toque na imagem para ampliar. É só para ver.';
+      } catch (err) { aviso.textContent = err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message; }
+      setTimeout(atualizar, 1500);
+    };
+    atualizar();
   };
 
   const avisarVersao = () => { $('versao').hidden = false; };

@@ -63,6 +63,9 @@ export async function closePanelWindow({ waitMs = 3000 } = {}) {
   return false;
 }
 
+/** Código para um celular entrar. @returns {Promise<{ codigo: string, validoMs: number }|null>} null sem painel aberto */
+export const pairPhone = () => callPanel('/interno/parear', {});
+
 /** E-mail aberto agora no painel. @returns {Promise<number|null>} */
 export const panelEmail = async () => (await callPanel('/interno/foco', {}))?.email ?? null;
 

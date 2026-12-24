@@ -31,7 +31,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. No terminal, a aprovação exige `--confirmar` e a palavra digitada; por voz e no painel, `src/voice/mail.js` diz quantos e quais e só move com um "sim". `requests` entende o pedido e busca, sem IA. `watch` avisa dos importantes. `body` transforma o corpo em texto para o painel: nunca vai à IA, a log nem à conversa. Pendente: `review`, SQLite e IA opcional.
 - `src/ai/fcc.js`: `fcc-server` do usuário. Só consulta e controla o que o Jarvis iniciou; não leia nem altere `~/.fcc`.
 - `src/workspace/`: `projects` (só leitura) e `agent` (abre o `fcc-claude`). O agente sempre pergunta antes de alterar: não crie modo sem perguntas, nem passe o texto da tarefa pela linha de comando.
-- `src/painel/launch.js` abre o painel destacado; `shortcut.js` cria o atalho. `src/companion.js` define o que o celular poderá consultar (só contagens).
+- `src/painel/launch.js` abre o painel destacado; `shortcut.js` cria o atalho. `src/companion.js` é o resumo enviado ao PhoneBox (só contagens).
 - `src/workspace/actions.js`: lista fechada de ações por projeto (painel e `jarvis projeto`). O navegador manda só nomes, nunca caminho ou argumento.
 - `src/workspace/mention.js` (nome de projeto na fala, pelo som) e `details.js` (README, branches, commits; só leitura).
 - `src/painel/version.js`: detecta painel aberto antes de uma atualização. `commands.js`: o que o quadro pode executar; comando novo pergunta antes até entrar em `READ_ONLY`.
@@ -41,10 +41,12 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/email/extensao/`: página de eventos. Ouvinte novo é registrado na carga do arquivo; alarmes somem quando o Thunderbird fecha. Mudou, suba a versão: o usuário precisa reinstalar. Fica ligada à ponte por `connectNative`, e só move entre entrada, quarentena e lixeira: não peça `messagesDelete`.
 - `src/github/ci-failure.js`: aviso de falha do Actions → registro do erro. `src/workspace/agent-request.js` guarda o pedido aceito, de uso único; `jarvis agente --pedido` abre sem perguntar, sempre no modo planejar.
 - `src/voice/explain.js`: explica comandos sem IA. Comando novo com nome difícil de ouvir entra em `HEARD`.
+- `src/pc/`: `requests` (entende o pedido) e `apps` (programas, pastas, som, tela). O nome falado só escolhe um item da lista do Windows; dado de fora entra no PowerShell por variável de ambiente. Nos testes, passe `pc` falso. Ação nova que derruba trabalho aberto pergunta antes.
+- Celular: `android/` (Kotlin, um WebView; build com `gradlew :app:assembleRelease`, JDK 17), `src/painel/phones.js` (código e hash da chave), `src/phone/adb.js` (cabo), `src/painel/hear.js` (áudio → Whisper local). O painel segue só em 127.0.0.1: o cabo usa `adb reverse` e a rede é do Tailscale. Não abra porta nem aceite outro `Host`.
 - `src/phonebox.js`: envio ao celular, mão única e desligado por padrão. Só contagens e avisos sem conteúdo.
 - `src/checkup.js`: verificações do dia, usadas por `jarvis checkup` e pelo cartão "Hoje".
 
-- `src/painel/`: `server` (127.0.0.1, checa Host, cookie e Origin), `hub` (conversa, usa `handleText`), `cards`, `voice` (liga e acompanha a escuta), `link` (a escuta manda mensagens ao painel), `web/` (cartões na lista `MODULOS` do `app.js`). Celular: só proposta, em `docs/celular.md`. CSP sem inline: nada de `style=` ou `onclick=` no HTML, e dado de terceiros só por `textContent`.
+- `src/painel/`: `server` (127.0.0.1, checa Host, cookie e Origin), `hub` (conversa, usa `handleText`), `cards`, `voice` (liga e acompanha a escuta), `link` (a escuta manda mensagens ao painel), `web/` (cartões na lista `MODULOS` do `app.js`). Celular em `docs/celular.md`. CSP sem inline: nada de `style=` ou `onclick=` no HTML, e dado de terceiros só por `textContent`.
 
 ### Voz
 

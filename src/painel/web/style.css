@@ -242,3 +242,20 @@ form .erro:not(:empty) { margin-top: 6px; }
 .comandos .botoes button { min-height: 36px; padding: 6px 12px; margin: 0; }
 #busca { width: 100%; margin: 4px 0 0; }
 @media (max-width: 560px) { .comandos li { display: block; } .comandos .botoes { margin-top: 8px; } }
+
+/* ─── Celular ─── */
+[hidden] { display: none !important; }
+.parear main { display: block; max-width: 440px; margin: 0 auto; padding: 32px 20px; }
+.parear h1 { margin-bottom: 12px; font: 600 26px/1.2 var(--numeros); }
+.parear form { display: grid; gap: 8px; margin-top: 24px; padding: 0; }
+.parear input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid #4d6675; border-radius: 3px; background: var(--caixa); color: var(--tinta); font: inherit; font-size: 18px; }
+.parear button { margin-top: 12px; }
+.celular #falar { min-height: 56px; flex: 1 1 100%; font-size: 17px; }
+.moldura { overflow: auto; }
+.tela { display: block; width: 100%; }
+.tela.grande { width: 300%; }
+.celular .barra h1 { white-space: nowrap; }
+.celular .barra { gap: 8px 12px; }
+.celular .barra button { padding: 0 12px; }
+.celular .relogio { display: none; }
+@media (max-width: 680px) { .celular .nucleo { padding: 14px 16px; } .celular .voz { width: 76px; height: 76px; } .celular .nucleo > div { flex: 1; } }

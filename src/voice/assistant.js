@@ -25,7 +25,7 @@ const READ_ONLY = new Set([
   'today', 'checkup', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
   'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'email-find', 'email-read', 'email-quarantine-status', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
-  'thunderbird-open', 'ai-start',
+  'thunderbird-open', 'ai-start', 'extension-status', 'extension-files', 'pc-open',
   // Estes não rodam direto: a própria ação pergunta antes, dizendo quantos e quais
   'email-remove', 'email-delete', 'email-quarantine-all', 'email-delete-all', 'email-undo', 'email-agent',
 ]);
@@ -43,10 +43,11 @@ const CATALOG = new Map([
   ...ARG_INTENTS.map((i) => [i.id, { ...i, arg: 'tarefa' }]),
   ...PR_INTENTS.map((i) => [i.id, { ...i, argv: ['pr', i.sub], arg: 'pr' }]),
   ['email-find', { id: 'email-find', argv: ['__mail__', 'achar'], description: 'Acha um e-mail não lido por quem mandou, assunto ou projeto, e mostra no painel', arg: 'busca' }],
+  ['pc-open', { id: 'pc-open', argv: ['__pc__', 'abrir'], description: 'Abre um programa, jogo ou site instalado neste computador', arg: 'programa' }],
   ['jira-list-of', { id: 'jira-list-of', argv: ['jira', 'list', 'of'], description: 'Tarefas de outra pessoa', arg: 'pessoa' }],
 ]);
 
-const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: número da PR]', pessoa: ' [argumento: nome da pessoa]', busca: ' [argumento: quem mandou e palavras do assunto]' };
+const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: número da PR]', pessoa: ' [argumento: nome da pessoa]', programa: ' [argumento: só o nome do programa ou jogo]', busca: ' [argumento: quem mandou e palavras do assunto]' };
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -133,8 +134,13 @@ function buildArgument(kind, value, projectKey) {
   }
   if (kind === 'pr') return /^#?\d{1,7}$/.test(arg) ? { arg: arg.replace('#', '') } : { ask: 'Qual é o número da PR?' };
   if (kind === 'busca') return arg ? { arg: plain(arg, 100) } : { ask: 'De quem é o e-mail?' };
+  if (kind === 'programa') return arg ? { arg: plain(arg, 60) } : { ask: 'Qual programa?' };
   return /^\p{L}[\p{L}\s.'-]{0,59}$/u.test(arg) ? { arg } : { ask: 'De quem?' };
 }
+
+/** O Jarvis tem acesso; quem não tem é a IA. Dizer isso à pessoa só confunde. */
+const DENIES = /\bmodelo de linguagem\b|\bnao (tenho|possuo|consigo ter) (nenhum )?(acesso|como (ver|acessar|ler))\b.*\b(emails?|arquivos?|tarefas?|projetos?|computador|caixa)\b/;
+export const NOT_LINKED = 'Não liguei essa frase a nenhum comando meu. Diga de outro jeito. Para e-mail, por exemplo: qual é o meu último e-mail, ou: acha o e-mail do GitHub.';
 
 export const NO_ACTION = 'Não entendi o que você quer que eu faça, então não fiz nada. Diga de outro jeito ou peça: mostra os comandos.';
 const DOING = '(ger|abr|le|l|mostr|rod|execut|coloc|exib|envi|busc|verific|analis|cri|atualiz|prepar|carreg|process|monitor|fa[zç]|copi|salv|fech|deslig|lig|mov)';
@@ -164,6 +170,7 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
 
   if (data?.tipo === 'resposta') {
     const answer = plain(data.texto, MAX_ANSWER);
+    if (DENIES.test(normalize(answer))) return { answer: NOT_LINKED };
     if (promisesAction(answer)) return { answer: NO_ACTION };
     return answer ? { answer } : null;
   }

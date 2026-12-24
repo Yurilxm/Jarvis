@@ -1,0 +1,154 @@
+import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { editDistance, normalize } from '../voice/intentMatcher.js';
+import { soundKey } from '../workspace/mention.js';
+
+/**
+ * Programas, jogos e pastas deste computador. Só abre o que o Windows já
+ * lista: o nome falado escolhe um item, nunca vira caminho nem comando.
+ */
+const TTL_MS = 10 * 60 * 1000;
+const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'];
+
+/** Roda um script fixo. Dado de fora entra só por variável de ambiente. */
+export function powershell(script, env = {}, timeout = 20000) {
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', [...PS, `[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ErrorActionPreference='Stop';${script}`], { windowsHide: true, timeout, encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } },
+      (err, stdout) => (err ? reject(new Error('O Windows não respondeu a esse pedido.')) : resolve(stdout.trim())));
+  });
+}
+
+const LIST = `
+$r=@(Get-StartApps | ForEach-Object { @{ n=$_.Name; a=$_.AppID } });
+$d=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { $_ };
+$r+=@(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.lnk','.url' } | ForEach-Object { @{ n=$_.BaseName; f=$_.FullName } });
+$s=(Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -ErrorAction SilentlyContinue).SteamPath;
+ConvertTo-Json -Compress -InputObject @{ apps=$r; steam="$s" }`;
+
+/** Jogos instalados na Steam, mesmo sem atalho. */
+function steamGames(root) {
+  if (!root) return [];
+  let libraries = [root];
+  try {
+    libraries = [...fs.readFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf-8').matchAll(/"path"\s+"([^"]+)"/g)].map((m) => m[1].replaceAll('\\\\', '\\'));
+  } catch { /* só a pasta principal */ }
+  return libraries.flatMap((lib) => {
+    const dir = path.join(lib, 'steamapps');
+    try {
+      return fs.readdirSync(dir).filter((f) => /^appmanifest_\d+\.acf$/.test(f)).map((f) => {
+        const text = fs.readFileSync(path.join(dir, f), 'utf-8');
+        return { nome: text.match(/"name"\s+"([^"]+)"/)?.[1], uri: `steam://rungameid/${f.match(/\d+/)[0]}`, jogo: true };
+      }).filter((g) => g.nome && !/redistributable|proton|steam linux/i.test(g.nome));
+    } catch {
+      return [];
+    }
+  });
+}
+
+const NOISE = /desinstal|uninstall|\b(readme|leia-?me|help|ajuda|manual|faqs?|documentation|release notes|website|support center|modules docs)\b/i;
+
+let cache = { at: 0, list: [] };
+/** @returns {Promise<{ nome: string, appId?: string, arquivo?: string, uri?: string, jogo?: boolean }[]>} */
+export async function listApps({ now = Date.now(), run = powershell } = {}) {
+  if (cache.list.length && now - cache.at < TTL_MS) return cache.list;
+  const { apps, steam } = JSON.parse(await run(LIST));
+  const seen = new Set();
+  const list = [...steamGames(steam), ...apps.map((a) => ({ nome: a.n, ...(a.f ? { arquivo: a.f } : { appId: a.a }) }))]
+    .filter((a) => a.nome && !NOISE.test(a.nome) && !/^https?:/i.test(a.appId ?? ''))
+    .filter((a) => { const k = normalize(a.nome); if (seen.has(k)) return false; seen.add(k); return true; });
+  cache = { at: now, list };
+  return list;
+}
+
+/** Como se fala → como o Windows chama. */
+const NICK = { vscode: 'visual studio code', 'vs code': 'visual studio code', 'visual studio': 'visual studio code', explorador: 'explorador de arquivos', 'windows explorer': 'explorador de arquivos', explorer: 'explorador de arquivos', 'meus arquivos': 'explorador de arquivos', 'gerenciador de arquivos': 'explorador de arquivos', zap: 'whatsapp', whats: 'whatsapp', epic: 'epic games launcher', 'epic games': 'epic games launcher', chrome: 'google chrome', teams: 'microsoft teams', word: 'word', edge: 'microsoft edge', valorante: 'valorant', lol: 'league of legends' };
+/** Pega várias janelas de uma vez: "fecha o Windows" fecharia o terminal. */
+const TOO_BROAD = /^(windows|microsoft|host|application|aplicativo|sistema|desktop|tudo|google)$/;
+
+/** @returns {object[]} o melhor; mais de um só se empatarem de verdade */
+export function findApp(said, list) {
+  const wanted = NICK[normalize(said)] ?? normalize(said);
+  if (wanted.length < 2) return [];
+  const words = wanted.split(' ');
+  const scored = list.map((app) => {
+    const name = normalize(app.nome);
+    const has = words.every((w) => name.split(' ').includes(w));
+    if (name === wanted) return { app, s: 0 };
+    if (name.startsWith(`${wanted} `)) return { app, s: 1 + name.length / 1000 };
+    if (has) return { app, s: 2 + name.length / 1000 };
+    const a = soundKey(wanted); const b = soundKey(name);
+    if (a === b) return { app, s: 1 };
+    const d = a.length >= 5 ? editDistance(a, b) : 99;
+    return d <= Math.floor(a.length / 5) ? { app, s: 3 + d } : null;
+  }).filter(Boolean).sort((x, y) => x.s - y.s);
+  return scored.filter((x) => x.s === scored[0].s).map((x) => x.app);
+}
+
+const GAME_URI = /^(steam|com\.epicgames\.launcher):\/\/[\w%./?=&:-]+$/i;
+const start = (file, args) => new Promise((resolve) => {
+  const child = spawn(file, args, { detached: true, stdio: 'ignore' });
+  child.once('error', () => resolve(false));
+  child.once('spawn', () => { child.unref(); resolve(true); });
+});
+
+/** @param {{ appId?: string, arquivo?: string, uri?: string }} app - um item de listApps */
+export function launchApp(app, { run = start } = {}) {
+  if (app.uri) return GAME_URI.test(app.uri) ? run('explorer.exe', [app.uri]) : Promise.resolve(false);
+  return run('explorer.exe', [app.arquivo ?? `shell:AppsFolder\\${app.appId}`]);
+}
+
+const FOLDERS = [
+  [/^(downloads?|baixados)$/, 'shell:Downloads', 'Downloads'], [/^(documentos?|meus documentos)$/, 'shell:Personal', 'Documentos'], [/^(imagens|fotos|minhas fotos|prints?)$/, 'shell:My Pictures', 'Imagens'],
+  [/^(videos?|meus videos)$/, 'shell:My Video', 'Vídeos'], [/^(musicas?|minhas musicas)$/, 'shell:My Music', 'Músicas'], [/^(area de trabalho|desktop)$/, 'shell:Desktop', 'Área de Trabalho'],
+  [/^(lixeira do (windows|computador|pc))$/, 'shell:RecycleBinFolder', 'Lixeira'], [/^(meu computador|este computador|computador|disco c)$/, 'shell:MyComputerFolder', 'Este Computador'],
+];
+
+/** Pastas do Windows, os projetos e as que estão logo abaixo da sua pasta de usuário. */
+export function findFolder(said, projects = [], home = os.homedir()) {
+  const wanted = normalize(said);
+  const known = FOLDERS.find(([re]) => re.test(wanted));
+  if (known) return { nome: known[2], caminho: known[1] };
+  const key = soundKey(wanted);
+  if (key.length < 3) return null;
+  const project = projects.find((p) => soundKey(p.name) === key);
+  if (project) return { nome: project.name, caminho: project.path };
+  for (const base of [home, path.join(home, 'Documents'), path.join(home, 'Desktop'), path.join(home, 'Downloads')]) {
+    try {
+      const found = fs.readdirSync(base, { withFileTypes: true }).find((e) => e.isDirectory() && !/^[.$]/.test(e.name) && soundKey(e.name) === key);
+      if (found) return { nome: found.name, caminho: path.join(base, found.name) };
+    } catch { /* pasta que não existe */ }
+  }
+  return null;
+}
+export const openFolder = (folder, { run = start } = {}) => run('explorer.exe', [folder.caminho]);
+
+/** Fecha as janelas de um programa como no X. Quem tem algo a salvar pergunta. */
+export const closeApp = async (name, { run = powershell } = {}) => (name.trim().length < 3 || TOO_BROAD.test(normalize(name)) ? 0 : Number(await run(`
+$q=$env:JARVIS_ALVO; $n=0;
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'explorer' } | ForEach-Object {
+  $d=''; try { $d=$_.MainModule.FileVersionInfo.FileDescription } catch {};
+  if ($_.ProcessName -eq $q -or $d -eq $q -or (" $d " -like "* $q *") -or $_.MainWindowTitle -eq $q -or ($_.MainWindowTitle -like "*- $q")) { if ($_.CloseMainWindow()) { $n++ } }
+}; $n`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') })));
+
+const KEY = (code, times = 1) => `$k=Add-Type -PassThru -Name K -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b,byte s,uint f,UIntPtr e);'; 1..${times} | ForEach-Object { $k::keybd_event(${code},0,1,[UIntPtr]::Zero); $k::keybd_event(${code},0,3,[UIntPtr]::Zero) }`;
+const VOL = { mudo: 0xad, menos: 0xae, mais: 0xaf, proxima: 0xb0, anterior: 0xb1, tocar: 0xb3 };
+
+/** Teclas de som e música. Cada toque de volume vale 2%. */
+export const mediaKey = (name, times = 1, { run = powershell } = {}) => run(KEY(VOL[name], Math.max(1, Math.min(50, Math.round(times)))));
+export const setVolume = (percent, { run = powershell } = {}) => run(`${KEY(VOL.menos, 50)}${percent >= 2 ? `; 1..${Math.min(50, Math.round(percent / 2))} | ForEach-Object { $k::keybd_event(${VOL.mais},0,1,[UIntPtr]::Zero); $k::keybd_event(${VOL.mais},0,3,[UIntPtr]::Zero) }` : ''}`);
+export const lockScreen = ({ run = start } = {}) => run('rundll32.exe', ['user32.dll,LockWorkStation']);
+export const showDesktop = ({ run = powershell } = {}) => run('(New-Object -ComObject Shell.Application).MinimizeAll()');
+/** Com um minuto para desistir: "cancela o desligamento". */
+export const power = (what, { run = start } = {}) => run('shutdown.exe', what === 'cancelar' ? ['/a'] : [what === 'reiniciar' ? '/r' : '/s', '/t', '60']);
+
+/** Foto da tela, só quando a pessoa pede. Não é gravada em disco. @returns {Promise<Buffer>} JPEG */
+export async function screenshot({ run = powershell } = {}) {
+  const data = await run(`
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing;
+$null=(Add-Type -PassThru -Name D -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();')::SetProcessDPIAware();
+$b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size);
+$w=[Math]::Min(1920,$b.Width); $o=New-Object Drawing.Bitmap $i,$w,([int]($b.Height*$w/$b.Width)); $m=New-Object IO.MemoryStream; $o.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`);
+  return Buffer.from(data, 'base64');
+}

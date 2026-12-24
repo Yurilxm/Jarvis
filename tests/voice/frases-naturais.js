@@ -47,7 +47,7 @@ export const FRASES = {
   'email-delete':['apaga esse e-mail','exclui esse e-mail','joga esse e-mail fora'],
   'email-quarantine-all':['limpa meus e-mails','limpa minha caixa de entrada'], 'email-delete-all':['apaga as propagandas','esvazia a quarentena'],
   'email-undo':['devolve os e-mails','traz os e-mails de volta'], 'email-quarantine-status':['como está a quarentena?'],
-  'email-read':['lê esse e-mail pra mim','o que diz esse e-mail?'], 'email-agent':['leva esse erro para o agente'], 'extension-install':['instala a extensão do Thunderbird'],
+  'email-read':['lê esse e-mail pra mim','o que diz esse e-mail?'], 'email-agent':['leva esse erro para o agente'], 'celular-parear':['conecta meu celular','quero conectar meu telefone'], 'extension-status':['a extensão está instalada?','confere a extensão'], 'extension-install':['instala a extensão do Thunderbird'],
   'project-readme':['mostra o readme','lê o readme','abre o read me','qual é o readme?','coloca o readme aqui pra eu ler'],
   'project-info':['me fala desse projeto','detalhes do projeto'],
   scan: ['escaneia os projetos', 'quais repositórios tem?'],

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { openInWindow, handleText, retarget } from '../voice/handlers.js';
 import { describeResult } from '../voice/tts-summaries.js';
 import { runJarvisCommand } from '../voice/runner.js';
+import { parseConfirmation } from '../voice/session.js';
 import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/state.js';
 
 const MAX_MESSAGES = 100;
@@ -52,6 +53,8 @@ export class PanelHub extends EventEmitter {
   say(text) {
     if (this.busy) return false;
     const moved = this.pending?.match && retarget(text, this.pending.match);
+    const answer = this.pending && !moved ? parseConfirmation(text, this.pending.message.texto) : null;
+    if (answer !== null) return this.answer(this.pending.message.id, answer, text);
     this._forget();
     if (moved) {
       this.add('voce', text);
@@ -64,11 +67,11 @@ export class PanelHub extends EventEmitter {
   }
 
   /** Resposta a "Posso fazer?". @returns {boolean} false se a pergunta não vale mais */
-  answer(id, accepted) {
+  answer(id, accepted, said = accepted ? 'Sim' : 'Não') {
     if (this.busy || this.pending?.message.id !== id) return false;
     const { match, start } = this.pending;
     this._forget();
-    this.add('voce', accepted ? 'Sim' : 'Não');
+    this.add('voce', said);
     if (accepted && start) start();
     else if (accepted) this._run('', match);
     else this.add('jarvis', 'Tudo bem, não fiz nada.');

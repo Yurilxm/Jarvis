@@ -420,7 +420,7 @@ function showHelpText() {
       ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
       ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],
       ['jarvis projeto <nome> <ação>', 'detalhes, situacao, contexto, checagem, auditoria ou agente'],
-      ['jarvis celular [ligar|testar]', 'Envia contagens e avisos ao PhoneBox (desligado por padrão)'],
+      ['jarvis celular [instalar|parear]', 'Usa o Jarvis pelo celular (cabo USB ou Tailscale)'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],
