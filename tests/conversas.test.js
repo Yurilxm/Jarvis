@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { baseDomain, findAccessLink } from '../src/email/access-link.js';
-import { chatRequest, forgetChat, runChat } from '../src/pc/chat.js';
+import { chatRequest, forgetChat, runChat, similarNames } from '../src/pc/chat.js';
 import { driveChat } from '../src/pc/chat-window.js';
 
 beforeEach(forgetChat);
@@ -24,6 +24,11 @@ describe('WhatsApp e Discord', () => {
     expect(chatRequest('o do trabalho')).toMatchObject({ nome: 'Felipe Trabalho' });
     expect(chatRequest('nenhum deles')).toMatchObject({ acao: 'desistir' });
     expect((await go(chatRequest('Felipe Souza'), drive)).pergunta).toContain('Felipe Souza');
+    // Falado, "Felipe" é igual a "Fellipe": procura outras grafias
+    const other = jest.fn(async (app, o) => ({ estado: 'ok', nomes: o.termos.includes('Fe') ? ['Fellipe', 'Fellipe Lima', 'Fernanda', 'Você e Felícia'] : [] }));
+    expect((await go(r, other)).pergunta).toBe('Envio para Fellipe, no WhatsApp: “oi”?');
+    expect(similarNames(['Vitor Hugo', 'Thiago', 'Ana Paula', 'Mariana'], 'Victor').hits).toEqual(['Vitor Hugo']);
+    expect(similarNames(['Ana Paula', 'Mariana'], 'Ana').hits).toEqual(['Ana Paula']);
     // Nome exato entre vários não precisa perguntar
     expect((await go(r, async () => ({ estado: 'ok', nomes: ['Felipe', 'Felipe Souza'] }))).pergunta).toContain('para Felipe,');
   });
@@ -78,3 +83,10 @@ describe('aceitar acesso por e-mail', () => {
     expect(baseDomain('localhost')).toBeNull();
   });
 });
+
+(process.platform === 'win32' ? test : test.skip)('o código das janelas compila no PowerShell do Windows', async () => {
+  const { powershell } = await import('../src/pc/apps.js');
+  const { CODE } = await import('../src/pc/chat-window.js');
+  // Só compila: não procura nem mexe em janela nenhuma
+  expect(String(await powershell(`${CODE}\n[JarvisConversa.C].Name; Simples 'João  D''Ávila'`, { JARVIS_CONVERSA: '{}' }, 20000)).trim().split(/\r?\n/)).toEqual(['C', 'joao d avila']);
+}, 20000);

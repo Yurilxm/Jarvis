@@ -8,7 +8,7 @@ import { powershell } from './apps.js';
  * O leitor de tela do .NET não enxerga dentro desses programas; por isso a
  * interface COM atual, declarada aqui na ordem do UIAutomationClient.h.
  */
-const CODE = `
+export const CODE = `
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions; using System.Threading;
 namespace JarvisConversa {
@@ -27,6 +27,7 @@ namespace JarvisConversa {
 [ComImport, Guid("ff48dba4-60ef-4201-aa87-54103eef594e")] public class Uia { }
 [StructLayout(LayoutKind.Sequential)] public struct KEY { public ushort vk, scan; public uint flags, time; public IntPtr extra; public int p1, p2; }
 [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public KEY k; }
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
 public class Item { public IEl e; public string nome; public RECT r; }
 public static class C {
   delegate bool Each(IntPtr h, IntPtr l);
@@ -66,17 +67,53 @@ public static class C {
   public static void Key(ushort vk) { Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
   public static void Ctrl(ushort vk) { Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
   public static void Type(string t) { foreach (char c in t) { if (c == '\\n') Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); else Send(K(0, c, 4), K(0, c, 6)); Thread.Sleep(6); } }
+  /** Campo com texto dentro perde o nome, por isso os campos (4) entram mesmo sem ele. */
   public static List<Item> All(int type) {
     if (uia == null) uia = (IUia)new Uia();
     IEl root, page; uia.FromHandle(win, out root); ICond c; uia.PropCond(30003, 50030, out c); root.FindFirst(4, c, out page); if (page != null) root = page; // a janela repete a página dezenas de vezes
      uia.PropCond(30003, 50000 + type, out c); IArr a; root.FindAll(4, c, out a); int n; a.Length(out n);
     var list = new List<Item>(); var seen = new HashSet<string>();
-    for (int i = 0; i < n; i++) { try { IEl e; a.Get(i, out e); object v; e.GetProp(30005, out v); var name = v as string; if (string.IsNullOrWhiteSpace(name)) continue; object b; e.GetProp(30001, out b); var q = b as double[]; var r = new RECT(); if (q != null && q.Length == 4) { r.l = (int)q[0]; r.t = (int)q[1]; r.r = (int)(q[0] + q[2]); r.b = (int)(q[1] + q[3]); } name = Regex.Replace(name, "[\\u200e\\u200f\\u202a-\\u202e\\\\s]+", " ").Trim(); if (seen.Add(name + r.l + "," + r.t)) list.Add(new Item { e = e, nome = name, r = r }); } catch { } }
+    for (int i = 0; i < n; i++) { try { IEl e; a.Get(i, out e); object v; e.GetProp(30005, out v); var name = v as string; if (string.IsNullOrWhiteSpace(name)) { if (type != 4) continue; name = ""; } object b; e.GetProp(30001, out b); var q = b as double[]; var r = new RECT(); if (q != null && q.Length == 4) { r.l = (int)q[0]; r.t = (int)q[1]; r.r = (int)(q[0] + q[2]); r.b = (int)(q[1] + q[3]); } name = Regex.Replace(name, "[\\u200e\\u200f\\u202a-\\u202e\\\\s]+", " ").Trim(); if (seen.Add(name + r.l + "," + r.t)) list.Add(new Item { e = e, nome = name, r = r }); } catch { } }
     return list;
   }
   public static Item First(int type, string pattern, int minLeft) { foreach (var i in All(type)) if (i.r.r > i.r.l && i.r.l >= minLeft && Regex.IsMatch(i.nome, pattern, RegexOptions.IgnoreCase)) return i; return null; }
   public static Item Wait(int type, string pattern, int minLeft, int ms) { var end = DateTime.Now.AddMilliseconds(ms); do { var i = First(type, pattern, minLeft); if (i != null) return i; Thread.Sleep(300); } while (DateTime.Now < end); return null; }
   public static void Focus(Item i) { i.e.SetFocus(); }
+  public static string Value(Item i) { try { object v; i.e.GetProp(30045, out v); return Regex.Replace((v as string) ?? "", "[\\\\u200b-\\\\u200f\\\\ufeff\\\\s]+", " ").Trim(); } catch { return ""; } }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  public static void Aware() { SetProcessDPIAware(); }
+  /** Só clica se o ponto for mesmo desta janela; devolve o mouse para onde estava. */
+  public static bool Click(Item i) {
+    var p = new POINT { x = (i.r.l + i.r.r) / 2, y = (i.r.t + i.r.b) / 2 };
+    var top = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(top, out pid);
+    if (top != win && !kids.Contains(pid)) return false;
+    POINT old; GetCursorPos(out old); SetCursorPos(p.x, p.y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(60); SetCursorPos(old.x, old.y); return true;
+  }
+  /** Escreve em um campo e confere que o texto entrou. */
+  public static bool Fill(Item i, string text) {
+    var want = Regex.Replace(text, "\\\\s+", " ").Trim();
+    for (int n = 0; n < 2; n++) {
+      Focus(i); if (n == 1 && !Click(i)) return false;
+      Thread.Sleep(250); Ctrl(0x41); Type(text);
+      for (int k = 0; k < 6; k++) { Thread.Sleep(150); if (Value(i) == want) return true; }
+    }
+    return false;
+  }
+  /** Título de cada linha da lista: a célula com o começo do texto da linha, sem o horário no fim. */
+  public static List<Item> Chats() {
+    var all = All(29); var list = new List<Item>();
+    foreach (var i in all) foreach (var j in all) {
+      if (i == j || !j.nome.StartsWith(i.nome) || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t)) continue;
+      var name = Regex.Replace(i.nome, " (\\\\d{1,2}:\\\\d{2}|\\\\d{1,2}/\\\\d{1,2}/\\\\d{2,4}|[Oo]ntem|[Hh]oje|[Aa]gora|(segunda|ter\u00e7a|quarta|quinta|sexta)-feira|s\u00e1bado|domingo)$", "");
+      if (name.Length <= 80) list.Add(new Item { e = j.e, nome = name, r = i.r }); break;
+    }
+    return list;
+  }
   public static bool Press(Item i) {
     object p; try { i.e.GetPattern(10000, out p); if (p != null) { ((IInvoke)p).Invoke(); return true; } } catch { }
     try { i.e.GetPattern(10018, out p); if (p != null) { ((ILegacy)p).DoDefaultAction(); return true; } } catch { }
@@ -84,7 +121,7 @@ public static class C {
   }
 } }
 '@;
-$o=ConvertFrom-Json $env:JARVIS_CONVERSA; $c=[JarvisConversa.C];
+$o=ConvertFrom-Json $env:JARVIS_CONVERSA; $c=[JarvisConversa.C]; $c::Aware();
 function Sair($estado,$mais) { $r=@{ estado=$estado }; if ($mais) { $r+=$mais }; ConvertTo-Json -Compress -Depth 4 $r; exit }
 function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -replace '[^a-z0-9]+',' ').Trim() }
 `;
@@ -98,23 +135,34 @@ if (!$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass')) {
 }
 Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c::Pid()) AND Name='msedgewebview2.exe'" | ForEach-Object { $c::Kid($_.ProcessId) }
 if (!$c::Front()) { Sair 'foco' }
-$busca=$c::Wait(4,'^(Pesquisar|Search|Buscar)',-99999,20000); if (!$busca) { Sair 'sem-login' }
-$c::Focus($busca); Start-Sleep -Milliseconds 150; $c::Ctrl(0x41); $c::Type($o.nome); Start-Sleep -Milliseconds 1300;
-$quer=Simples $o.nome; $achados=@($c::All(26) | Where-Object { $_.r.r -gt $_.r.l -and $_.nome.Length -le 80 -and (" $(Simples $_.nome) ").Contains(" $quer") });
+$busca=$null; for ($i=0; $i -lt 60 -and !$busca; $i++) { if ($i) { Start-Sleep -Milliseconds 300 }; $lista=$c::First(0,'^(Nova conversa|New chat)',-99999)
+  if ($lista) { $busca=$c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -lt $lista.r.l -and $_.r.t -ge $lista.r.t } | Sort-Object { $_.r.t } | Select-Object -First 1 } }
+if (!$busca) { Sair 'sem-login' }
+function Limpa { $c::Focus($busca); $c::Ctrl(0x41); $c::Key(0x2E); $c::Key(0x1B) }
 if ($o.op -eq 'buscar') {
-  $nomes=@($achados | ForEach-Object { $_.nome } | Select-Object -Unique -First 6); $c::Focus($busca); $c::Key(0x1B); Sair 'ok' @{ nomes=$nomes }
+  $nomes=@(); foreach ($termo in $o.termos) { if (!$c::Fill($busca,$termo)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300; $nomes+=@($c::Chats() | ForEach-Object { $_.nome }) }
+  Limpa; Sair 'ok' @{ nomes=@($nomes | Select-Object -Unique -First 80) }
 }
-$alvo=$achados | Where-Object { $_.nome -ceq $o.nome } | Select-Object -First 1; if (!$alvo) { $c::Focus($busca); $c::Key(0x1B); Sair 'sumiu' }
-if (!$c::Press($alvo)) { Sair 'nao-clicou' }
-$campo=$c::Wait(4,'^(Digite|Escreva|Mensagem|Type|Message)',-99999,6000); if (!$campo) { Sair 'sem-campo' }
-$certo=$false; for ($i=0; $i -lt 10 -and !$certo; $i++) {
-  $campo=$c::First(4,'^(Digite|Escreva|Mensagem|Type|Message)',-99999);
-  if ($campo) { $certo=(Simples $campo.nome).EndsWith(' ' + (Simples $o.nome)) -or [bool]($c::All(26) + $c::All(0) + $c::All(20) | Where-Object { $_.nome -ceq $o.nome -and $_.r.l -ge ($campo.r.l - 160) -and $_.r.b -lt $campo.r.t } | Select-Object -First 1) }
-  if (!$certo) { Start-Sleep -Milliseconds 300 }
+if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300;
+$alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }); if (!$alvo) { Limpa; Sair 'sumiu' }
+if ($alvo.Count -gt 1) { Limpa; Sair 'repetido' }
+$alvo=$alvo[0];
+function Campo { $c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -ge $busca.r.r } | Sort-Object { -$_.r.t } | Select-Object -First 1 }
+function Certo { $f=Campo; if (!$f) { return $null }
+  if ((Simples $f.nome) -match '( para| to| message) ' ) { if ((Simples $f.nome).EndsWith(' ' + (Simples $o.nome))) { return $f } else { return $null } }
+  $topo=@($c::All(0) + $c::All(20) + $c::All(26) | Where-Object { $_.nome -ceq $o.nome -and $_.r.l -ge ($busca.r.r) -and $_.r.b -lt $f.r.t }); if ($topo) { return $f } }
+$campo=$null;
+foreach ($jeito in 0,1) {
+  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
+  for ($i=0; $i -lt 8 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
+  if ($campo) { break }
 }
-if (!$certo) { Sair 'outra-conversa' }
+if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
+Limpa
 if ($o.op -eq 'abrir') { Sair 'ok' }
-if ($o.op -eq 'enviar') { $c::Focus($campo); Start-Sleep -Milliseconds 200; $c::Ctrl(0x41); $c::Type($o.texto); Start-Sleep -Milliseconds 250; if (!$o.ensaio) { $c::Key(0x0D) }; Sair 'ok' }
+if ($o.op -eq 'enviar') { if ($c::Value($campo)) { Sair 'rascunho' }
+  if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { Sair 'ok' }
+  $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and $c::Value($f) -ne $o.texto) { Sair 'ok' } }; Sair 'nao-confirmou' }
 if ($o.op -eq 'ligar') {
   $tipo= if ($o.video) { 'v[ií]deo|video' } else { 'voz|voice|[áa]udio' }; $esq=$campo.r.l - 160;
   $botao=$c::First(0,"(liga|chama|call|inici).*($tipo)|^($tipo)",$esq);
@@ -149,7 +197,7 @@ if ($o.op -eq 'ligar') { if ($o.ensaio) { Sair 'ok' }; $c::Ctrl(0xDE); Sair 'ok'
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'abrir'|'enviar'|'ligar'|'ajustes', nome?: string, texto?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'abrir'|'enviar'|'ligar'|'ajustes', nome?: string, termos?: string[], texto?: string, video?: boolean, ensaio?: boolean }} order
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[] }>}
  */

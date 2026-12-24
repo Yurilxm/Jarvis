@@ -1,4 +1,5 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { soundKey } from '../workspace/mention.js';
 import { driveChat } from './chat-window.js';
 
 /**
@@ -76,12 +77,35 @@ function closest(options, said) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** "Felipe" falado pode ser Fellipe, Filipe ou Phelipe: compara pelo som, palavra por palavra. */
+const sounds = (name) => normalize(name).split(' ').map((w) => soundKey(w).replace(/i/g, 'e').replace(/k(?=t)/g, '')).filter(Boolean);
+export function similarNames(names, said) {
+  const want = sounds(said);
+  const hits = [...new Set(names)].filter((n) => {
+    const words = sounds(n);
+    return want.length && words.some((_, i) => want.every((w, k) => words[i + k] === w));
+  });
+  const best = [(n) => normalize(n) === normalize(said), (n) => sounds(n).join(' ') === want.join(' ')].map((ok) => hits.filter(ok)).find((l) => l.length);
+  return { hits: hits.slice(0, 6), best: best?.length === 1 ? best[0] : null };
+}
+/** O programa só busca pela escrita: começos curtos trazem as outras grafias. */
+const ALSO = { f: 'ph', c: 'k', k: 'c', v: 'w', w: 'v', i: 'y', y: 'i', t: 'th', s: 'z', z: 's', j: 'g', g: 'j', e: 'he', h: '' };
+export function spellings(name) {
+  const [first] = name.trim().split(/\s+/);
+  const start = first.slice(0, 2);
+  const other = ALSO[normalize(first)[0]];
+  return [start, ...(other === undefined ? [] : [other + first.slice(1, 2)])];
+}
+
 const PROBLEM = {
   'sem-programa': (a) => `O ${a} não está instalado neste computador.`,
   'nao-abriu': (a) => `O ${a} demorou para abrir. Peça de novo em instantes.`,
   'sem-login': (a) => `O ${a} abriu, mas não achei suas conversas. Veja se ele está conectado à sua conta.`,
   foco: (a) => `Outra janela ficou na frente do ${a}, então parei para não escrever no lugar errado. Peça de novo sem mexer no computador.`,
   'outra-conversa': () => 'A conversa que abriu não é a que você pediu, então não fiz nada.',
+  repetido: (a, n) => `Há mais de uma conversa chamada ${n}. Para não errar, abra a certa você.`,
+  rascunho: (a, n) => `Já há um texto começado na conversa com ${n}. Não mexi nele e não enviei nada.`,
+  'nao-confirmou': (a, n) => `Mandei para ${n}, mas não consegui confirmar se saiu. Dê uma olhada na conversa.`,
   sumiu: () => 'Não achei mais essa conversa. Peça de novo.',
   'nao-achou': (a, n) => `Não achei ${n} no ${a}.`,
   'sem-botao': (a, n) => `Abri a conversa com ${n}, mas não achei o botão de ligar. Clique nele, por favor.`,
@@ -105,16 +129,20 @@ export async function runChat(r, { confirmed = false, drive = driveChat, windows
   if (!confirmed) {
     let { nome } = r;
     if (!r.certo || r.app === 'discord') {
-      const res = await drive(r.app, { op: 'buscar', nome });
+      let res = await drive(r.app, { op: 'buscar', nome, termos: [nome] });
       if (res.estado !== 'ok') return failed(res);
-      const names = res.nomes ?? [];
+      let { hits: names, best } = r.app === 'discord' ? { hits: res.nomes ?? [], best: null } : similarNames(res.nomes ?? [], nome);
+      if (!names.length && r.app === 'whatsapp') {
+        res = await drive(r.app, { op: 'buscar', nome, termos: spellings(nome) });
+        if (res.estado !== 'ok') return failed(res);
+        ({ hits: names, best } = similarNames(res.nomes ?? [], nome));
+      }
       if (!names.length) return { fala: `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
-      const exact = names.filter((n) => normalize(n) === normalize(nome));
-      if (names.length > 1 && exact.length !== 1) {
+      if (names.length > 1 && !best) {
         waiting = { at: now(), falta: 'quem', pedido: r, opcoes: names };
         return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles?` };
       }
-      [nome] = exact.length === 1 ? exact : names;
+      nome = best ?? names[0];
     }
     const pedido = { ...r, nome, certo: true };
     if (r.acao === 'ligar') return { pergunta: `Faço uma chamada de ${r.video ? 'vídeo' : 'voz'} para ${nome} no ${app}?`, pedido };
