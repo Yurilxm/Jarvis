@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
-import { GEMINI_DAILY_LIMIT, GEMINI_WARNING_THRESHOLD } from '../config/env.js';
+import { GEMINI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_WARNING_THRESHOLD } from '../config/env.js';
 
 const USAGE_DIR = path.join(os.homedir(), '.jarvis');
 const USAGE_PATH = path.join(USAGE_DIR, 'gemini-usage.json');
@@ -60,10 +60,17 @@ export async function checkUsage() {
 /**
  * Incrementa o contador de uso em +1.
  * Chame APENAS após uma requisição bem-sucedida.
+ * @param {string} [model]
  * @returns {Promise<{ warning: string|null }>}
  */
-export async function incrementUsage() {
+export async function incrementUsage(model = GEMINI_MODEL) {
   const usage = await readUsage();
+  // A cota do Gemini é por modelo: o leve, da voz, não gasta a do principal.
+  if (model !== GEMINI_MODEL) {
+    usage.outros = { ...usage.outros, [model]: (usage.outros?.[model] ?? 0) + 1 };
+    await writeUsage(usage);
+    return { warning: null };
+  }
   usage.count++;
   await writeUsage(usage);
   return { warning: buildWarning(usage.count) };

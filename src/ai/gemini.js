@@ -48,7 +48,7 @@ function formatErrorMessage(status, bodyText) {
 export async function generateWithGeminiParts(parts, opts = {}) {
   const { model = GEMINI_MODEL, generationConfig, signal, timeoutMs = REQUEST_TIMEOUT_MS, retries = MAX_RETRIES } = opts;
   const timeoutAttempts = Math.min(retries, MAX_TIMEOUT_ATTEMPTS);
-  const before = await checkUsage();
+  const before = model === GEMINI_MODEL ? await checkUsage() : {};
   if (before.warning) {
     warn(before.warning);
   }
@@ -79,7 +79,7 @@ export async function generateWithGeminiParts(parts, opts = {}) {
           throw new Error('Resposta da Gemini não contém texto válido');
         }
 
-        const after = await incrementUsage();
+        const after = await incrementUsage(model);
         if (after.warning) {
           warn(after.warning);
         }

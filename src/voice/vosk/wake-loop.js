@@ -30,7 +30,7 @@ import { buildGreeting } from "../greeting.js";
 import { createVoskListener } from "./listener.js";
 import { createMicrophone, createRecognizer } from "../supervisor.js";
 import { VoiceSession } from "../session.js";
-import { isAssistantEnabled } from "../assistant.js";
+import { describeProviders, isAssistantEnabled } from "../assistant.js";
 import { WakeSpotter, attachSpotter, findSpotterModel, SPOTTER_PROMPT } from "../spotter.js";
 import { getLastProjectPath } from "../../config/preferences.js";
 import { printBox, info, warn, dim, blank, chalk, muted } from "../../ui.js";
@@ -121,7 +121,7 @@ export async function runVoskWakeLoop(opts = {}) {
   const sessionSeconds = Math.round((cfg.sessionTimeoutMs ?? 30000) / 1000);
   printBox(
     chalk.bold("Engine") + "       " + (useSpotter ? "Vosk + Whisper" : "Vosk") + " (local, sem API)\n" +
-    chalk.bold("IA") + "           " + (isAssistantEnabled(cfg) ? "Gemini, só o texto das frases fora da lista" : muted("desligada")) + "\n" +
+    chalk.bold("IA") + "           " + (isAssistantEnabled(cfg) ? describeProviders(cfg) + ". Só texto" : muted("desligada")) + "\n" +
     chalk.bold("Wake word") + "    jarvis\n" +
     chalk.bold("Python") + "       " + voskDeps.python.python.label + "\n" +
     chalk.bold("Modelo") + "       " + path.basename(voskDeps.model.path) + "\n" +

@@ -1,10 +1,11 @@
-import { describe, test, expect, jest, beforeAll, afterAll } from '@jest/globals';
+import { describe, test, expect, jest, beforeAll, afterAll, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 let home;
 let assistant;
+let providers;
 let handlers;
 let session;
 const oldDir = process.env.JARVIS_DEV_DIR;
@@ -14,6 +15,7 @@ beforeAll(async () => {
   process.env.JARVIS_DEV_DIR = home;
   jest.spyOn(console, 'log').mockImplementation(() => {});
   assistant = await import('../../src/voice/assistant.js');
+  providers = await import('../../src/voice/assistant-providers.js');
   handlers = await import('../../src/voice/handlers.js');
   session = await import('../../src/voice/session.js');
 });
@@ -24,19 +26,89 @@ afterAll(() => {
   jest.restoreAllMocks();
 });
 
+afterEach(() => { assistant.forgetTurns(); providers.resetProviders(); });
+const fake = (generate, id = 'fake') => [{ id, label: id, generate }];
 const parse = (o, opts) => assistant.parseAssistantReply(JSON.stringify(o), opts);
 
 describe('o que sai do computador', () => {
-  test('só a frase atual e o catálogo, sem segredos', async () => {
+  test('só o texto falado e o catálogo, sem segredos nem projeto', async () => {
     const generate = jest.fn(async () => '{"tipo":"nada"}');
-    await assistant.interpretWithAI('minha chave é ghp_abcdefghijklmnopqrstuvwxyz0123456789 guarda aí', { projectKey: 'SIGILO', generate });
-    const [parts, opts] = generate.mock.calls[0];
-    expect(parts).toHaveLength(1);
-    expect(Object.keys(parts[0])).toEqual(['text']); // nada de inlineData (áudio)
-    expect(parts[0].text).toContain('minha chave');
-    expect(parts[0].text).not.toContain('ghp_abcdef');
-    expect(parts[0].text).not.toContain('SIGILO');
-    expect(opts).toMatchObject({ retries: 1, generationConfig: { responseMimeType: 'application/json' } });
+    await assistant.interpretWithAI('minha chave é ghp_abcdefghijklmnopqrstuvwxyz0123456789 guarda aí', { projectKey: 'SIGILO', providers: fake(generate) });
+    const [prompt] = generate.mock.calls[0];
+    expect(typeof prompt).toBe('string'); // nada de áudio
+    expect(prompt).toContain('minha chave');
+    expect(prompt).not.toMatch(/ghp_abcdef|SIGILO/);
+  });
+
+  test('de um comando pronto fica só o nome, nunca a frase nem o resultado', async () => {
+    await handlers.handleText('status do projeto', { execute: true, hasTerminal: false, speak: async () => {}, run: async () => ({ code: 0, lines: ['Branch segredo-interno'] }) });
+    const generate = jest.fn(async () => '{"tipo":"nada"}');
+    await assistant.interpretWithAI('e agora o que eu faço', { providers: fake(generate) });
+    expect(generate.mock.calls[0][0]).toContain('[Status do repositório atual]');
+    expect(generate.mock.calls[0][0]).not.toMatch(/segredo-interno|status do projeto/);
+  });
+});
+
+describe('conversa', () => {
+  const answer = (texto) => JSON.stringify({ tipo: 'resposta', texto });
+  const search = JSON.stringify({ tipo: 'pesquisa', texto: 'dia de Vênus' });
+
+  test('pergunta de continuação leva o assunto anterior', async () => {
+    const generate = jest.fn(async () => answer('Porque Vênus gira devagar.'));
+    await assistant.interpretWithAI('Como assim o dia de Vênus é mais longo que o ano?', { providers: fake(generate) });
+    await assistant.interpretWithAI('Você pode me falar o porquê?', { providers: fake(generate) });
+    expect(generate.mock.calls[1][0]).toContain('dia de Vênus');
+    expect(generate.mock.calls[1][0]).toContain('gira devagar');
+    await assistant.interpretWithAI('e isso?', { providers: fake(generate), cfg: { aiMemory: false } });
+    expect(generate.mock.calls[2][0]).not.toContain('gira devagar');
+  });
+
+  test('a memória expira e é curta', () => {
+    for (let i = 0; i < 5; i++) assistant.rememberTurn({ voce: 'v' + i, jarvis: 'j' }, 1000);
+    expect(assistant.recentTurns(2000).map((t) => t.voce)).toEqual(['v2', 'v3', 'v4']);
+    expect(assistant.recentTurns(1000 + 6 * 60 * 1000)).toEqual([]);
+  });
+
+  test('"por que" respondido com pesquisa é refeito como explicação', async () => {
+    const generate = jest.fn(async (prompt) => (/obrigatoriamente/.test(prompt) ? answer('Vênus gira muito devagar.') : search));
+    const r = await assistant.interpretWithAI('Por que o dia de Vênus é mais longo que o ano?', { providers: fake(generate) });
+    expect(r.answer).toBe('Vênus gira muito devagar.');
+  });
+
+  test('o que muda com o tempo continua sendo pesquisa', async () => {
+    const generate = jest.fn(async () => search);
+    expect((await assistant.interpretWithAI('por que o dólar subiu hoje', { providers: fake(generate) })).match.intent).toBe('web-search');
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provedores', () => {
+  const ok = '{"tipo":"resposta","texto":"Oi!"}';
+
+  test('servidor local fora: usa o próximo, e não insiste no que caiu', async () => {
+    const down = jest.fn(async () => { throw new Error('ECONNREFUSED'); });
+    const up = jest.fn(async () => ok);
+    const list = [...fake(down, 'local'), ...fake(up, 'gemini')];
+    for (let i = 0; i < 3; i++) expect(await assistant.interpretWithAI('oi tudo bem', { providers: list })).toMatchObject({ answer: 'Oi!', provider: 'gemini' });
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  test('todos fora: erro; cota: aviso claro', async () => {
+    expect(await assistant.interpretWithAI('oi tudo bem', { providers: fake(async () => { throw new Error('sem rede'); }) })).toEqual({ error: 'sem rede' });
+    providers.resetProviders();
+    const quota = fake(async () => { throw Object.assign(new Error('cota'), { status: 429 }); });
+    expect((await assistant.interpretWithAI('oi tudo bem', { providers: quota })).answer).toMatch(/limite de uso/);
+  });
+
+  test('ordem configurável; sem servidor local configurado, só Gemini', () => {
+    const ids = (cfg) => providers.listProviders(cfg).map((p) => p.id.split(':')[0]);
+    expect(new Set(ids())).toEqual(new Set(['gemini']));
+    process.env.JARVIS_AI_BASE_URL = 'http://127.0.0.1:9/v1';
+    try {
+      expect(ids()[0]).toBe('local');
+      expect(ids({ aiProviders: ['local'] })).toEqual(['local']);
+      expect(ids({ aiProviders: ['gemini', 'local', '__proto__'] }).at(-1)).toBe('local');
+    } finally { delete process.env.JARVIS_AI_BASE_URL; }
   });
 });
 
@@ -113,22 +185,6 @@ describe('execução', () => {
     fs.rmSync(path.join(home, 'voice.json'));
     expect(r.interpret).not.toHaveBeenCalled();
   });
-});
-
-test('modelo rápido fora do ar: tenta o principal; os dois fora: diz que falhou', async () => {
-  const generate = jest.fn(async (_p, { model }) => {
-    if (/lite/.test(model)) throw Object.assign(new Error('sobrecarga'), { status: 503 });
-    return '{"tipo":"resposta","texto":"Oi!"}';
-  });
-  expect(await assistant.interpretWithAI('oi tudo bem', { generate })).toEqual({ answer: 'Oi!' });
-  expect(await assistant.interpretWithAI('oi tudo bem', { generate: async () => { throw new Error('sem rede'); } })).toEqual({ error: 'sem rede' });
-});
-
-test('cota esgotada: avisa uma vez e para de insistir', async () => {
-  const generate = jest.fn(async () => { throw Object.assign(new Error('cota'), { status: 429 }); });
-  expect((await assistant.interpretWithAI('oi tudo bem', { generate })).answer).toMatch(/limite de uso/);
-  expect(await assistant.interpretWithAI('oi tudo bem', { generate })).toHaveProperty('error');
-  expect(generate).toHaveBeenCalledTimes(2); // um por modelo
 });
 
 test.each([

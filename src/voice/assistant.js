@@ -1,25 +1,24 @@
-import { GEMINI_API_KEY, GEMINI_MODEL } from '../config/env.js';
-import { generateWithGeminiParts } from '../ai/gemini.js';
+import { askProviders, listProviders } from './assistant-providers.js';
 import { sanitizeText } from '../contexto/sanitize.js';
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from './intents.js';
+import { normalize } from './intentMatcher.js';
 
 /**
  * Interpretação por IA quando nenhuma frase pronta serve.
  *
- * Privacidade: sai do computador só o texto da frase atual, junto com o
- * catálogo fixo de comandos. Não vão áudio, e-mails, resultados de comandos,
- * nome do projeto nem frases anteriores.
+ * Privacidade: vai para a IA só o texto falado, com o catálogo fixo de
+ * comandos. Para entender "e por quê?", vão também as últimas trocas dos
+ * minutos recentes: frases que já tinham ido para a IA e o que ela respondeu.
+ * Não vão áudio, e-mails, resultados de comandos nem nome do projeto.
  *
  * Segurança: a IA escolhe um item do catálogo, nunca monta um comando. O
  * argumento é validado aqui, e só o que está em READ_ONLY roda sem perguntar.
  */
 
 const MAX_TEXT = 500;
-const MAX_ANSWER = 400;
-const TIMEOUT_MS = 6000;
-/** Responde em cerca de 1 s. O modelo principal, mais lento, fica de reserva. */
-const FAST_MODEL = 'gemini-flash-lite-latest';
-const QUOTA_PAUSE_MS = 10 * 60 * 1000;
+const MAX_ANSWER = 900;
+const MEMORY_TURNS = 3;
+const MEMORY_MS = 5 * 60 * 1000;
 
 /** O que a IA pode executar direto. Item novo no catálogo pede confirmação até entrar aqui. */
 const READ_ONLY = new Set([
@@ -57,18 +56,53 @@ const SCHEMA = {
   propertyOrdering: ['tipo', 'comando', 'argumento', 'texto'],
 };
 
-/** @param {string} text */
-export function buildAssistantPrompt(text) {
+// ─── Memória curta ────────────────────────────────────────────────────
+
+let memory = [];
+
+/** Guarda uma troca, só na memória do processo. */
+export function rememberTurn(turn, now = Date.now()) {
+  memory = [...memory, { ...turn, at: now }].slice(-MEMORY_TURNS);
+}
+
+/** @returns {{ voce?: string, jarvis: string }[]} */
+export function recentTurns(now = Date.now()) {
+  memory = memory.filter((t) => now - t.at < MEMORY_MS);
+  return memory.map(({ voce, jarvis }) => ({ ...(voce ? { voce } : {}), jarvis }));
+}
+
+export const forgetTurns = () => { memory = []; };
+
+// ─── Pedido ───────────────────────────────────────────────────────────
+
+/** "Por que...", "como assim", "me explica": quer ouvir a resposta. */
+const EXPLAIN = /\b(por ?que|o porque|porque sera|como assim|explic\w*|o que (e|sao|significa)|qual (e )?a diferenca|como funciona|me (conta|ensina))\b/;
+const WANTS_WEB = /\b(google|internet|pesquis\w*|busca\w*|procur\w*|noticias?|cotacao|preco|clima|temperatura|placar|agora|hoje)\b/;
+
+/** @param {string} text @returns {boolean} */
+export function wantsExplanation(text) {
+  const t = normalize(text);
+  return EXPLAIN.test(t) && !WANTS_WEB.test(t);
+}
+
+/**
+ * @param {string} text
+ * @param {{ turns?: object[], answerOnly?: boolean }} [opts]
+ */
+export function buildAssistantPrompt(text, { turns = [], answerOnly = false } = {}) {
   const list = [...CATALOG.values()].map((i) => `- ${i.id}: ${i.description}${ARG_HINT[i.arg] ?? ''}`).join('\n');
   return `Você é o Jarvis, assistente pessoal de um desenvolvedor brasileiro. A frase abaixo foi falada em voz alta e transcrita automaticamente, então pode ter palavras trocadas.
 
 Escolha UMA opção e responda em JSON:
 - "comando": a pessoa pediu algo da lista. Preencha "comando" com o id exato e "argumento" se a lista pedir.
-- "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. Conhecimento geral você mesmo responde. "texto" é o que pesquisar no Google.
-- "resposta": conversa, dúvida geral ou pergunta sobre o que você faz. "texto" é a resposta em português, em até duas frases curtas, sem formatação, porque será lida em voz alta.
+- "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. "texto" é o que pesquisar no Google.
+- "resposta": conversa, curiosidade, conhecimento geral de qualquer assunto, explicação ou pergunta sobre o que você faz. "texto" é a resposta em português falado, sem formatação, porque será lida em voz alta: uma ou duas frases para conversa, até cinco para explicar algo.
 - "nada": frase sem sentido ou que não foi dirigida a você.
 
 Regras:
+- "Por que", "como assim", "me explica", "o que é": use "resposta" e explique você mesmo. Não mande pesquisar o que você sabe.
+- Se a frase continuar a conversa recente ("e por quê?", "me fala mais"), responda sobre aquele assunto.
+- O campo "tipo" vem primeiro no JSON, com os campos "comando", "argumento" e "texto".
 - Campo que não se aplica fica "".
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
@@ -78,7 +112,7 @@ Regras:
 Comandos:
 ${list}
 
-Frase: ${JSON.stringify(text)}`;
+${turns.length ? `Conversa recente, só para contexto:\n${turns.map((t) => JSON.stringify(t)).join('\n')}\n\n` : ''}${answerOnly ? 'Nesta frase a pessoa quer uma explicação: use obrigatoriamente "resposta".\n\n' : ''}Frase: ${JSON.stringify(text)}`;
 }
 
 function buildArgument(kind, value, projectKey) {
@@ -105,7 +139,8 @@ const plain = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f*_`#]+/g, 
 export function parseAssistantReply(raw, { projectKey } = {}) {
   let data;
   try {
-    data = JSON.parse(raw);
+    // Modelos locais às vezes cercam o JSON com texto ou crases
+    data = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? raw);
   } catch {
     return null;
   }
@@ -133,35 +168,37 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
   return { match };
 }
 
-let quotaUntil = 0;
+export const isAssistantEnabled = (cfg) => cfg.aiFallback !== false && listProviders(cfg).length > 0;
 
-export const isAssistantEnabled = (cfg) => cfg.aiFallback !== false && Boolean(GEMINI_API_KEY);
+/** @returns {string} para mostrar na tela, na ordem de uso */
+export const describeProviders = (cfg) => (isAssistantEnabled(cfg) ? listProviders(cfg).map((p) => p.label).join(', depois ') : 'desligada');
 
 /**
  * @param {string} text - frase transcrita
- * @param {{ projectKey?: string, signal?: AbortSignal, model?: string, generate?: typeof generateWithGeminiParts }} [opts]
- * @returns {Promise<{ match: object }|{ answer: string }|{ error: string }|null>} null se a IA não ajudou
+ * @param {{ projectKey?: string, signal?: AbortSignal, cfg?: object, providers?: object[] }} [opts]
+ * @returns {Promise<({ match: object }|{ answer: string }|{ error: string }) & { provider?: string }|null>} null se a IA não ajudou
  */
-export async function interpretWithAI(text, { projectKey, signal, model = FAST_MODEL, generate = generateWithGeminiParts } = {}) {
-  if (Date.now() < quotaUntil) return { error: 'limite de uso atingido' };
+export async function interpretWithAI(text, { projectKey, signal, cfg = {}, providers = listProviders(cfg) } = {}) {
   const safe = sanitizeText(String(text).slice(0, MAX_TEXT)).text;
-  let lastError;
-  for (const name of new Set([model, GEMINI_MODEL])) {
-    try {
-      const raw = await generate([{ text: buildAssistantPrompt(safe) }], {
-        model: name,
-        signal,
-        timeoutMs: TIMEOUT_MS,
-        retries: 1,
-        generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
-      });
-      return parseAssistantReply(raw, { projectKey });
-    } catch (err) {
-      if (signal?.aborted) return null;
-      lastError = err;
+  const turns = cfg.aiMemory === false ? [] : recentTurns();
+  const ask = async (answerOnly) => {
+    const { text: raw, provider } = await askProviders(providers, buildAssistantPrompt(safe, { turns, answerOnly }), { schema: SCHEMA, signal });
+    return { reply: parseAssistantReply(raw, { projectKey }), provider };
+  };
+
+  try {
+    let { reply, provider } = await ask(false);
+    // O modelo leve às vezes manda pesquisar o que ele mesmo sabe explicar.
+    if (reply?.match?.intent === 'web-search' && wantsExplanation(safe)) {
+      const again = await ask(true).catch(() => null);
+      if (again?.reply?.answer) ({ reply, provider } = again);
     }
+    if (!reply) return null;
+    rememberTurn({ voce: safe, jarvis: reply.answer ?? `[${reply.match.description}${reply.match.arg ? `: ${reply.match.arg}` : ''}]` });
+    return { ...reply, provider };
+  } catch (err) {
+    if (signal?.aborted) return null;
+    if (err.quota) return { answer: 'O limite de uso da IA acabou por enquanto. Os comandos prontos continuam funcionando.' };
+    return { error: err.message };
   }
-  if (lastError.status !== 429) return { error: lastError.message };
-  quotaUntil = Date.now() + QUOTA_PAUSE_MS;
-  return { answer: 'O limite de uso da IA acabou por enquanto. Os comandos prontos continuam funcionando.' };
 }

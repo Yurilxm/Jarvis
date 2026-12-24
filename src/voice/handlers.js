@@ -16,7 +16,7 @@ import { describeResult, extractListItems } from "./tts-summaries.js";
 import { getProjectConfig } from "../config/project.js";
 import { copyToClipboard } from "../transcribe/clipboard.js";
 import { openUrl } from "./open-url.js";
-import { interpretWithAI, isAssistantEnabled, needsConfirmation } from "./assistant.js";
+import { interpretWithAI, isAssistantEnabled, needsConfirmation, rememberTurn } from "./assistant.js";
 import {
   printBox,
   info,
@@ -284,12 +284,13 @@ export async function handleText(text, opts = {}) {
   // fica de reserva para quando ela não estiver disponível.
   const guessed = !match.intent || match.matchedBy === "keyword";
   if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(cfg)) {
-    dim("[voz] Frase fora da lista: enviando só o texto ao Gemini...");
-    const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, model: cfg.aiModel });
+    dim("[voz] Frase fora da lista: enviando só o texto para a IA...");
+    const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, cfg });
     if (opts.signal?.aborted) return { action: "cancelled" };
     if (reply?.answer) {
       info("Jarvis (IA): " + reply.answer);
-      await speak(reply.answer, { maxChars: 500 });
+      if (reply.provider) dim("[voz] Respondido por: " + reply.provider);
+      await speak(reply.answer, { maxChars: 1000 });
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.match) match = reply.match;
@@ -307,6 +308,9 @@ export async function handleText(text, opts = {}) {
     // Uma palavra solta costuma ser ruído; duas ou mais, alguém falando com ele.
     return { action: tokenize(text).length >= 2 ? "unknown" : "none" };
   }
+
+  // Para "e as do Caio?" fazer sentido. Vai só o nome do comando, não a frase.
+  if (match.matchedBy !== "ai") rememberTurn({ jarvis: `[${match.description || match.intent}]` });
 
   printBox(
     chalk.bold("Intent") + "       " + match.intent + "\n" +

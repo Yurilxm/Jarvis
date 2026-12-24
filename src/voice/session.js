@@ -10,7 +10,7 @@ const POLL_MS = 500;
 const HEARTBEAT_MS = 5000;
 const SPEECH_TAIL_MS = 300;
 const DEFAULT_SESSION_TIMEOUT_MS = 30000;
-const DEFAULT_COMMAND_MAX_MS = 12000;
+const DEFAULT_COMMAND_MAX_MS = 25000; // 12 s cortava perguntas no meio
 const MAX_EMPTY_TURNS = 3;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

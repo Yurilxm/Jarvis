@@ -322,6 +322,11 @@ export function matchIntent(rawText, opts = {}) {
     // Só com frase do catálogo: por palavra solta, "paredes brancas" viraria branches.
     if (second.intent && !/keyword|name/.test(second.matchedBy)) return { ...second, matchedBy: 'corrected' };
   }
+  // "Já fiz, desliga": despedida curta que termina com a ordem
+  const words = normalize(rawText).split(' ');
+  if (words.length <= 4 && /^(desliga|desligar|encerra|encerrar)$/.test(words.at(-1)) && !/\b(nao|nunca)\b/.test(words.join(' '))) {
+    return { ...matchText('desligar', opts), matchedBy: 'near' };
+  }
   return matchNearPhrase(corrected) ?? direct;
 }
 
