@@ -180,6 +180,14 @@ async function main() {
     const mode = hasIA ? 'ia' : (hasLocal ? 'local' : 'auto');
     await runTranscribe(pathArg, { mode });
   }
+  else if (command === 'email') {
+    const { runEmail } = await import('./commands/email.js');
+    await runEmail(process.argv[2] === 'email' ? process.argv.slice(3) : [subcommand].filter(Boolean));
+  }
+  else if (command === 'contexto') {
+    const { runContexto } = await import('./commands/contexto.js');
+    await runContexto(process.argv[2] === 'contexto' || process.argv[2] === 'ctx' ? process.argv.slice(3) : [arg || '.']);
+  }
   else if (command === 'voz') {
     const allArgs = process.argv.slice(3);
     const hasRun = allArgs.includes('--run');
@@ -368,6 +376,9 @@ function showHelpText() {
       ['jarvis ignore', 'Gerencia lista de ignore (IA + manual)'],
       ['jarvis history', 'Histórico de commits/pushes do Jarvis'],
       ['jarvis history sync', 'Sincroniza commits manuais para o histórico'],
+      ['jarvis email clean [--limit N]', 'Lista os não lidos do Yahoo, sem alterar nada'],
+      ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
+      ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],
       ['jarvis transcrever <img> --local', 'Força OCR local (sem IA)'],
       ['jarvis transcrever <img> --ia', 'Força transcrição via Gemini Vision'],

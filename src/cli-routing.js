@@ -16,7 +16,8 @@ export const ALIASES = {
   t: 'today',
   a: 'analyze',
   w: 'scan',
-  tr: 'transcrever'
+  tr: 'transcrever',
+  ctx: 'contexto'
 };
 
 /**

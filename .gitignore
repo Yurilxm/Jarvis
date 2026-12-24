@@ -1,21 +1,45 @@
-﻿# Dependências
+# Dependências
 node_modules/
 
-# Ambiente
+# Ambiente e segredos
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+service-account*.json
 
-# Histórico local do Jarvis
+# Python (scripts de voz e OCR)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Dados locais
 .jarvis/
+*.sqlite
+*.sqlite-*
+*.db
 
-# Logs
+# Áudio e modelos de voz
+*.wav
+*.pcm
+*.onnx
+ggml-*.bin
+
+# Logs e cobertura
 *.log
 npm-debug.log*
+coverage/
 
 # Sistema operacional
 Thumbs.db
 .DS_Store
 
-# Jarvis — gerado automaticamente
+# Gerado pelo Jarvis
 transcricoes/
 reports/
 jira-exports/

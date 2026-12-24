@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+CLI pessoal em Node.js 20+ (ESM, sem build): Git, GitHub, Jira, IA (Gemini), voz offline, contexto de projetos e e-mail. Textos e nomes de commit em português.
+
+## Comandos
+
+```bash
+npm ci --ignore-scripts      # o postinstall altera o perfil do PowerShell
+npm test                     # Jest; não usa microfone, áudio nem APIs reais
+npm test -- tests/voice      # só uma parte
+node src/cli.js <comando>    # rodar sem npm link
+node src/cli.js voz --diagnostico
+```
+
+Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender de Windows sem alternativa.
+
+## Registrar um comando
+
+1. `src/cli.js`: ramo em `main()` e linha em `showHelpText()`.
+2. `src/commands/menu.js`: catálogo, resumo e rótulo.
+3. `src/cli-routing.js`: alias, se houver (o teste de rotas lista todos).
+4. `src/voice/intents.js`: frases. Se pedir confirmação ou digitação, `window: true`.
+5. `src/voice/tts-summaries.js`: resumo falado. `tests/voice/respostas.test.js` percorre o catálogo.
+
+## Arquitetura
+
+- `src/commands/`: entrada de cada comando. `src/ui.js`: toda a saída (`success`, `error`, `printBox`).
+- `src/git/run.js`: único jeito de chamar o git. `src/jira/`, `src/github/`, `src/pr/`, `src/ai/`: integrações.
+- `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
+- `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
+- `src/email/`: `settings`, `imap`, `report`. Etapa 1 de 5 pronta. Próximas: classificador com `rules.yaml`; quarentena, review e SQLite; agendamento e avisos; IA opcional. Pare ao fim de cada etapa para o usuário testar.
+
+### Voz
+
+`vosk/wake-loop.js` monta as dependências reais e `session.js` (`VoiceSession`) conduz: microfone → chamado → `capture.js` → `whisper.js` → `intentMatcher.js` → `handlers.js` → `runner.js` → `tts-summaries.js` → `sound.js`.
+
+- O Vosk pequeno em português não tem "jarvis" no vocabulário. `spotter.js` usa o Whisper base para reconhecer o chamado, "Jarvis, volta" e "Jarvis, para".
+- Comandos rodam em processo filho (`JARVIS_VOZ=1`, sem stdin), porque vários chamam `process.exit`. Use `isVoiceRun()` para pular banner e prompts.
+- `supervisor.js` reabre microfone e Vosk. Toda etapa demorada recebe um `AbortSignal`.
+- Estado em `~/.jarvis-dev/`: `voice-state.json` (pausa), `voice-live.json` (atividade), `voice-control.json` (pedidos de `--cancelar` e `--parar`).
+- Teste a sessão com dependências falsas, como em `tests/voice/session.test.js`. Não grave o microfone real.
+
+## Regras de segurança
+
+- Processo externo: `execFile`/`spawn` com array, nunca texto montado em shell. Nome de branch passa por `assertBranchName()`.
+- Conteúdo que vai para a IA passa por `sanitizeDiff()`. Projeto local ou privado no `contexto` exige confirmação.
+- Credenciais só em `~/.jarvis-dev/.env`. Não as mostre, registre em log, nem coloque em URL ou argumento de processo. Variável nova entra em `.env.example` com valor fictício.
+- Testes usam `JARVIS_DEV_DIR` temporário para não tocar em dados reais.
+- Falha de API é erro visível com `process.exitCode = 1`, nunca lista vazia.
+- E-mail: nunca apagar direto. Lixo provável vai para "Jarvis/Quarentena"; e-mail importante não é movido nem alterado. Logs sem assunto nem corpo.
+
+## Git
+
+Trabalhe em branch com nome em português. Não faça merge na `main` sem confirmação. O remoto do usuário é `origin`; `chefe` é de outra pessoa, não envie nada para lá.

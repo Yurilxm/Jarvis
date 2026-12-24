@@ -1,3 +1,10 @@
+# Segredos: nunca dentro da imagem (o compose monta o .env em execução)
+.env
+.env.*
+!.env.example
+.jarvis/
+reports/
+
 # Node
 node_modules/
 npm-debug.log*

@@ -115,7 +115,7 @@ export async function runVoskWakeLoop(opts = {}) {
   blank();
 
   if (!spotterModel && cfg.wakeAssist !== false) {
-    warn("Sem o modelo base do Whisper a detecção de \"Jarvis\" falha bastante. Instale: jarvis voz --setup --model base");
+    warn("Sem o modelo base do Whisper a detecção de \"Jarvis\" falha bastante. Instale: jarvis voz --setup --model base, e depois --model small para manter o principal");
     blank();
   }
 

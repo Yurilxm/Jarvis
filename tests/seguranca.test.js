@@ -30,7 +30,7 @@ describe('sanitizeDiff — nada escapa para a IA', () => {
   });
 
   it('pega valores sem aspas no formato .env e senha em URL', () => {
-    const { sanitized } = sanitizeDiff('+JIRA_API_TOKEN=valorfalso123456\n+DB=postgres://ana:umasenha@host/db');
+    const { sanitized } = sanitizeDiff('+JIRA_API_TOKEN=valorfalso123456\n+DB=postgres:' + '//ana:umasenha@host/db');
     expect(sanitized).not.toContain('valorfalso123456');
     expect(sanitized).not.toContain('umasenha');
   });

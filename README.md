@@ -67,7 +67,10 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - Cache de modelos em `~/.jarvis-dev/`
 
 ### Jarvis Voz (novo na 2.1, expandido na 2.2)
-- Wake word contínua com Vosk (open source, offline, sem API key)
+- Wake word contínua com Vosk e Whisper base (offline, sem API key). O modelo pequeno do Vosk não conhece a palavra "Jarvis", então o Whisper confere os trechos de fala
+- Todo comando termina em uma resposta falada, inclusive erro, cancelamento e tempo esgotado
+- Comandos que pedem confirmação ou digitação (commit, merge, criar task...) abrem uma janela; nunca rodam às cegas a partir da fala
+- "Jarvis, para" interrompe a fala ou o comando; `--status` mostra o que ele está fazendo; `--diagnostico` diz o que corrigir
 - Modo sessão: depois de falar "Jarvis", continua escutando por 30s (configurável via `sessionTimeoutMs`) sem precisar repetir a wake word
 - Transcrição de fala com `whisper.cpp` local (suporte a `--model` no `jarvis voz`)
 - Pause/resume por voz ou CLI (`--pausar [30m|2h|...]`, `--voltar`, `--status` e retomada por voz)
@@ -76,8 +79,14 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - Intent matcher em português (aceita variações, conjugações e cortesias)
 - Execução direta após reconhecer (`--confirm` opcional)
 - Pode abrir o resultado em nova aba/janela do terminal (`voiceOutputMode`, incluindo `session-window`)
-- Auto-restart do listener Vosk e detecção de microfone desconectado
+- Reconexão automática do microfone e do Vosk
 - Instalação no startup do Windows (`jarvis voz --instalar-startup`)
+
+### Contexto para IA
+- `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
+
+### E-mail do Yahoo (em construção)
+- Etapa 1 de 5: `jarvis email clean` conecta por IMAP e lista os não lidos, em modo somente leitura
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
@@ -116,12 +125,12 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - Agrupa por chave de issue do Jira quando a branch tem o padrão `feature/SDG-71-...`
 
 ### Testes
-- 50 suítes / 384 testes com Jest, cobrindo: fluxo de commit (mensagem, assinatura, seleção manual de arquivos), Git (status, diff, branch), Gemini (retry, multimodal), Jira (client, config, criação/edição/exclusão, fallback global, listagem mine/of, resumo, export, report), GitHub PR, gestão de projetos e workspace, menu interativo, roteamento de CLI, preferências, sanitização de dados sensíveis, geração de prompts (review/docs), versionamento semântico, controle de uso/cota, abertura de terminal, ignore de arquivos, OCR híbrido (RapidOCR local + fallback IA, detecção de qualidade) e voz (Vosk, wake words, listener, intent matcher, greeting, pause/resume, Piper, modo sessão, terminal output)
+- `npm test` roda a suíte Jest, sem microfone, áudio nem APIs reais. Cobre: fluxo de commit (mensagem, assinatura, seleção manual de arquivos), Git (status, diff, branch), Gemini (retry, multimodal), Jira (client, config, criação/edição/exclusão, fallback global, listagem mine/of, resumo, export, report), GitHub PR, gestão de projetos e workspace, menu interativo, roteamento de CLI, preferências, sanitização de dados sensíveis, geração de prompts (review/docs), versionamento semântico, controle de uso/cota, abertura de terminal, ignore de arquivos, OCR híbrido (RapidOCR local + fallback IA, detecção de qualidade) e voz (Vosk, wake words, listener, intent matcher, greeting, pause/resume, Piper, modo sessão, terminal output)
 
 ## 🛠️ Requisitos
 
 ### Obrigatórios
-- Node.js 18 ou superior (recomendado: 20+)
+- Node.js 20 ou superior
 - Git instalado e configurado
 - Windows, macOS ou Linux
 
@@ -233,7 +242,12 @@ GITHUB_TOKEN=ghp_seu-token
 JIRA_DOMAIN=sua-empresa.atlassian.net
 JIRA_EMAIL=seu-email@empresa.com
 JIRA_API_TOKEN=seu-token-jira
+# Yahoo — necessário para jarvis email (senha de app, não a senha da conta)
+YAHOO_EMAIL=seu-email@yahoo.com.br
+YAHOO_APP_PASSWORD=sua-senha-de-app
 ```
+
+Variáveis opcionais: `GEMINI_DAILY_LIMIT`, `GEMINI_WARNING_THRESHOLD`, `JARVIS_DEV_DIR` (troca a pasta `~/.jarvis-dev`) e `JARVIS_DEBUG=1` (mostra o erro técnico completo).
 
 ### 2. Configuração do projeto (`.jarvis-dev.json`)
 
@@ -332,7 +346,7 @@ Criado automaticamente por `jarvis voz --setup` e `jarvis voz --config`. Edite m
 | `wakeKeyword` | Palavra de ativação | `"jarvis"` |
 | `language` | Idioma do whisper | `"pt"` |
 | `whisperThreads` | Threads de CPU para o whisper | `4` |
-| `commandMaxMs` | Tempo máximo de gravação de um comando | `8000` |
+| `commandMaxMs` | Tempo máximo de gravação de um comando | `12000` |
 | `commandSilenceMs` | Silêncio (em ms) para encerrar a gravação | `1500` |
 | `sessionTimeoutMs` | Duração da sessão após wake word (em ms) | `30000` |
 | `voiceOutputMode` | `same-terminal`, `new-tab`, `new-window` ou `session-window` | `session-window` |
@@ -340,6 +354,14 @@ Criado automaticamente por `jarvis voz --setup` e `jarvis voz --config`. Edite m
 | `greetingName` | Nome usado nas variações de saudação | `null` |
 | `wakeGreeting` | Saudação fixa customizada (vazio usa variações por período) | `""` |
 | `wakeFarewell` | Frase falada ao encerrar a sessão de voz | `"Precisando é só chamar"` |
+| `ttsEnabled` | `false` desliga a fala | `true` |
+| `ttsMaxChars` | Tamanho máximo de cada fala, em caracteres | `300` |
+| `wakeAssist` | Usa o Whisper base para reconhecer "Jarvis" | `true` |
+| `wakeVariants` | Palavras extras que o Vosk ouve no lugar de "Jarvis" | `[]` |
+| `voiceThreshold` | Volume mínimo de voz, de 0 a 1 | calculado pelo ruído |
+| `speakListLimit` | Listas até este tamanho são lidas; acima, ele pergunta | `5` |
+| `slowNotice` | Diz "Tá rodando, um instante" em comando demorado | `true` |
+| `commandTimeoutMs` | Tempo máximo de um comando por voz | `300000` |
 | `followUpEnabled` | Pergunta se há mais algum comando após executar ação | `false` |
 | `followUpPhrase` | Texto falado quando `followUpEnabled` está ativo | `"Mais alguma coisa?"` |
 | `ttsEngine` | Engine de TTS (`"piper"` ou `"sapi"`) | `"piper"` |
@@ -480,7 +502,10 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis voz --listar-microfones` | Lista microfones disponíveis (Windows) |
 | `jarvis voz --pausar [30m|2h|...]` | Pausa o listener de voz |
 | `jarvis voz --voltar` | Retoma o listener pausado |
-| `jarvis voz --status` | Exibe o estado atual do listener (`ativo` ou `pausado`) |
+| `jarvis voz --status` | Mostra o que o listener está fazendo (aguardando, escutando, transcrevendo, processando, falando, pausado, erro) |
+| `jarvis voz --cancelar` | Interrompe a fala ou o comando em andamento |
+| `jarvis voz --parar` | Encerra o listener |
+| `jarvis voz --diagnostico` | Confere cada peça da voz e diz o que corrigir |
 | `jarvis voz --instalar-startup` | Instala wake word no startup do Windows |
 | `jarvis voz --remover-startup` | Remove wake word do startup |
 
@@ -505,7 +530,28 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | :--- | :--- |
 | `jarvis ignore` | Gerencia a lista de arquivos ignorados com IA ou manualmente |
 
-**⌨️ Atalhos:** `jarvis c` (`commit`), `jarvis s` (`status`), `jarvis m` (`merge`), `jarvis b` (`branch`), `jarvis p` (`pull`), `jarvis u` (`update`), `jarvis r` (`review`), `jarvis d` (`docs`), `jarvis h` (`history`), `jarvis i` (`init`), `jarvis j` (`jira`), `jarvis t` (`today`), `jarvis a` (`analyze`), `jarvis w` (`scan`), `jarvis tr` (`transcrever`)
+### Contexto para IA
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis contexto` | Gera o CONTEXT.md da pasta atual |
+| `jarvis contexto https://github.com/dono/repo` | Clona em pasta temporária, analisa e apaga |
+
+Opções: `--max-chars N` (20000), `--max-commits N` (50), `--out <arquivo>`, `--copiar`, `--sem-ia`, `--objetivo "texto"` (gera também PROMPT.md) e `--com-regras` (anexa `~/.jarvis-dev/ai-rules.md`). Sem `--out`, salva em `~/.jarvis-dev/contexts/<dono>__<repo>/`. Em projeto local ou privado, a IA só recebe o contexto se você confirmar.
+
+### E-mail (Yahoo)
+
+| Comando | Descrição |
+| :--- | :--- |
+| `jarvis email clean [--dry-run] [--limit N]` | Lista os não lidos e os remetentes mais frequentes. Nada é movido, apagado ou marcado como lido |
+
+1. Na conta Yahoo, em Segurança, gere uma **senha de app**.
+2. Coloque `YAHOO_EMAIL` e `YAHOO_APP_PASSWORD` em `~/.jarvis-dev/.env`.
+3. Teste com `jarvis email clean --limit 20`.
+
+As etapas seguintes (classificação, quarentena, agendamento, IA opcional) ainda não existem.
+
+**⌨️ Atalhos:** `jarvis c` (`commit`), `jarvis s` (`status`), `jarvis m` (`merge`), `jarvis b` (`branch`), `jarvis p` (`pull`), `jarvis u` (`update`), `jarvis r` (`review`), `jarvis d` (`docs`), `jarvis h` (`history`), `jarvis i` (`init`), `jarvis j` (`jira`), `jarvis t` (`today`), `jarvis a` (`analyze`), `jarvis w` (`scan`), `jarvis tr` (`transcrever`), `jarvis ctx` (`contexto`)
 
 ## 🧪 Exemplos de uso
 
@@ -548,6 +594,7 @@ jarvis tr print.png --local            # força OCR local (offline, sem cota)
 ```bash
 # Primeira vez: baixa e configura
 jarvis voz --setup --engine vosk                     # wake word (~31MB)
+jarvis voz --setup --engine whisper --model base     # reconhecer "Jarvis" (~150MB)
 jarvis voz --setup --engine whisper --model small    # transcrição (~500MB)
 jarvis voz --setup --engine piper                    # TTS neural offline
 
@@ -632,9 +679,10 @@ Caso o autocomplete precise ser recarregado na sessão atual sem reiniciar o ter
 | `jarvis jira export` não grava onde esperado | Confira `--out <path>` e permissões; sem `--out`, salva em `jira-exports/` com limpeza automática após 30 dias |
 | OCR: "RapidOCR não instalado" | Rode `pip install rapidocr onnxruntime` (de preferência em Python 3.12) |
 | OCR: leitura ruim em manuscrito | Aceite a oferta de usar Gemini Vision, ou rode com `--ia` |
+| Voz: não inicia com o Windows | Rode `jarvis voz --instalar-startup` de novo (repara o atalho) e veja `~/.jarvis-dev/voz.log` |
 | Vosk: "modelo não encontrado" | Rode `jarvis voz --setup --engine vosk` |
 | Vosk: microfone não detectado | Rode `jarvis voz --listar-microfones` e depois `jarvis voz --config` |
-| Voz: microfone captura mas wake word não dispara | Verifique se o volume está alto o suficiente e fale "Jarvis" com pausa clara |
+| Voz: microfone captura mas wake word não dispara | Rode `jarvis voz --diagnostico`. Sem o modelo base do Whisper a detecção falha bastante: `jarvis voz --setup --model base` |
 | Voz: nenhuma fala detectada após wake | Fale mais alto/perto do microfone; aumente `commandSilenceMs` em `voice.json` |
 | Voz: comando cortado no meio | Aumente `commandSilenceMs` (ex: `2500`) e `commandMaxMs` (ex: `15000`) em `voice.json` |
 | Voz: `--pausar` demora ou não responde | Confira o processo `--wake`, rode `jarvis voz --status` e retome com `jarvis voz --voltar` ou "Jarvis volta" |

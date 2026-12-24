@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
+import { mergeEnvContent } from '../config/user-env.js';
 import { input, select } from '@inquirer/prompts';
 import {
   getMenuStyle,
@@ -81,17 +82,17 @@ function saveUserEnv(data) {
     try { fs.chmodSync(dir, 0o700); } catch { /* Windows */ }
   }
   
-  const content = [
-    '# Jarvis Dev — Configuração pessoal',
-    '# Gerado por jarvis config',
-    `GEMINI_API_KEY=${data.geminiKey || ''}`,
-    `GEMINI_MODEL=${data.geminiModel || 'gemini-flash-latest'}`,
-    `GITHUB_TOKEN=${data.githubToken || ''}`,
-    `JIRA_DOMAIN=${data.jiraDomain || ''}`,
-    `JIRA_EMAIL=${data.jiraEmail || ''}`,
-    `JIRA_API_TOKEN=${data.jiraToken || ''}`,
-    '',
-  ].join('\n');
+  const previous = fs.existsSync(envPath)
+    ? fs.readFileSync(envPath, 'utf-8')
+    : '# Jarvis Dev — Configuração pessoal\n# Gerado por jarvis config\n';
+  const content = mergeEnvContent(previous, {
+    GEMINI_API_KEY: data.geminiKey || '',
+    GEMINI_MODEL: data.geminiModel || 'gemini-flash-latest',
+    GITHUB_TOKEN: data.githubToken || '',
+    JIRA_DOMAIN: data.jiraDomain || '',
+    JIRA_EMAIL: data.jiraEmail || '',
+    JIRA_API_TOKEN: data.jiraToken || '',
+  });
   
   fs.writeFileSync(envPath, content, 'utf-8');
   try { fs.chmodSync(envPath, 0o600); } catch { /* Windows */ }

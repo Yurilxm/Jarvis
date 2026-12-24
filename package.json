@@ -25,6 +25,7 @@
     "chalk": "^6.0.0",
     "dotenv": "^17.4.2",
     "ignore": "^7.0.6",
+    "imapflow": "^2.15.2",
     "log-symbols": "^7.0.1",
     "octokit": "^5.0.5",
     "ora": "^9.4.1"
@@ -38,6 +39,6 @@
     "secretlint": "^13.0.4"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

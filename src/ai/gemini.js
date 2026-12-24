@@ -5,6 +5,7 @@ import { warn } from '../ui.js';
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 const MAX_RETRIES = 3;
+const MAX_TIMEOUT_ATTEMPTS = 2; // cada tentativa já espera um minuto
 const RETRYABLE_STATUSES = new Set([500, 502, 503, 504]);
 const QUOTA_EXCEEDED_STATUS = 429;
 const INITIAL_BACKOFF_MS = 1000;
@@ -104,7 +105,7 @@ export async function generateWithGeminiParts(parts) {
       lastError = new Error(friendlyMessage);
       break;
     } catch (fetchErr) {
-      if (fetchErr.name === 'AbortError' && attempt < MAX_RETRIES) {
+      if (fetchErr.name === 'AbortError' && attempt < MAX_TIMEOUT_ATTEMPTS) {
         const delay = INITIAL_BACKOFF_MS * 2 ** (attempt - 1);
         warn(`Tempo limite excedido. Tentando novamente em ${delay / 1000}s...`);
         await sleep(delay);

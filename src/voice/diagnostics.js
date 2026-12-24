@@ -34,7 +34,7 @@ export function collectDiagnostics() {
     const spotter = cfg.wakeAssist === false ? null : findSpotterModel(base.model.path);
     add('Reforço da wake word (Whisper base)', Boolean(spotter),
       spotter ? 'ok' : cfg.wakeAssist === false ? 'desligado em voice.json (wakeAssist: false)' : 'modelo base não encontrado',
-      'jarvis voz --setup --model base', 'aviso');
+      'jarvis voz --setup --model base (e depois --model small, para manter o principal)', 'aviso');
   }
 
   if (cfg.ttsEnabled === false) {
