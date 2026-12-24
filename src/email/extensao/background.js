@@ -2,14 +2,14 @@
  * Extensão "Jarvis Quarentena".
  *
  * O Thunderbird já está conectado ao Yahoo, então é ele quem move. Aqui não há
- * senha nem acesso à internet: a cada minuto a extensão pergunta ao Jarvis,
- * neste computador, se existe uma ordem que a pessoa aprovou.
+ * senha nem acesso à internet: a extensão fica ligada ao Jarvis, neste
+ * computador, e recebe dele as ordens que a pessoa aprovou.
  *
- * O que ela faz: mover entre a Caixa de entrada e a pasta "Jarvis Quarentena",
- * nos dois sentidos. O que ela não faz: apagar, enviar ou ler o corpo.
+ * O que ela faz: mover entre a Caixa de entrada, a pasta "Jarvis Quarentena" e
+ * a lixeira. O que ela não faz: apagar de vez, enviar ou ler o corpo.
  *
  * Mover em conta IMAP vale também no Yahoo: o e-mail sai da entrada no site e
- * no celular, e fica na pasta da quarentena.
+ * no celular.
  */
 const HOST = 'jarvis_quarentena';
 const FOLDER = 'Jarvis Quarentena';
@@ -27,25 +27,32 @@ async function listAll(folderId) {
   }
 }
 
+/** De onde e para onde. Só estes três lugares existem para a extensão. */
+const PLACES = ['entrada', 'quarentena', 'lixeira'];
+async function placesOf(account) {
+  const one = async (query) => (await messenger.folders.query({ accountId: account.id, ...query }))[0];
+  return { entrada: await one({ specialUse: ['inbox'] }), quarentena: await one({ name: FOLDER }), lixeira: await one({ specialUse: ['trash'] }) };
+}
+
 /** A conta certa é a que tem os e-mails da ordem. */
 async function findSource(order, wanted) {
   let best = null;
   for (const account of await messenger.accounts.list(false)) {
-    const [inbox] = await messenger.folders.query({ accountId: account.id, specialUse: ['inbox'] });
-    if (!inbox) continue;
-    const quarantine = (await messenger.folders.query({ accountId: account.id, name: FOLDER }))[0];
-    const source = order.acao === 'desfazer' ? quarantine : inbox;
-    if (!source) continue;
+    const places = await placesOf(account);
+    const source = places[order.de];
+    if (!places.entrada || !source) continue;
     const found = (await listAll(source.id)).filter((m) => wanted.has(bare(m.headerMessageId)));
-    if (!best || found.length > best.found.length) best = { account, inbox, quarantine, source, found };
+    if (!best || found.length > best.found.length) best = { account, places, source, found };
   }
   return best && best.found.length ? best : null;
 }
 
-const PATIENCE_MS = 5 * 60 * 1000;
+const PATIENCE_MS = 60 * 1000;
+const RETRY_MS = 2000;
 
-/** null: a pasta ainda não carregou, tentar no próximo minuto. */
+/** null: a pasta ainda não carregou, tentar de novo. */
 async function run(order) {
+  if (!PLACES.includes(order.de) || !PLACES.includes(order.para)) throw new Error('ordem desconhecida');
   const wanted = new Set(order.ids.map(bare));
   const place = await findSource(order, wanted);
   if (!place) {
@@ -57,16 +64,16 @@ async function run(order) {
   const skipped = [...wanted].filter((id) => !seen.has(id)).map((id) => ({ id, motivo: 'não está mais na pasta' }));
   if (!place) return { movidos: [], ignorados: skipped };
 
-  let target = place.inbox;
-  if (order.acao === 'mover') {
-    target = place.quarantine || await messenger.folders.create(place.account.rootFolder.id, FOLDER);
-  }
+  let target = place.places[order.para];
+  if (!target && order.para === 'quarentena') target = await messenger.folders.create(place.account.rootFolder.id, FOLDER);
+  if (!target) throw new Error('não achei a lixeira desta conta');
 
   const queue = [];
   for (const m of place.found) {
     // O estado pode ter mudado depois da aprovação: se a pessoa leu ou marcou
-    // com estrela, o e-mail fica onde está.
-    if (order.acao === 'mover' && (m.read || m.flagged)) skipped.push({ id: bare(m.headerMessageId), motivo: m.flagged ? 'tem estrela' : 'foi lido' });
+    // com estrela, o e-mail fica onde está. O escolhido um a um pode ter sido lido.
+    const changed = m.flagged ? 'tem estrela' : m.read && order.de === 'entrada' && !order.escolhido ? 'foi lido' : '';
+    if (changed && order.acao !== 'desfazer') skipped.push({ id: bare(m.headerMessageId), motivo: changed });
     else queue.push(m);
   }
 
@@ -90,26 +97,37 @@ async function run(order) {
 }
 
 let working = false;
-async function check() {
-  if (working) return;
+async function execute(ordem) {
+  if (!ordem || working) return;
   working = true;
   try {
-    const { ordem } = await messenger.runtime.sendNativeMessage(HOST, { tipo: 'buscar' });
-    if (ordem) {
-      const result = await run(ordem).catch((err) => ({ movidos: [], ignorados: [], erro: String(err.message || err) }));
-      if (result) await messenger.runtime.sendNativeMessage(HOST, { tipo: 'resultado', id: ordem.id, ...result });
+    let result = null;
+    while (!result && port) {
+      result = await run(ordem).catch((err) => ({ movidos: [], ignorados: [], erro: String(err.message || err) }));
+      if (!result) await new Promise((r) => setTimeout(r, RETRY_MS));
     }
-  } catch (err) {
-    console.warn('Jarvis Quarentena:', err);
+    if (result && port) port.postMessage({ tipo: 'resultado', id: ordem.id, ...result });
   } finally {
     working = false;
   }
 }
 
+// Ligação permanente: a ordem chega na hora, e a página não é descarregada.
+let port = null;
+function connect() {
+  if (!port) {
+    port = messenger.runtime.connectNative(HOST);
+    port.onMessage.addListener((message) => execute(message.ordem));
+    port.onDisconnect.addListener(() => { port = null; }); // o alarme religa
+  }
+  port.postMessage({ tipo: 'ligar', versao: messenger.runtime.getManifest().version });
+}
+
 // O Thunderbird esquece os alarmes ao fechar e só carrega esta página se algo
 // a chamar. Sem estes dois, a extensão funcionava só na sessão da instalação.
-messenger.runtime.onStartup.addListener(check);
-messenger.runtime.onInstalled.addListener(check);
-messenger.alarms.onAlarm.addListener(check);
+messenger.runtime.onStartup.addListener(connect);
+messenger.runtime.onInstalled.addListener(connect);
+// De minuto em minuto: mostra que está viva e tenta de novo o que não deu
+messenger.alarms.onAlarm.addListener(connect);
 messenger.alarms.create('jarvis', { periodInMinutes: 1 });
-check();
+connect();

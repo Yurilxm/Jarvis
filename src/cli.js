@@ -287,12 +287,12 @@ async function main() {
   else if (command === 'review') {
     if (subcommand === 'projeto') return void (await runProjectReview());
     const validScopes = ['staged'];
-    if (subcommand && !validScopes.includes(subcommand)) warn(`Subcomando '${subcommand}' desconhecido. Usando padrão: todas as alterações.`);
+    if (subcommand && !subcommand.startsWith('--') && !validScopes.includes(subcommand)) warn(`Subcomando '${subcommand}' desconhecido. Usando padrão: todas as alterações.`);
     await runReviewFlow(subcommand === 'staged' ? 'staged' : 'all');
   }
   else if (command === 'docs') {
     const validTypes = ['changelog'];
-    if (subcommand && !validTypes.includes(subcommand)) warn(`Subcomando '${subcommand}' desconhecido. Usando padrão: README.`);
+    if (subcommand && !subcommand.startsWith('--') && !validTypes.includes(subcommand)) warn(`Subcomando '${subcommand}' desconhecido. Usando padrão: README.`);
     await runDocsFlow(subcommand === 'changelog' ? 'changelog' : 'readme');
   }
   else if (command === 'undo') await runUndo();

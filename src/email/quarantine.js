@@ -11,7 +11,8 @@ import { dataPath } from '../config/paths.js';
  *
  * SINCRONIZADO: quem move é a extensão do Thunderbird, só com uma ordem
  * aprovada. Como a conta é IMAP, o Yahoo acompanha: o e-mail sai da entrada
- * também no site e no celular. Nada é apagado, e a ordem pode ser desfeita.
+ * também no site e no celular. Nada é apagado de vez: "excluir" manda para a
+ * lixeira da conta, e toda ordem pode ser desfeita enquanto o e-mail estiver lá.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,7 +55,9 @@ function save(order) {
 }
 
 /** Guarda só identificadores técnicos; assunto e remetente não vão para o disco. */
-function create(acao, ids, extra = {}, now = Date.now()) {
+function create(acao, ids, extra = {}) {
+  // Sempre depois da última: "desfazer" depende da ordem, e o nome do arquivo só tem segundos
+  const now = Math.max(Date.now(), (listOrders()[0]?.criadaEm ?? 0) + 1);
   const id = new Date(now).toISOString().replace(/\D/g, '').slice(0, 14) + '-' + randomBytes(3).toString('hex');
   return save({ id, acao, estado: 'aprovada', criadaEm: now, ids: [...new Set(ids.map(bareId))].filter(Boolean), ...extra });
 }
@@ -69,7 +72,7 @@ export function listOrders() {
   }
   return names.filter((n) => ID.test(n.replace(/\.json$/, ''))).sort().reverse()
     .map((n) => { try { return JSON.parse(fs.readFileSync(path.join(dir(), n), 'utf-8')); } catch { return null; } })
-    .filter(Boolean);
+    .filter(Boolean).sort((a, b) => b.criadaEm - a.criadaEm);
 }
 
 export const readOrder = (id) => listOrders().find((o) => o.id === id) ?? null;
@@ -79,19 +82,53 @@ export function pendingOrder(now = Date.now()) {
   return listOrders().reverse().find((o) => o.estado === 'aprovada' && now - o.criadaEm < APPROVAL_TTL_MS) ?? null;
 }
 
-/** Chame só depois da confirmação da pessoa. */
-export function approveMove(messages) {
-  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
-  if (messages.length === 0) throw new Error('Nenhum e-mail para mover.');
-  return create('mover', messages.map((m) => m.messageId));
+/** Ordens antigas não diziam de onde para onde. */
+const routeOf = (o) => ({ de: o.de ?? (o.acao === 'desfazer' ? 'quarentena' : 'entrada'), para: o.para ?? (o.acao === 'desfazer' ? 'entrada' : 'quarentena') });
+/** A extensão 1.0 só conhece entrada e quarentena, e não lê `de` e `para`. */
+const isBasic = (o) => { const { de, para } = routeOf(o); return de !== 'lixeira' && para !== 'lixeira' && !o.escolhido; };
+
+/** Onde cada e-mail movido pelo Jarvis está agora. @returns {Map<string, string>} */
+function whereabouts() {
+  const place = new Map();
+  for (const o of listOrders().reverse()) for (const id of o.movidos ?? []) place.set(id, routeOf(o).para);
+  return place;
 }
 
-/** Devolve à entrada o que uma ordem moveu. Chame só depois da confirmação. */
+/** @returns {string[]} identificadores dos que estão na quarentena */
+export const quarantined = () => [...whereabouts()].filter(([, where]) => where === 'quarentena').map(([id]) => id);
+
+/** Chame só depois da confirmação da pessoa. @param {string[]} ids @param {{ de: 'entrada'|'quarentena', escolhido?: boolean }} opts */
+export function approveTrash(ids, { de, escolhido }) {
+  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
+  if (ids.length === 0) throw new Error('Nenhum e-mail para excluir.');
+  return create('lixeira', ids.slice(0, MAX_ORDER), { de, para: 'lixeira', ...(escolhido ? { escolhido } : {}) });
+}
+
+/** Chame só depois da confirmação da pessoa. */
+export function approveMove(messages, { escolhido } = {}) {
+  if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
+  if (messages.length === 0) throw new Error('Nenhum e-mail para mover.');
+  return create('mover', messages.map((m) => m.messageId), escolhido ? { escolhido } : {});
+}
+
+/** A última ordem que ainda dá para desfazer, com os e-mails que continuam onde ela os deixou. */
+export function lastUndoable(id) {
+  const place = whereabouts();
+  for (const order of listOrders()) {
+    if ((id && order.id !== id) || order.acao === 'desfazer' || order.desfeitaPor) continue;
+    const ids = (order.movidos ?? []).filter((m) => place.get(m) === routeOf(order).para);
+    if (ids.length) return { order, ids, ...routeOf(order) };
+  }
+  return null;
+}
+
+/** Devolve o que uma ordem moveu ao lugar de antes. Chame só depois da confirmação. */
 export function approveUndo(id) {
-  const order = id ? readOrder(id) : listOrders().find((o) => o.acao === 'mover' && o.movidos?.length && !o.desfeitaPor);
-  if (!order || order.acao !== 'mover' || !order.movidos?.length || order.desfeitaPor) throw new Error('Não há movimentação para desfazer.');
+  const found = lastUndoable(id);
+  if (!found) throw new Error('Não há movimentação para desfazer.');
+  const { order, ids, de, para } = found;
   if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird.');
-  const undo = create('desfazer', order.movidos, { desfaz: order.id });
+  const undo = create('desfazer', ids, { desfaz: order.id, de: para, para: de });
   save({ ...order, desfeitaPor: undo.id });
   return undo;
 }
@@ -118,9 +155,10 @@ export function handleExtensionMessage(message, now = Date.now()) {
   fs.mkdirSync(dir(), { recursive: true });
   fs.writeFileSync(path.join(dir(), 'visto.txt'), String(now), 'utf-8');
 
-  if (message?.tipo === 'buscar') {
+  if (message?.tipo === 'buscar' || message?.tipo === 'ligar') {
     const order = pendingOrder(now);
-    return { ordem: order ? { id: order.id, acao: order.acao, ids: order.ids, criadaEm: order.criadaEm } : null };
+    if (!order || (message.tipo === 'buscar' && !isBasic(order))) return { ordem: null };
+    return { ordem: { id: order.id, acao: order.acao, ids: order.ids, criadaEm: order.criadaEm, ...routeOf(order), ...(order.escolhido ? { escolhido: true } : {}) } };
   }
   if (message?.tipo === 'resultado' && typeof message.id === 'string' && ID.test(message.id)) {
     const order = readOrder(message.id);

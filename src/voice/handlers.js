@@ -17,10 +17,14 @@ import { getProjectConfig } from "../config/project.js";
 import { copyToClipboard } from "../transcribe/clipboard.js";
 import { openUrl } from "./open-url.js";
 import { emailCard } from "../painel/cards.js";
+import { explainCommands } from "./explain.js";
+import { mailAction, mailTopic, runApprovedMail } from "./mail.js";
+import { mailRequest } from "../email/requests.js";
+import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
 import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
 import { findMention } from "../workspace/mention.js";
-import { listWorkspace } from "../workspace/projects.js";
+import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
 import { interpretWithAI, isAssistantEnabled, needsConfirmation, rememberTurn } from "./assistant.js";
 import {
@@ -153,6 +157,7 @@ function confirmQuestion(match) {
  * @returns {{ question: string, match: object }|null}
  */
 export function retarget(text, pending, projects = workspaceProjects()) {
+  if (pending.run) return null; // e-mails: não há outro alvo
   const { project, text: rest } = findMention(text, projects);
   if (!project || pending.project?.path === project.path) return null;
   if (tokenize(rest).some((t) => !/^(pode|sim|nao|quero|claro|ok|isso|eh|la|faz|certo|confirmo)$/.test(t))) return null;
@@ -228,15 +233,37 @@ async function speakEmails(speak, load) {
   return "done";
 }
 
-/** Abre a janela em que a pessoa digita a confirmação. A voz sozinha nunca move. */
-async function removeEmail(speak, focus, openWindow, cwd) {
-  const uid = await focus();
-  if (!Number.isInteger(uid)) {
-    await speak("Não sei qual e-mail. Abra ele no painel, em Importantes sem ler, e peça de novo.");
-    return "done";
+/** Intents de e-mail sem frase própria: o que cada um pede. */
+const NO_SEARCH = { palavras: [], falha: false };
+const MAIL_INTENTS = {
+  achar: { acao: "achar" }, ler: { acao: "ler", atual: true }, quarentena: { acao: "quarentena", atual: true }, lixeira: { acao: "lixeira", atual: true },
+  "quarentena-varios": { acao: "quarentena", varios: true }, "lixeira-varios": { acao: "lixeira", varios: true }, desfazer: { acao: "desfazer" }, agente: { acao: "agente" }, estado: { acao: "estado" },
+};
+
+async function runMail(match, opts, deps) {
+  const { argv, intent } = match;
+  try {
+    if (argv[0] === "__mail_run__") return { ...(await runApprovedMail(match.run, { ...opts, ...deps })), intent };
+    const words = argv[2] ? { palavras: normalize(argv[2]).split(" "), falha: /\b(erro|falh)/.test(normalize(argv[2])) } : NO_SEARCH;
+    const request = match.request ?? { busca: words, ...MAIL_INTENTS[argv[1]] };
+    const result = await mailAction(request, { ...opts, ...deps, projects: opts.projects ?? workspaceProjects() });
+    return result.match ? { ...result, intent, match: { ...result.match, intent } } : { ...result, intent };
+  } catch (err) {
+    await deps.speak(`Não consegui mexer nos e-mails. ${err.message}`);
+    return { action: "error", intent };
   }
-  const { ok } = openWindow(["email", "quarentena", "--mensagem", String(uid), "--confirmar"], cwd, "new-window");
-  await speak(ok ? "Abri uma janela com esse e-mail. Para tirar da entrada, digite mover nela." : "Não consegui abrir a janela de confirmação.");
+}
+
+/** "Abre o agente no projeto X para corrigir o login": o que vem depois de "para". */
+const goalOf = (said) => String(said ?? "").match(/\b(?:para|pra)\s+(?!mim\b|eu\b|gente\b|a gente\b)(.{6,300})$/iu)?.[1].replace(/[\s.!?]+$/, "");
+
+/** Abre o agente já no projeto, sem perguntas no terminal. Sempre no modo que só planeja. */
+async function openAgent(match, cwd, speak, openWindow) {
+  const project = match.project ?? currentProject(cwd);
+  const goal = goalOf(match.said);
+  const id = saveRequest({ projeto: project.name, pasta: project.path, objetivo: goal ?? "Pergunte à pessoa o que ela quer fazer neste projeto e planeje junto com ela." });
+  const { ok } = openWindow(["agente", "--pedido", id, "--no-sync"], project.path, "new-window");
+  await speak(ok ? `Abri uma janela com o agente no ${project.name}${goal ? `, para ${goal}` : ""}.` : "Não consegui abrir a janela do agente.");
   return ok ? "done" : "error";
 }
 
@@ -282,7 +309,12 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__search__") return { action: await searchWeb(argv[1], speak, open), intent };
   if (argv[0] === "__copy_last__") return { action: await copyLast(speak, copy), intent };
   if (argv[0] === "__emails__") return { action: await speakEmails(speak, emails), intent };
-  if (argv[0] === "__remove_email__") return { action: await removeEmail(speak, focus, openWindow, cwd), intent };
+  if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
+  if (intent === "agente") return { action: await openAgent(match, cwd, speak, openWindow), intent };
+  if (argv[0] === "__explain__") {
+    await speak(argv[1], { maxChars: 1500 });
+    return { action: "done", intent };
+  }
   if (argv[0] === "__readme__") {
     const target = match.project ?? currentProject(cwd);
     return { action: await (wantsAloud(match.said) ? speakReadme(target, speak) : showReadme(target, speak, show)), intent };
@@ -297,6 +329,11 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__presence__") {
     await speak("Estou aqui. Pode falar.");
     return { action: "done", intent };
+  }
+  // "Faz o review do projeto X" sem nada pendente: o que faz sentido é o projeto inteiro
+  if (intent === "review" && match.project && (await (opts.state ?? projectState)(cwd))?.changes === 0) {
+    const whole = inProject({ ...match, intent: "review-project", argv: ["review", "projeto"], description: "Avalia o projeto inteiro com IA" }, match.project);
+    return { action: "confirm", intent, match: whole, question: `O ${match.project.name} não tem alterações pendentes. Avalio o projeto inteiro? O código vai para a IA.` };
   }
   if (argv[0] === "help") {
     if (await show({ tela: "comandos" })) {
@@ -438,6 +475,7 @@ const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entra
  *   projects?: { name: string, path: string }[],
  *   show?: typeof showInPanel,
  *   focus?: typeof panelEmail,
+ *   mail?: object,
  *   system?: typeof systemAction,
  * }} [opts] - `confirmed`: ação já aceita pela pessoa, vinda de um "confirm"
  * @returns {Promise<HandleResult>}
@@ -456,10 +494,15 @@ export async function handleText(text, opts = {}) {
   const { project } = mention;
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
+  const explained = explainCommands(text);
+  const mail = explained ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
+  if (explained) match = { intent: "explain", argv: ["__explain__", explained.speech], confidence: "high", matchedBy: "phrase", description: "Explica comandos do Jarvis" };
+  else if (mail) match = { intent: `email-${mail.acao}`, argv: ["__mail__", mail.acao], request: mail, confidence: "high", matchedBy: "phrase", description: "Pedido sobre e-mail" };
+  else if (match.intent === "agente") match = { ...match, said: text };
   const now = Date.now();
   const recent = now - topic.at < TOPIC_MS ? topic.project : undefined;
   let target = project;
-  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && aboutReadme(text, project, now)) {
+  if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && aboutReadme(text, project, now)) {
     match = { ...matchIntent("mostra o readme"), said: text };
     target ??= recent;
   }
@@ -495,7 +538,7 @@ export async function handleText(text, opts = {}) {
     }
   }
 
-  if (match.intent && target) match = inProject(match, target);
+  if (match.intent && target && !match.request) match = inProject(match, target);
 
   if (!match.intent) {
     dim("[voz] Nenhum comando reconhecido.");
@@ -508,7 +551,7 @@ export async function handleText(text, opts = {}) {
 
   printBox(
     chalk.bold("Intent") + "       " + match.intent + "\n" +
-    chalk.bold("Comando") + "      jarvis " + match.argv.join(" ") + "\n" +
+    chalk.bold("Comando") + "      " + (match.argv[0].startsWith("__") ? "(interno)" : "jarvis " + match.argv.join(" ")) + "\n" +
     chalk.bold("Confianca") + "    " + confidenceLabel(match.confidence) +
       (match.matchedBy ? " " + muted("(" + (match.matchedBy === "ai" ? "IA" : match.matchedBy) + ")") : "") + "\n" +
     chalk.bold("Descricao") + "    " + (match.description || "-"),
@@ -539,7 +582,13 @@ export async function handleText(text, opts = {}) {
     }
   }
 
-  return executeIntent(match, opts);
+  const result = await executeIntent(match, opts);
+  // Com teclado (--ouvir) não há sessão para ouvir o "sim"
+  if (result.action === "confirm" && (opts.hasTerminal ?? Boolean(process.stdin.isTTY))) {
+    if (!(await confirm({ message: result.question, default: false }))) return { action: "cancelled", intent: match.intent };
+    return executeIntent(result.match, opts);
+  }
+  return result;
 }
 
 /**

@@ -39,6 +39,8 @@ export function parseYesNo(text) {
  */
 export function parseConfirmation(text) {
   const t = normalize(text);
+  // "Sim, pode mandar para a lixeira": aqui o "para" não é "pare"
+  if (/^(sim|pode|confirmo)\b/.test(t) && /\bpara (a |o )?(lixeira|quarentena|entrada|agente)$/.test(t) && !/\b(nao|cancela|cancelar|espera|nunca)\b/.test(t)) return true;
   if (t.split(" ").length > 5) return null;
   if (/\b(nao|cancela|cancelar|deixa|espera|para|nunca)\b/.test(t)) return false;
   return /^(sim|pode|confirmo|confirma|confirmado|claro|ok|isso|quero|faz|faca|vai|manda)\b/.test(t) ? true : null;

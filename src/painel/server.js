@@ -15,7 +15,7 @@ const COOKIE = 'jarvis_painel';
 const MAX_BODY = 16 * 1024;
 const HEARTBEAT_MS = 20000;
 const FOCUS_MS = 15 * 60 * 1000;
-const SCREENS = new Set(['comandos', 'projeto', 'readme']);
+const SCREENS = new Set(['comandos', 'projeto', 'readme', 'email']);
 
 const web = (name) => new URL(`./web/${name}`, import.meta.url);
 const STATIC = {

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimDailyCheckup, runChecks, summarizeCheckup } from '../checkup.js';
+import { refreshExtension } from '../email/extension-setup.js';
 import { createMailWatcher, describeNew } from '../email/watch.js';
 import { notify } from '../utils/notify.js';
 import { listProviders } from '../voice/assistant-providers.js';
@@ -152,6 +153,7 @@ export async function runPainel(args) {
     throw err;
   }
   writePanelLink(link);
+  try { refreshExtension(); } catch { /* o --status mostra o que falta */ }
   if (readVoiceConfig().fccAutoStart && usesFcc()) {
     startFcc().then((r) => r === 'iniciado' && success('fcc-server iniciado.'), (err) => warn(err.message));
   }

@@ -74,6 +74,20 @@ export function buildExtension({ hostName = HOST_NAME } = {}) {
   return { xpi, manifest };
 }
 
+/**
+ * Depois de uma atualização do Jarvis, refaz os arquivos sem perguntar. Só
+ * para quem já instalou: a ponte registrada é a prova. Instalar no Thunderbird
+ * continua sendo com a pessoa.
+ * @returns {boolean} true se refez
+ */
+export function refreshExtension() {
+  if (!registeredManifest()) return false;
+  const xpi = path.join(dataPath('thunderbird'), 'jarvis-quarentena.xpi');
+  if (fs.existsSync(xpi) && fs.readFileSync(xpi).equals(buildXpi())) return false;
+  buildExtension();
+  return true;
+}
+
 const registryKey = (hostName) => `HKCU\\Software\\Mozilla\\NativeMessagingHosts\\${hostName}`;
 
 /** Diz ao Thunderbird onde está a ponte. No Windows, uma chave do usuário atual no registro. */

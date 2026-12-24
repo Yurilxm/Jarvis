@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { startFcc, stopFcc, fccStatus } from '../ai/fcc.js';
+import { buildExtension, registerHost } from '../email/extension-setup.js';
 import { openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
 import { closePanelWindow } from '../painel/link.js';
 
@@ -17,13 +18,24 @@ export async function closeThunderbird({ running = thunderbirdRunning, waitMs = 
   return false;
 }
 
-const DEFAULTS = { mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
+/** Tudo o que dá para fazer sem a pessoa. O clique em "Adicionar" o Thunderbird só aceita dela. */
+function prepareExtension() {
+  const { xpi, manifest } = buildExtension();
+  registerHost(manifest);
+  if (process.platform === 'win32') spawn('explorer.exe', [`/select,"${xpi}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+}
+
+const DEFAULTS = { prepareExtension, mailRunning: thunderbirdRunning, openMail: openThunderbird, closeMail: closeThunderbird, startAI: startFcc, stopAI: stopFcc, aiStatus: fccStatus, closePanel: closePanelWindow };
 
 const ACTIONS = {
   'thunderbird-open': async (d) => {
-    if (d.mailRunning()) return 'O Thunderbird já está aberto.';
-    if (!d.openMail()) throw new Error('Não achei o Thunderbird neste computador.');
+    if (!d.openMail({ visible: true })) throw new Error('Não achei o Thunderbird neste computador.');
     return 'Abri o Thunderbird.';
+  },
+  'extension-install': async (d) => {
+    d.prepareExtension();
+    d.openMail({ visible: true });
+    return 'Preparei tudo e abri o Thunderbird e a pasta com o arquivo. Agora arraste o arquivo jarvis-quarentena para dentro da janela de Extensões e temas do Thunderbird e clique em Adicionar.';
   },
   'thunderbird-close': async (d) => {
     if (!d.mailRunning()) return 'O Thunderbird já estava fechado.';

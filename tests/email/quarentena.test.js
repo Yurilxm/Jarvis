@@ -42,7 +42,7 @@ describe('ordens', () => {
 
   test('aprovada, executada e desfeita; assunto e remetente não vão para o disco', () => {
     const order = q.approveMove([mail('a', { subject: 'Segredo' }), mail('b')]);
-    expect(q.handleExtensionMessage({ tipo: 'buscar' }).ordem).toEqual({ id: order.id, acao: 'mover', ids: ['a', 'b'], criadaEm: order.criadaEm });
+    expect(q.handleExtensionMessage({ tipo: 'buscar' }).ordem).toEqual({ id: order.id, acao: 'mover', ids: ['a', 'b'], criadaEm: order.criadaEm, de: 'entrada', para: 'quarentena' });
     expect(fs.readFileSync(path.join(home, 'quarentena', `${order.id}.json`), 'utf-8')).not.toMatch(/Segredo|loja/);
     expect(() => q.approveMove([mail('c')])).toThrow('Já existe');
     // relato sobre e-mail fora da ordem é ignorado
@@ -70,6 +70,63 @@ describe('ordens', () => {
   test('mensagem estranha não derruba nem sai da pasta', () => {
     for (const m of [null, 1, {}, { tipo: 'resultado', id: '../../voice' }]) expect(q.handleExtensionMessage(m)).toEqual({ ok: false });
   });
+});
+
+describe('lixeira', () => {
+  const finish = (order, ids = order.ids) => report(order.id, { movidos: ids });
+
+  test('quarentena → lixeira → desfaz os dois, na ordem inversa', () => {
+    finish(q.approveMove([mail('a'), mail('b')]));
+    expect(q.quarantined().sort()).toEqual(['a', 'b']);
+    finish(q.approveTrash(['a'], { de: 'quarentena' }));
+    expect(q.quarantined()).toEqual(['b']);
+    const back = q.approveUndo();
+    expect(back).toMatchObject({ ids: ['a'], de: 'lixeira', para: 'quarentena' });
+    finish(back);
+    expect(q.quarantined().sort()).toEqual(['a', 'b']);
+    finish(q.approveTrash(['b'], { de: 'quarentena' }));
+    finish(q.approveUndo()); // devolve o "b"
+    expect(q.approveUndo()).toMatchObject({ ids: ['a', 'b'], de: 'quarentena', para: 'entrada' });
+  });
+
+  test('desfazer a quarentena não mexe no que já foi para a lixeira por outra ordem', () => {
+    const move = q.approveMove([mail('a'), mail('b')]);
+    finish(move);
+    finish(q.approveTrash(['a'], { de: 'quarentena' }));
+    expect(q.lastUndoable(move.id).ids).toEqual(['b']);
+  });
+
+  test('a extensão antiga não recebe ordem que não sabe cumprir', () => {
+    const order = q.approveTrash(['a'], { de: 'entrada' });
+    expect(q.handleExtensionMessage({ tipo: 'buscar' }).ordem).toBeNull();
+    expect(q.handleExtensionMessage({ tipo: 'ligar', versao: '1.1.0' }).ordem).toMatchObject({ id: order.id, de: 'entrada', para: 'lixeira' });
+  });
+});
+
+test('ligada, a ponte entrega a ordem assim que ela é aprovada', async () => {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../../src/email/native-host.js', import.meta.url))], { env: { ...process.env, JARVIS_DEV_DIR: home } });
+  const answers = [];
+  let out = Buffer.alloc(0);
+  child.stdout.on('data', (d) => {
+    out = Buffer.concat([out, d]);
+    while (out.length >= 4 && out.length >= 4 + out.readUInt32LE(0)) {
+      const size = out.readUInt32LE(0);
+      answers.push(JSON.parse(out.subarray(4, 4 + size)));
+      out = out.subarray(4 + size);
+    }
+  });
+  const until = async (n) => { for (let i = 0; i < 200 && answers.length < n; i++) await new Promise((r) => setTimeout(r, 25)); };
+  const body = Buffer.from('{"tipo":"ligar"}');
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(body.length);
+  child.stdin.write(Buffer.concat([head, body]));
+  await until(1);
+  expect(answers).toEqual([{ ordem: null }]);
+  const order = q.approveMove([mail('a')]);
+  await until(2);
+  expect(answers[1].ordem.id).toBe(order.id);
+  child.stdin.end();
+  await new Promise((r) => child.once('close', r));
 });
 
 test('a ponte fala o protocolo do Thunderbird, mesmo com a mensagem em pedaços', async () => {

@@ -24,8 +24,10 @@ const MEMORY_MS = 5 * 60 * 1000;
 const READ_ONLY = new Set([
   'today', 'checkup', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
-  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
+  'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'email-find', 'email-read', 'email-quarantine-status', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
   'thunderbird-open', 'ai-start',
+  // Estes não rodam direto: a própria ação pergunta antes, dizendo quantos e quais
+  'email-remove', 'email-delete', 'email-quarantine-all', 'email-delete-all', 'email-undo', 'email-agent',
 ]);
 
 /** Alteram algo e não abrem janela: perguntam mesmo quando a frase é do catálogo. */
@@ -40,10 +42,11 @@ const CATALOG = new Map([
   ...SIMPLE_INTENTS.map((i) => [i.id, { ...i, arg: null }]),
   ...ARG_INTENTS.map((i) => [i.id, { ...i, arg: 'tarefa' }]),
   ...PR_INTENTS.map((i) => [i.id, { ...i, argv: ['pr', i.sub], arg: 'pr' }]),
+  ['email-find', { id: 'email-find', argv: ['__mail__', 'achar'], description: 'Acha um e-mail não lido por quem mandou, assunto ou projeto, e mostra no painel', arg: 'busca' }],
   ['jira-list-of', { id: 'jira-list-of', argv: ['jira', 'list', 'of'], description: 'Tarefas de outra pessoa', arg: 'pessoa' }],
 ]);
 
-const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: número da PR]', pessoa: ' [argumento: nome da pessoa]' };
+const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: número da PR]', pessoa: ' [argumento: nome da pessoa]', busca: ' [argumento: quem mandou e palavras do assunto]' };
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -110,7 +113,8 @@ Regras:
 - A lista de comandos fica no painel do Jarvis, no botão "Comandos", onde dá para copiar e executar. Não leia a lista em voz alta.
 - Pedido de ação que não está na lista: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
 - Você só responde texto. Não diga que está lendo, abrindo, monitorando ou processando algo.
-- Você não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados.
+- Você, a IA, não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados. Mas o Jarvis vê: para e-mail, tarefa, projeto ou README, escolha o comando. Nunca diga que não tem acesso ao que um comando da lista mostra.
+- Se perguntarem o que um comando faz, use só a descrição da lista. Não invente funções.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
 
 Comandos:
@@ -128,6 +132,7 @@ function buildArgument(kind, value, projectKey) {
     return key ? { arg: `${key}-${m[2]}` } : { ask: 'Diga a tarefa com a sigla do projeto.' };
   }
   if (kind === 'pr') return /^#?\d{1,7}$/.test(arg) ? { arg: arg.replace('#', '') } : { ask: 'Qual é o número da PR?' };
+  if (kind === 'busca') return arg ? { arg: plain(arg, 100) } : { ask: 'De quem é o e-mail?' };
   return /^\p{L}[\p{L}\s.'-]{0,59}$/u.test(arg) ? { arg } : { ask: 'De quem?' };
 }
 

@@ -4,7 +4,7 @@ import { confirm, input } from '@inquirer/prompts';
 import { classifyAll } from '../email/classify.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
 import { diagnose, ensureContact, INSTALL_STEPS, installedState } from '../email/extension-status.js';
-import { approveMove, approveUndo, cancelPending, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
+import { approveMove, approveUndo, cancelPending, lastUndoable, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
 import { safeText, summarizeMessages } from '../email/report.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, listProfiles, readUnread, thunderbirdRoot } from '../email/thunderbird.js';
@@ -50,7 +50,7 @@ function showStatus() {
   if (orders.length === 0) return info('Nenhuma ordem de quarentena até agora.');
   printBox(orders.map((o) => {
     const moved = o.movidos?.length ?? 0;
-    const text = `${new Date(o.criadaEm).toLocaleString('pt-BR')}  ${o.acao === 'mover' ? 'mover   ' : 'desfazer'}  ${chalk.bold(o.estado)}  ${moved} de ${o.ids.length}${o.desfeitaPor ? muted('  (desfeita)') : ''}`;
+    const text = `${new Date(o.criadaEm).toLocaleString('pt-BR')}  ${o.acao.padEnd(8)}  ${chalk.bold(o.estado)}  ${moved} de ${o.ids.length}${o.desfeitaPor ? muted('  (desfeita)') : ''}`;
     const reasons = Object.entries((o.ignorados ?? []).reduce((acc, i) => ({ ...acc, [i.motivo]: (acc[i.motivo] ?? 0) + 1 }), {}));
     return [text, ...reasons.map(([r, n]) => muted(`    ${n} ficaram: ${safeText(r, 80)}`)), ...(o.erro ? [chalk.red(`    ${safeText(o.erro, 120)}`)] : [])].join('\n');
   }).join('\n'), { title: 'últimas ordens' });
@@ -61,7 +61,7 @@ function showStatus() {
 async function connected() {
   requireTerminal();
   if (installedState(listProfiles(thunderbirdRoot())) === 'antiga') {
-    warn('A extensão instalada no Thunderbird é antiga e para de responder quando ele é reaberto. Nada foi movido.');
+    warn('A extensão instalada no Thunderbird é antiga. Nada foi movido.');
     dim('  Instale a nova por cima: jarvis email quarentena --instalar');
     process.exitCode = 1;
     return false;
@@ -85,7 +85,7 @@ async function connected() {
 /** Espera o Thunderbird executar e mostra o que ele relatou. */
 async function waitResult(order) {
   success('Ordem aprovada.');
-  const spin = spinner('Esperando o Thunderbird, que confere a cada minuto...');
+  const spin = spinner('Esperando o Thunderbird...');
   spin.start();
   const limit = Date.now() + RESULT_WAIT_MS;
   let current = order;
@@ -100,7 +100,7 @@ async function waitResult(order) {
     return;
   }
   const n = current.movidos?.length ?? 0;
-  const where = order.acao === 'mover' ? `para "${QUARANTINE_FOLDER}"` : 'de volta para a Caixa de entrada';
+  const where = order.acao === 'mover' ? `para "${QUARANTINE_FOLDER}"` : `de volta para a ${order.para === 'quarentena' ? 'quarentena' : 'Caixa de entrada'}`;
   if (n) success(`${plural(n)} ${n === 1 ? 'movido' : 'movidos'} ${where}. O Yahoo acompanha na próxima sincronização.`);
   for (const { motivo } of (current.ignorados ?? []).slice(0, 5)) warn(`Um e-mail ficou onde estava: ${safeText(motivo, 80)}.`);
   if (current.erro) warn(`O Thunderbird relatou: ${safeText(current.erro, 160)}`);
@@ -109,13 +109,15 @@ async function waitResult(order) {
 }
 
 async function undo(confirmed) {
-  const order = listOrders().find((o) => o.acao === 'mover' && o.movidos?.length && !o.desfeitaPor);
-  if (!order) return info('Não há movimentação para desfazer.');
-  info(`Para voltar à Caixa de entrada: ${plural(order.movidos.length)}, de ${new Date(order.criadaEm).toLocaleString('pt-BR')}.`);
+  const last = lastUndoable();
+  if (!last) return info('Não há movimentação para desfazer.');
+  const { order, ids, de } = last;
+  const place = de === 'entrada' ? 'Caixa de entrada' : 'quarentena';
+  info(`Para voltar à ${place}: ${plural(ids.length)}, de ${new Date(order.criadaEm).toLocaleString('pt-BR')}.`);
   if (!confirmed) return dim('  Simulação. Para devolver: jarvis email quarentena --desfazer --confirmar');
   if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
   if (!(await connected())) return undefined;
-  if (!(await confirm({ message: 'Devolver esses e-mails à Caixa de entrada, também no Yahoo?', default: false }))) return info('Nada foi alterado.');
+  if (!(await confirm({ message: `Devolver esses e-mails à ${place}, também no Yahoo?`, default: false }))) return info('Nada foi alterado.');
   return waitResult(approveUndo(order.id));
 }
 

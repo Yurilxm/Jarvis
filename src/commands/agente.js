@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { input, search, select } from '@inquirer/prompts';
 import { describeStop, fccStatus, startFcc } from '../ai/fcc.js';
+import { takeRequest } from '../workspace/agent-request.js';
 import { MODES, prepareTask, runAgent } from '../workspace/agent.js';
 import { findProject, listWorkspace, projectState } from '../workspace/projects.js';
 import { printBanner, printBox, info, warn, dim, blank, chalk } from '../ui.js';
@@ -27,9 +28,17 @@ export async function runAgente(args) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { projeto: { type: 'string' }, escopo: { type: 'string' }, editar: { type: 'boolean' }, simular: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { projeto: { type: 'string' }, escopo: { type: 'string' }, editar: { type: 'boolean' }, simular: { type: 'boolean' }, pedido: { type: 'string' }, 'no-sync': { type: 'boolean' } },
   });
   if (!process.stdin.isTTY && !values.simular) throw new Error('O agente precisa de um terminal, porque pergunta antes de alterar algo.');
+  // Pedido já aceito por voz ou no painel: abre direto, só no modo que planeja
+  if (values.pedido) {
+    const { projeto, pasta, objetivo, dados } = takeRequest(values.pedido);
+    const project = listWorkspace().find((p) => (pasta ? p.path === pasta : p.name === projeto)) ?? (pasta === process.cwd() ? { name: projeto, path: pasta } : null);
+    if (!project) throw new Error('Não encontrei o projeto desse pedido.');
+    printBox(`${chalk.bold('Projeto')}   ${project.name}\n${chalk.bold('Objetivo')}  ${objetivo}\n${chalk.bold('Modo')}      planejar: nada muda sem você aprovar o plano`, { title: 'tarefa para o agente' });
+    return launch({ project, goal: objetivo, mode: 'planejar', data: dados });
+  }
   if (values.simular && (!values.projeto || !positionals.length)) throw new Error('--simular precisa do objetivo e de --projeto.');
 
   const project = await chooseProject(values.projeto, listWorkspace());
@@ -62,14 +71,18 @@ export async function runAgente(args) {
   } else if (!(await select({ message: 'Abrir o agente?', choices: [{ name: 'Sim', value: true }, { name: 'Não', value: false }] }))) {
     return info('Agente não aberto.');
   }
+  return launch({ project, goal, scope, mode });
+}
+
+async function launch(request) {
   if (!(await fccStatus()).online) {
     dim(`  O fcc-server está parado. ${describeStop()}`);
     info('Iniciando o fcc-server...');
     await startFcc();
   }
 
-  const task = prepareTask({ project, goal, scope, mode });
-  info(`Permissões: modo ${MODES[mode]}. Tarefa registrada em ${task.brief}`);
+  const task = prepareTask(request);
+  info(`Permissões: modo ${MODES[request.mode]}. Tarefa registrada em ${task.brief}`);
   blank();
   process.exitCode = await runAgent(task);
   return undefined;

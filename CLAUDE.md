@@ -28,17 +28,19 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - `src/git/run.js`: único jeito de chamar o git. `src/jira/`, `src/github/`, `src/pr/`, `src/ai/`: integrações.
 - `src/config/`: `paths.js` (`dataPath()`), `env.js` (credenciais), `project.js` (`.jarvis-dev.json`).
 - `src/contexto/`: `url`, `clone`, `walk`, `extractors/`, `sanitize`, `render`. Só lê; nunca executa o projeto analisado.
-- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. A aprovação exige `--confirmar` e texto digitado no terminal: não crie atalho por voz ou painel. "Tira esse e-mail da entrada" só abre a janela com `--mensagem <uid>`, onde a pessoa digita. `watch` avisa dos importantes. `body` transforma o corpo em texto para o painel: nunca vai à IA, a log nem à conversa. Pendente: `review`, SQLite e IA opcional.
+- `src/email/`: `thunderbird` (padrão; usa `mork` e `headers`), `imap` e `settings` (`--imap`), `report`. O `X-Mozilla-Status` do mbox não é confiável em conta IMAP: lido/não lido vem do `.msf`. Nunca grave na pasta do Thunderbird. `classify` e `rules` (`~/.jarvis-dev/email-rules.yaml`) classificam localmente; na dúvida, "normal". `quarantine` guarda ordens aprovadas; quem move é `extensao/` (Thunderbird, via `native-host`), nunca o Jarvis. No terminal, a aprovação exige `--confirmar` e a palavra digitada; por voz e no painel, `src/voice/mail.js` diz quantos e quais e só move com um "sim". `requests` entende o pedido e busca, sem IA. `watch` avisa dos importantes. `body` transforma o corpo em texto para o painel: nunca vai à IA, a log nem à conversa. Pendente: `review`, SQLite e IA opcional.
 - `src/ai/fcc.js`: `fcc-server` do usuário. Só consulta e controla o que o Jarvis iniciou; não leia nem altere `~/.fcc`.
-- `src/workspace/`: `projects` (só leitura) e `agent` (abre o `fcc-claude`). O agente sempre pergunta: não crie modo sem perguntas, nem passe o texto da tarefa pela linha de comando.
+- `src/workspace/`: `projects` (só leitura) e `agent` (abre o `fcc-claude`). O agente sempre pergunta antes de alterar: não crie modo sem perguntas, nem passe o texto da tarefa pela linha de comando.
 - `src/painel/launch.js` abre o painel destacado; `shortcut.js` cria o atalho. `src/companion.js` define o que o celular poderá consultar (só contagens).
 - `src/workspace/actions.js`: lista fechada de ações por projeto (painel e `jarvis projeto`). O navegador manda só nomes, nunca caminho ou argumento.
 - `src/workspace/mention.js` (nome de projeto na fala, pelo som) e `details.js` (README, branches, commits; só leitura).
 - `src/painel/version.js`: detecta painel aberto antes de uma atualização. `commands.js`: o que o quadro pode executar; comando novo pergunta antes até entrar em `READ_ONLY`.
 - `src/ai/project-brief.js`: o que review, docs, ux e analyze mandam à IA (regras do projeto, roteiro por stack, código por risco, sem segredos). Melhorias de roteiro entram em `CHECKLISTS`, sem citar falhas abertas de projetos reais.
-- `src/painel/together.js`: "Jarvis" abre painel, Thunderbird e fcc-server. `src/voice/system.js`: abre e fecha por voz. Nos testes, passe `system` falso: o de verdade fecha programas do usuário.
+- `src/painel/together.js`: "Jarvis" abre painel, Thunderbird e fcc-server. `src/voice/system.js`: abre e fecha por voz. Nos testes, passe `system` falso: o de verdade fecha programas do usuário. O Thunderbird abre com `windowsHide`: chamar de novo o programa mostra a janela.
 - `src/painel/brands.js` e `web/marcas.js`: ícone por domínio do remetente, sem internet e nunca para remetente suspeito.
-- `src/email/extensao/`: página de eventos. Ouvinte novo é registrado na carga do arquivo; alarmes somem quando o Thunderbird fecha. Mudou, suba a versão: o usuário precisa reinstalar.
+- `src/email/extensao/`: página de eventos. Ouvinte novo é registrado na carga do arquivo; alarmes somem quando o Thunderbird fecha. Mudou, suba a versão: o usuário precisa reinstalar. Fica ligada à ponte por `connectNative`, e só move entre entrada, quarentena e lixeira: não peça `messagesDelete`.
+- `src/github/ci-failure.js`: aviso de falha do Actions → registro do erro. `src/workspace/agent-request.js` guarda o pedido aceito, de uso único; `jarvis agente --pedido` abre sem perguntar, sempre no modo planejar.
+- `src/voice/explain.js`: explica comandos sem IA. Comando novo com nome difícil de ouvir entra em `HEARD`.
 - `src/phonebox.js`: envio ao celular, mão única e desligado por padrão. Só contagens e avisos sem conteúdo.
 - `src/checkup.js`: verificações do dia, usadas por `jarvis checkup` e pelo cartão "Hoje".
 
@@ -65,7 +67,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - Credenciais só em `~/.jarvis-dev/.env`. Não as mostre, registre em log, nem coloque em URL ou argumento de processo. Variável nova entra em `.env.example` com valor fictício.
 - Testes usam `JARVIS_DEV_DIR` temporário para não tocar em dados reais.
 - Falha de API é erro visível com `process.exitCode = 1`, nunca lista vazia.
-- E-mail: nunca apagar direto. Lixo provável vai para "Jarvis/Quarentena"; e-mail importante nunca entra na seleção automática; só sai da entrada se a pessoa escolher aquele e-mail e digitar a confirmação. Logs sem assunto nem corpo.
+- E-mail: nunca apagar de vez; excluir é mandar para a lixeira da conta. Tudo que move pergunta antes. E-mail importante ou com estrela nunca entra em seleção de vários. Logs sem assunto nem corpo.
 
 ## Git
 

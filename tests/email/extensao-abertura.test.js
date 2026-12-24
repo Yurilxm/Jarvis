@@ -11,15 +11,29 @@ test('a extensão volta a trabalhar quando o Thunderbird reabre', async () => {
   const event = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
   let asked = 0;
   const messenger = {
-    runtime: { onStartup: event('startup'), onInstalled: event('installed'), sendNativeMessage: async () => { asked += 1; return {}; } },
+    runtime: { onStartup: event('startup'), onInstalled: event('installed'), getManifest: () => ({ version: '9' }), connectNative: () => ({ postMessage: () => { asked += 1; }, onMessage: event('message'), onDisconnect: event('disconnect') }) },
     alarms: { onAlarm: event('alarm'), create: () => {} },
   };
   vm.runInNewContext(fs.readFileSync(new URL('../../src/email/extensao/background.js', import.meta.url), 'utf-8'), { messenger, console });
   // Registrados na carga: só assim o Thunderbird acorda a página depois de reaberto
-  expect(Object.keys(listeners).sort()).toEqual(['alarm', 'installed', 'startup']);
+  expect(Object.keys(listeners).sort()).toEqual(['alarm', 'disconnect', 'installed', 'message', 'startup']);
   await new Promise((r) => setTimeout(r, 10));
   await listeners.startup();
   expect(asked).toBe(2);
+  // A ligação caiu: o alarme religa
+  listeners.disconnect();
+  listeners.alarm();
+  expect(asked).toBe(3);
+});
+
+test('o Thunderbird abre sem janela; só aparece a pedido', async () => {
+  const { openThunderbird } = await import('../../src/email/extension-status.js');
+  const seen = [];
+  const run = (file, args, opts) => { seen.push(opts.windowsHide); return { once() {}, unref() {} }; };
+  const deps = { env: { ProgramFiles: 'C:\\p' }, exists: () => true, run };
+  openThunderbird(deps);
+  openThunderbird({ ...deps, visible: true });
+  expect(seen).toEqual([true, false]);
 });
 
 test('versão antiga instalada é reconhecida', () => {

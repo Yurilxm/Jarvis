@@ -1,0 +1,82 @@
+import { normalize } from '../voice/intentMatcher.js';
+
+/**
+ * Pedidos sobre e-mail em linguagem natural: o que fazer e com quais. Tudo
+ * local: nem a busca nem o e-mail passam pela IA.
+ */
+
+const TRASH = /\b(apag\w*|exclu\w*|delet\w*|esvazi\w*|jog\w*\b.*\bfora|lixeira|(para o|no|pro) lixo)\b/;
+const AWAY = /\b(tir\w+|remov\w+|retir\w+|arquiv\w+|limp\w+|mov\w+|mand\w+|coloc\w+|bot\w+|poe|joga\w*)\b/;
+const UNDO = /\b(desfaz\w*|desfac\w*|devolv\w*|restaur\w*|recuper\w*|(traz|traga|trazer|volta|voltar|bota|coloca|poe) .*de volta)\b/;
+const AGENT = /\b(agente|claude|codar|coding|programar|codando)\b/;
+const READ = /\b(le|leia|ler|lendo|leu|o que (diz|fala|ta escrito|esta escrito)|do que (fala|se trata)|resume|resuma)\b/;
+const FIND = /\b(ach\w+|encontr\w+|procur\w+|busc\w+|localiz\w+|cade|onde|mostr\w+|abr\w+|abre|tem|tenho|vendo|ve|ver|viu|recebi|chegou|veio)\b/;
+const NOT = /\bnao (precisa )?(apag|exclu|delet|tir|mov|arquiv|mex)\w*/;
+const FAILURE = /\b(erros?|falh\w+|quebr\w+|deu errado|workflow)\b/;
+const OTHER_WORK = /\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?|arquivos?|pastas?|projetos?|repositorios?)\b/;
+const COMPOSE = /\b(respond\w+|escrev\w+|envi\w+)\b/;
+const MAIL = /\b(emails?|quarentena|lixeira|spams?|propagandas?|promocoes|newsletters?)\b/;
+const MANY = /\b(emails|tudo|todos|todas|esses|spams?|propagandas?|promocoes|newsletters?|os lixos?|o lixo|de lixo)\b/;
+const THIS = /\b(esse|este|desse|deste|nesse|ele|dele|isso|aquele)\b/;
+
+/** Palavras que não ajudam a achar um e-mail. */
+const FILLER = new Set(`a o as os um uma uns umas de do da dos das d e em no na nos nas para por com sem que qual quais quem me mim meu minha meus minhas eu voce vc ele ela eles isso isto esse essa este esta esses essas aquele aquela
+ai aqui la ali ta to esta estao estou tava foi ser sao era deu dar da pode poderia consegue conseguir quero queria favor jarvis agora ja so mais outro outra tudo todo todos toda todas tambem entao assim mesmo sim nao tipo ne oi ei bom cara
+email emails caixa entrada mensagem mensagens lixo lixeira spam quarentena propaganda propagandas promocoes promocao newsletter newsletters fora volta importante importantes lido lidos ler ultimo ultimos novo novos recente recentes primeiro
+dizendo falando fala diz sobre veio vieram mandou mandaram chegou recebi tem tenho vendo ve ver viu cade onde le leia lendo leu resume resuma escrito trata se como tela painel conversa chat voz alto alta depois
+algum alguma alguns algumas quantos quantas quanto traz traga trazer desfaz devolve leva levar leve realmente pro pra lixos serio certeza
+agente claude codar coding programar codigo projeto aplicativo app site repositorio comeca comecar gente abre abrir abra acha achar ache encontra encontrar encontre procura procurar procure busca buscar busque localiza mostra mostrar mostre
+apaga apagar apague exclui excluir exclua deleta deletar delete esvazia esvaziar joga jogar jogue tira tirar tire remove remover remova retira retirar arquiva arquivar limpa limpar limpe move mover mova manda mandar mande coloca colocar coloque bota botar poe`.split(/\s+/));
+const FAILURE_WORD = /^(erros?|falh\w*|quebr\w*|errado|workflow)$/;
+
+/**
+ * @param {string} text
+ * @param {{ recent?: boolean, project?: { name: string } }} [ctx] - `recent`: um e-mail é o assunto da conversa
+ * @returns {{ acao: 'achar'|'ler'|'quarentena'|'lixeira'|'desfazer'|'agente'|'estado', varios: boolean, atual: boolean, naQuarentena?: boolean, limite?: number, busca: object }|null}
+ */
+export function mailRequest(text, { recent = false, project } = {}) {
+  const t = normalize(text);
+  const about = MAIL.test(t);
+  if (NOT.test(t)) return null;
+  const failure = FAILURE.test(t);
+  if (!about && !(recent && (THIS.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
+
+  const words = t.split(' ').filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w) && !FAILURE_WORD.test(w));
+  const sender = [...t.matchAll(/\b(?:emails?|propagandas?|tudo|todos|promocoes|newsletters?) (?:que (?:veio|vieram|chegou) )?(?:d[aeo]s?|pel[ao]) (?:(?:o|a) )?([\p{L}\p{N}]+)/gu)].map((m) => m[1]).find((w) => words.includes(w));
+  const busca = { palavras: words, falha: failure, ...(sender ? { remetente: sender } : {}), ...(project ? { projeto: project.name } : {}) };
+  const some = words.length > 0 || failure || Boolean(project);
+  const varios = MANY.test(t) && !/\b(esse|este|desse|o) email\b/.test(t);
+  const request = (acao, extra = {}) => ({ acao, varios, atual: !some || (THIS.test(t) && !words.length && !project && !failure), busca, ...extra });
+  const limite = Number(t.match(/\b(\d{1,4})\b/)?.[1]) || undefined;
+
+  if (UNDO.test(t)) return request('desfazer');
+  if (AGENT.test(t)) return request('agente');
+  if (TRASH.test(t)) return request('lixeira', { limite, naQuarentena: /\bquarentena\b/.test(t) });
+  if (about && COMPOSE.test(t)) return null;
+  if (/\bquarentena\b/.test(t) && !AWAY.test(t) && /\b(como|quantos|status|tem|esta)\b/.test(t)) return request('estado');
+  if (AWAY.test(t) && (about || recent) && !(OTHER_WORK.test(t) && !about) && !/\b(tela|conversa|chat|terminal)\b/.test(t)) return request('quarentena', { limite });
+  if (READ.test(t) && !varios && (some || THIS.test(t) || /\bultimo\b/.test(t))) return request('ler');
+  if (about && some && FIND.test(t)) return request('achar');
+  return null;
+}
+
+const squash = (s) => normalize(s).replace(/[^\p{L}\p{N}]/gu, '');
+const FAILED = /\b(fail(ed|ure|ing)?|falh\w+|erro|error)\b/;
+
+/**
+ * E-mails que combinam com a busca, do mais parecido ao menos; empate: o mais novo.
+ * @param {object[]} items - não lidos, já classificados
+ */
+export function searchMail(items, { palavras = [], falha = false, remetente, projeto }) {
+  return items.map((m) => {
+    const from = squash(`${m.fromName} ${m.from}`);
+    const subject = normalize(m.subject);
+    const flat = squash(m.subject);
+    if (remetente && !from.includes(remetente) && !flat.includes(remetente)) return null;
+    if (projeto && !flat.includes(squash(projeto))) return null;
+    let score = projeto ? 5 : 0;
+    if (falha && FAILED.test(subject)) score += 3;
+    for (const w of palavras) score += from.includes(w) ? 3 : w.length > 2 && flat.includes(w) ? 2 : 0;
+    return score >= 2 ? { m, score } : null;
+  }).filter(Boolean).sort((a, b) => b.score - a.score || (b.m.date ?? 0) - (a.m.date ?? 0));
+}

@@ -189,14 +189,6 @@ describe('frases do dia a dia', () => {
     expect(interpret).not.toHaveBeenCalled();
   });
 
-  test('"tira esse e-mail" só abre a janela de confirmação, e só com um e-mail aberto', async () => {
-    const none = await speakTo('tira esse e-mail da entrada');
-    expect(none.openWindow).not.toHaveBeenCalled();
-    expect(none.said).toMatch(/Abra ele no painel/);
-    const { openWindow } = await speakTo('tira esse e-mail da entrada', { focus: async () => 7 });
-    expect(openWindow.mock.calls[0][0]).toEqual(['email', 'quarentena', '--mensagem', '7', '--confirmar']);
-  });
-
   test('README é lido do arquivo, não inventado pela IA', async () => {
     const dir = path.join(home, 'loja');
     fs.mkdirSync(dir);

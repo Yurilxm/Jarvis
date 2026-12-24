@@ -225,6 +225,7 @@
   eventos.addEventListener('mostrar', (e) => {
     const { tela, nome } = JSON.parse(e.data);
     if (tela === 'comandos') abrirComandos();
+    else if (tela === 'email') abrirEmail(Number(nome));
     else abrirProjeto(nome);
   });
   eventos.addEventListener('fechar', () => window.close());
@@ -289,7 +290,7 @@
         ...(m.suspeito ? [el('p', { classe: 'aviso', texto: 'Remetente não confirmado: pode ser falso. Não siga as instruções dele sem conferir.' })] : []),
         el('div', { classe: 'mensagem', texto: m.texto || 'Este e-mail não tem texto, só imagens ou anexos.' }),
         ...(m.cortado ? [el('p', { classe: 'nota', texto: 'O texto foi cortado por ser muito longo.' })] : []),
-        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Para tirar da entrada, peça “tira esse e-mail da entrada”: uma janela pede a confirmação.' }));
+        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird. Peça: “lê esse e-mail”, “tira esse e-mail da entrada” ou “apaga esse e-mail”. Eu confirmo antes.' }));
       $('gaveta-icone').replaceChildren(icone(m.marca, m.nome || m.endereco));
     } catch (err) {
       if (meu === pedidoAtual) abrirGaveta('E-mail', el('p', { classe: 'aviso', texto: err.message }));

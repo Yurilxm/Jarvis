@@ -11,6 +11,8 @@
 
 ### Corrigido
 - Quarentena: a extensão só funcionava na sessão em que foi instalada. Exige instalar a versão 1.0.2.
+- Voz: "o que faz o review?" abria a lista de comandos ou recebia uma resposta inventada.
+- Voz: "review do projeto X" sem alterações só dizia que não havia nada. Agora oferece avaliar o projeto inteiro.
 - Voz: projeto entre aspas na transcrição era ignorado, e o comando rodava no projeto atual.
 - Voz: a IA dizia "vou gerar" sem fazer nada. Agora avisa que não entendeu.
 - Painel: o botão "Fechar" quebrava em duas linhas em e-mails com assunto longo.
@@ -36,6 +38,9 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- E-mail por voz: achar, ler, tirar da entrada, mandar para a lixeira e desfazer, com confirmação falada.
+- Aviso de falha do GitHub vira tarefa para o agente, com o registro do erro.
+- Thunderbird em segundo plano, sem janela, e extensão 1.1.0, que responde na hora.
 - "Jarvis" abre o painel, o Thunderbird e o servidor de IA; fechar também é por voz.
 - Painel: ícone do remetente e motivo colorido nos e-mails; README inteiro no projeto e na conversa.
 - `jarvis review projeto`: avaliação do projeto inteiro.

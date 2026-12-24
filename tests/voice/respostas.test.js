@@ -33,7 +33,8 @@ async function say(text, { res = result(), ...opts } = {}) {
     execute: true, hasTerminal: false, cwd: home, interpret: async () => null,
     speak: async (t) => { spoken.push(t); }, run, openWindow,
     // Nunca o de verdade: abriria e fecharia programas de quem roda os testes
-    system: async (id) => ({ ok: true, speech: `feito: ${id}` }), show: async () => true, focus: async () => null, emails: async () => ({ total: 0 }), ...opts,
+    system: async (id) => ({ ok: true, speech: `feito: ${id}` }), show: async () => true, focus: async () => null, emails: async () => ({ total: 0 }),
+    mail: { load: () => [], byUid: () => null, installed: () => 'ativa' }, ...opts,
   };
   let out = await handlers.handleText(text, options);
   if (out.action === 'confirm') out = await handlers.handleText(text, { ...options, confirmed: out.match });

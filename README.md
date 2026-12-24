@@ -601,7 +601,19 @@ Filtros: `--limite N` (padrão 100), `--dias N` (padrão 7) e `--remetente loja.
 
 Quem move é o Thunderbird, então ele precisa estar aberto. Se estiver fechado, o `--confirmar` o abre e espera a extensão responder antes de pedir a palavra.
 
-Extensões anteriores à 1.0.2 param de responder quando o Thunderbird é reaberto. Rode `jarvis email quarentena --instalar` e instale a nova por cima.
+A extensão 1.1.0 responde na hora e conhece a lixeira. O Jarvis refaz o arquivo sozinho quando muda, mas a instalação no Thunderbird é sua: diga "instala a extensão" ou rode `jarvis email quarentena --instalar`, e instale por cima da antiga.
+
+**Por voz ou no painel**, nada precisa ser digitado. O Jarvis diz quantos e quais e-mails são, e só move com o seu "sim":
+
+| Diga | O que acontece |
+|---|---|
+| "Limpa meus e-mails" | Propagandas não lidas com mais de 7 dias vão para a quarentena |
+| "É tudo lixo, exclui" | O que está na quarentena vai para a lixeira |
+| "Apaga esse e-mail", "apaga os e-mails do LinkedIn" | Vão para a lixeira |
+| "Traz os e-mails de volta" | Desfaz a última mudança |
+| "Como está a quarentena?" | Quantos e-mails estão lá |
+
+Excluir é mandar para a lixeira da conta: o Jarvis nunca apaga de vez. O Yahoo esvazia a lixeira sozinho depois de alguns dias, e aí não há volta. Ao mover vários de uma vez, os importantes e os com estrela ficam de fora.
 
 ### Check-up e avisos
 
@@ -638,6 +650,8 @@ Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvi
 
 Com `jarvis voz --instalar-startup`, o Jarvis fica ouvindo desde o login, sem janela. Ao dizer "Jarvis", ele abre o painel, o Thunderbird e, se for a sua IA local, o `fcc-server`: só o que estiver fechado, sem perguntar. Para desligar isso, use `"autoOpen": false` em `~/.jarvis-dev/voice.json`.
 
+O Thunderbird e o `fcc-server` rodam em segundo plano, sem janela; só o painel aparece. Para ver o Thunderbird, clique no ícone dele ou diga "abre o Thunderbird". Se você fechar essa janela, ele encerra e volta escondido no próximo "Jarvis".
+
 Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha o painel" (a escuta continua). O Thunderbird é fechado como no X, sem forçar.
 
 ### Falar com naturalidade
@@ -645,7 +659,12 @@ Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha 
 | Diga | O que acontece |
 |---|---|
 | "Quais e-mails eu tenho?" | Total de não lidos e os importantes mais recentes |
-| "Tira esse e-mail da entrada" | Vale para o e-mail aberto no painel. Abre uma janela, e você digita `mover` |
+| "Acha o e-mail do GitHub que deu falha no Nick site" | Procura entre os não lidos, conta o que é e abre no painel |
+| "Lê esse e-mail" | Lê em voz alta, neste computador |
+| "Leva esse erro para o agente" | Busca no GitHub o registro do erro e, com o seu "sim", abre o agente no projeto certo |
+| "Abre o agente no projeto Veto para corrigir o login" | Abre o agente já com a tarefa. Ele planeja antes de alterar |
+| "Tira esse e-mail da entrada" | Vai para a quarentena, depois do seu "sim" |
+| "O que fazem o review, o check e o UX?" | Explica cada comando, sem IA |
 | "Quais são os comandos?" | Abre a lista no painel, sem ler tudo |
 | "Roda o comando UX no projeto Nick site" | Roda no projeto citado. O que altera algo pergunta antes |
 | "Mostra o README do Nick site" | Coloca o arquivo inteiro na conversa. "Lê o README" fala o resumo |

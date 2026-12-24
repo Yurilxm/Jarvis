@@ -15,14 +15,18 @@ export function thunderbirdRunning() {
   return /thunderbird\.exe/i.test(res.stdout ?? '');
 }
 
-/** @returns {boolean} false se não achei o programa */
-export function openThunderbird({ env = process.env, exists = fs.existsSync, run = spawn } = {}) {
+/**
+ * Abre em segundo plano, sem janela. Clicar no ícone do Thunderbird, ou chamar
+ * de novo com `visible`, mostra a janela da mesma sessão.
+ * @returns {boolean} false se não achei o programa
+ */
+export function openThunderbird({ visible = false, env = process.env, exists = fs.existsSync, run = spawn } = {}) {
   const windows = process.platform === 'win32';
   const file = windows
     ? ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].filter((k) => env[k]).map((k) => path.join(env[k], 'Mozilla Thunderbird', 'thunderbird.exe')).find((f) => exists(f))
     : 'thunderbird';
   if (!file) return false;
-  const child = run(file, [], { detached: true, stdio: 'ignore' });
+  const child = run(file, [], { detached: true, stdio: 'ignore', windowsHide: !visible });
   child.once('error', () => {});
   child.unref();
   return true;
@@ -94,7 +98,7 @@ export function diagnose({ xpi = dataPath('thunderbird', 'jarvis-quarentena.xpi'
     { nome: 'Arquivo da extensão', ok: generated, detalhe: generated ? 'gerado' : exists ? 'de uma versão antiga' : 'não foi gerado', passo: 'Rode: jarvis email quarentena --instalar' },
     { nome: 'Ponte com o Jarvis', ok: works, detalhe: works ? 'registrada e respondendo' : manifest ? 'registrada, mas não respondeu' : 'não registrada', passo: 'Rode de novo: jarvis email quarentena --instalar' },
     {
-      nome: 'Extensão no Thunderbird', ok: installed === 'ativa', detalhe: { ativa: 'instalada e ativa', antiga: 'versão antiga, com defeito já corrigido', desativada: 'instalada, mas desativada', ausente: 'não instalada', desconhecida: 'não consegui conferir' }[installed],
+      nome: 'Extensão no Thunderbird', ok: installed === 'ativa', detalhe: { ativa: 'instalada e ativa', antiga: 'versão antiga', desativada: 'instalada, mas desativada', ausente: 'não instalada', desconhecida: 'não consegui conferir' }[installed],
       passo: installed === 'desativada' ? 'No Thunderbird: menu ☰ > Extensões e temas (Add-ons and Themes) > ative "Jarvis Quarentena".' : installed === 'antiga' ? `Rode: jarvis email quarentena --instalar\nDepois instale por cima da antiga, sem remover:\n${INSTALL_STEPS}` : `Instale o arquivo pelo Thunderbird (só você pode fazer isso):\n${INSTALL_STEPS}`, arquivo: xpi,
     },
     { nome: 'Thunderbird aberto', ok: open, detalhe: open ? 'sim' : 'não', passo: 'Abra o Thunderbird e deixe-o aberto.' },
