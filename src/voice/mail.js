@@ -5,6 +5,8 @@ import { safeText } from '../email/report.js';
 import { searchMail } from '../email/requests.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, listProfiles, readMessage, readUnread, thunderbirdRoot } from '../email/thunderbird.js';
+import { findAccessLink } from '../email/access-link.js';
+import { openWeb } from '../pc/web.js';
 import { fetchFailure, findLocalProject, parseFailure } from '../github/ci-failure.js';
 import { openEmail } from '../painel/cards.js';
 import { saveRequest } from '../workspace/agent-request.js';
@@ -44,6 +46,8 @@ const DEFAULTS = {
   load: loadMail,
   byUid: (uid) => readMessage(findInbox(), uid)?.message ?? null, // já lido: não está na lista
   body: (uid) => openEmail(uid)?.texto,
+  link: (uid) => { const found = readMessage(findInbox(), uid); return found ? findAccessLink(found) : { motivo: 'Não achei mais esse e-mail.' }; },
+  openLink: (url) => openWeb(url),
   installed: () => installedState(listProfiles(thunderbirdRoot())),
   contact: ensureContact,
   failure: fetchFailure,
@@ -159,11 +163,21 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
   } else {
     const found = searchMail(items, busca);
     message = found[0]?.m;
+    // Do mesmo remetente chegam vários: vale o mais novo que tem o botão
+    if (acao === 'acesso') message = found.slice(0, 20).map((x) => x.m).sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).find((m) => !d.link(m.uid).motivo) ?? message;
     similar = found.filter((x) => x.score === found[0].score).length - 1;
     if (!message) return say('Não achei esse e-mail entre os não lidos. Diga quem mandou ou uma palavra do assunto.');
   }
   talkAbout({ uid: message.uid, falha: parseFailure(message) });
   const fake = message.authFailed ? ' Cuidado: o remetente não foi confirmado e pode ser falso.' : '';
+
+  if (acao === 'acesso') {
+    const link = d.link(message.uid);
+    await show({ tela: 'email', nome: String(message.uid) });
+    if (link.motivo) return say(`${label(message)}. ${link.motivo}`);
+    const old = message.date && Date.now() - message.date.getTime() > 864e5 ? ' Ele não é de hoje, então o link pode ter vencido.' : '';
+    return ask(`${label(message)}.${old} O botão “${safeText(link.botao, 60)}” leva para ${link.site}. Só aceite se foi você que tentou entrar. Abro no navegador?`, 'Abre o link de acesso do e-mail', { tipo: 'acesso', url: link.url, site: link.site });
+  }
 
   if (acao === 'achar') {
     const shown = await show({ tela: 'email', nome: String(message.uid) });
@@ -212,6 +226,12 @@ export async function runApprovedMail(run, { speak, openWindow, mail = {} }) {
     const id = saveRequest({ projeto: run.projeto.name, objetivo: `Descobrir por que "${run.falha.fluxo}" falhou no GitHub Actions e propor a correção.`, dados: failureText(run.falha, run.info) });
     const { ok } = openWindow(['agente', '--pedido', id, '--no-sync'], run.projeto.path, 'new-window');
     await speak(ok ? `Abri o agente no ${run.projeto.name}, já com o erro. Ele mostra um plano antes de mudar qualquer coisa.` : 'Não consegui abrir a janela do agente.');
+    return { action: ok ? 'done' : 'error' };
+  }
+
+  if (run.tipo === 'acesso') {
+    const ok = await d.openLink(run.url);
+    await speak(ok ? `Abri a página do ${run.site}. Se ela pedir mais alguma coisa, é com você: senha e código eu não digito.` : 'Não consegui abrir o navegador.');
     return { action: ok ? 'done' : 'error' };
   }
 

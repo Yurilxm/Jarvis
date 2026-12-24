@@ -1,6 +1,8 @@
 package com.jarvis.celular
 
-import android.app.Activity
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -16,13 +18,13 @@ import android.provider.Settings
 import java.text.Normalizer
 
 /** O que o computador pode pedir a este celular: uma lista fechada, sem ler nada pessoal. */
-class Aparelho(private val tela: Activity) {
+class Aparelho(private val tela: Context) {
     private val fila = Handler(Looper.getMainLooper())
     private var toque: Ringtone? = null
 
     fun fazer(acao: String, alvo: String, naFrente: Boolean): String = try {
         when (acao) {
-            "abrir" -> if (naFrente) abrir(alvo) else "@fundo" // o Android ignora, sem avisar, quem abre algo do fundo
+            "abrir" -> abrir(alvo, naFrente || Settings.canDrawOverlays(tela)) // sem essa permissão o Android ignora, sem avisar, quem abre algo do fundo
             "tocar" -> tocar()
             "parar" -> { parar(); "O celular parou de tocar." }
             "bateria" -> bateria()
@@ -36,12 +38,11 @@ class Aparelho(private val tela: Activity) {
 
     private fun simples(texto: String) = Normalizer.normalize(texto.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    private fun abrir(alvo: String): String {
+    private fun abrir(alvo: String, direto: Boolean): String {
         val pedido = simples(alvo)
         if (pedido.isEmpty()) return "Qual aplicativo?"
         if (Regex("^(configurac(ao|oes)|ajustes)$").matches(pedido)) {
-            tela.startActivity(Intent(Settings.ACTION_SETTINGS))
-            return "Abri as configurações do celular."
+            return mostrar(Intent(Settings.ACTION_SETTINGS), "as configurações", direto)
         }
         val pacotes = tela.packageManager
         val iniciais = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -51,8 +52,21 @@ class Aparelho(private val tela: Activity) {
             ?: apps.filter { " ${simples(it.first)} ".contains(" $pedido ") || (junto.length >= 4 && simples(it.first).replace(" ", "").contains(junto)) }.minByOrNull { it.first.length }
             ?: return "Não achei $alvo no celular."
         val abrir = pacotes.getLaunchIntentForPackage(achado.second) ?: return "O celular não deixou abrir ${achado.first}."
-        tela.startActivity(abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return "Abri ${achado.first} no celular."
+        return mostrar(abrir, achado.first, direto)
+    }
+
+    /** Com o Jarvis fechado e sem a permissão, o máximo que o Android deixa é um aviso para tocar. */
+    private fun mostrar(pedido: Intent, nome: String, direto: Boolean): String {
+        pedido.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (direto) {
+            tela.startActivity(pedido)
+            return "Abri $nome no celular."
+        }
+        if (!Avisos.ligado(tela)) return "@fundo"
+        val toque = PendingIntent.getActivity(tela, 7, pedido, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val aviso = Notification.Builder(tela, Avisos.RECADOS).setSmallIcon(R.drawable.icone_aviso).setContentTitle("Abrir $nome").setContentText("Pedido no computador. Toque para abrir.").setContentIntent(toque).setAutoCancel(true).build()
+        (tela.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7, aviso)
+        return "Deixei um aviso no celular: toque nele para abrir $nome. Para eu abrir direto, permita em Ajustes, no aplicativo do Jarvis."
     }
 
     /** Pelo canal do alarme: toca mesmo no silencioso. */

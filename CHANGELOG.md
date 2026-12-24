@@ -10,6 +10,10 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- Voz natural offline com 10 opções (`jarvis voz --voz-natural`), no computador e no celular.
+- WhatsApp e Discord: mandar mensagem, ligar e abrir conversa, sempre com confirmação.
+- "Aceita o login do Discord": abre o link de confirmação do e-mail, se for mesmo do site.
+- Celular 1.4.0: atende pedidos com o aplicativo fechado, abre pelo botão de assistente e envia quando você para de falar.
 - Voz: ler o Google Agenda, rotinas ("modo trabalho"), ditado, organizar janelas, o que ocupa o disco e canais da Kick.
 - Celular: o aplicativo 1.3.0 acha o computador sozinho, pela rede ou pelo cabo, e recebe avisos fechado. `jarvis celular enviar` atualiza sem cabo.
 - Painel: a IA em uso, com serviço e reserva, e o contador de e-mails se atualiza sozinho.
@@ -19,6 +23,9 @@
 - Voz: ler o volume, somar ou tirar um valor exato, preencher o Google Agenda, lembrete com data ("dia 25", "sexta") e print pronto para colar no WhatsApp.
 
 ### Corrigido
+- Voz: fechar o painel desligava o microfone. Agora a escuta continua, e volta sozinha se cair.
+- Voz: era preciso falar alto para ser ouvido. O som baixo agora é ampliado.
+- Voz: "jardim" no meio de uma conversa chamava o Jarvis.
 - Painel: o Lixo não dizia que a lista é só uma parte, e o total continuava igual depois de excluir.
 - Voz: "aumenta só 5" punha o volume em 5, e perguntar o volume mudava o volume.
 - Voz: "abre o WhatsApp" abria no celular sem ninguém ter pedido.

@@ -1,0 +1,80 @@
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { baseDomain, findAccessLink } from '../src/email/access-link.js';
+import { chatRequest, forgetChat, runChat } from '../src/pc/chat.js';
+import { driveChat } from '../src/pc/chat-window.js';
+
+beforeEach(forgetChat);
+const go = (r, drive, extra) => runChat(r, { drive, windows: true, ...extra });
+
+describe('WhatsApp e Discord', () => {
+  test('mensagem: acha a pessoa, pergunta com nome e texto, e só envia depois do sim', async () => {
+    const drive = jest.fn(async (app, o) => (o.op === 'buscar' ? { estado: 'ok', nomes: ['Felipe Souza'] } : { estado: 'ok' }));
+    const first = await go(chatRequest('entra na conversa com o Felipe no WhatsApp e coloca OK pra ele'), drive);
+    expect(first.pergunta).toBe('Envio para Felipe Souza, no WhatsApp: “OK”?');
+    expect(drive.mock.calls.map((c) => c[1].op)).toEqual(['buscar']);
+    expect((await go(first.pedido, drive, { confirmed: true })).fala).toBe('Enviei para Felipe Souza.');
+    expect(drive).toHaveBeenLastCalledWith('whatsapp', expect.objectContaining({ op: 'enviar', nome: 'Felipe Souza', texto: 'OK' }));
+  });
+
+  test('vários com o mesmo nome: pergunta qual, e entende a escolha', async () => {
+    const drive = jest.fn(async () => ({ estado: 'ok', nomes: ['Felipe Souza', 'Felipe Trabalho', 'Grupo do Felipe'] }));
+    const r = chatRequest('manda mensagem pro Felipe no WhatsApp dizendo oi');
+    expect((await go(r, drive)).fala).toMatch(/^Achei 3: .*Qual deles\?/);
+    expect(chatRequest('o segundo')).toMatchObject({ nome: 'Felipe Trabalho', texto: 'oi', certo: true });
+    expect(chatRequest('o do trabalho')).toMatchObject({ nome: 'Felipe Trabalho' });
+    expect(chatRequest('nenhum deles')).toMatchObject({ acao: 'desistir' });
+    expect((await go(chatRequest('Felipe Souza'), drive)).pergunta).toContain('Felipe Souza');
+    // Nome exato entre vários não precisa perguntar
+    expect((await go(r, async () => ({ estado: 'ok', nomes: ['Felipe', 'Felipe Souza'] }))).pergunta).toContain('para Felipe,');
+  });
+
+  test('sem o texto, pergunta o que escrever; depois de um minuto, esquece', async () => {
+    expect((await go(chatRequest('manda mensagem pro Felipe'), jest.fn())).fala).toBe('O que eu escrevo para Felipe?');
+    expect(chatRequest('já estou chegando')).toMatchObject({ acao: 'enviar', nome: 'Felipe', texto: 'já estou chegando' });
+    expect(chatRequest('já estou chegando', Date.now() + 61000)).toBeNull();
+  });
+
+  test('ligação também pergunta; falha nunca diz que enviou', async () => {
+    const found = async () => ({ estado: 'ok', nomes: ['Maria'] });
+    expect((await go(chatRequest('faz uma chamada de vídeo com a Maria no WhatsApp'), found)).pergunta).toBe('Faço uma chamada de vídeo para Maria no WhatsApp?');
+    for (const estado of ['foco', 'outra-conversa', 'sem-login', 'erro', 'sem-programa']) {
+      const { fala } = await go({ acao: 'enviar', app: 'whatsapp', nome: 'Maria', texto: 'x', certo: true }, async () => ({ estado }), { confirmed: true });
+      expect(fala).not.toMatch(/^Enviei/);
+    }
+    expect((await go(chatRequest('liga pra Maria'), async () => ({ estado: 'ok', nomes: [] }))).fala).toMatch(/^Não achei Maria/);
+    expect((await go(chatRequest('desloga do Discord'), async () => ({ estado: 'ok' }))).fala).toMatch(/clique em Sair/);
+  });
+
+  test('nome e texto vão ao PowerShell só por variável de ambiente', async () => {
+    const run = jest.fn(async () => '{"estado":"ok","nomes":"Ana"}');
+    const nome = "x'; Remove-Item C:\\ #";
+    expect(await driveChat('whatsapp', { op: 'buscar', nome }, { run })).toEqual({ estado: 'ok', nomes: ['Ana'] });
+    expect(run.mock.calls[0][0]).not.toContain('Remove-Item');
+    expect(JSON.parse(run.mock.calls[0][1].JARVIS_CONVERSA).nome).toBe(nome);
+  });
+});
+
+describe('aceitar acesso por e-mail', () => {
+  const raw = (links, auth = 'mx.yahoo.com; dmarc=pass header.from=discord.com') => `${auth ? `Authentication-Results: ${auth}\r\n` : ''}From: Discord <noreply@discord.com>\r\nContent-Type: text/html\r\n\r\n${links}`;
+  const find = (r, extra = {}) => findAccessLink({ message: { from: 'noreply@discord.com', authFailed: false, ...extra }, raw: r });
+  const good = '<a href="https://discord.com/help">Ajuda</a><a class="b" href="https://click.discord.com/v?a=1&amp;b=2"><span>Verificar login</span></a>';
+
+  test('acha o botão do próprio site', () => expect(find(raw(good))).toEqual({ url: 'https://click.discord.com/v?a=1&b=2', site: 'click.discord.com', botao: 'Verificar login' }));
+
+  test('recusa o que parece golpe', () => {
+    expect(find(raw(good, null)).motivo).toMatch(/golpe/);
+    expect(find(raw(good, 'mx; dmarc=fail')).motivo).toMatch(/golpe/);
+    // Uma segunda linha pode ter sido escrita pelo golpista
+    expect(find(raw(good, 'mx; dmarc=fail\r\nAuthentication-Results: x; dmarc=pass')).motivo).toMatch(/golpe/);
+    expect(find(raw(good), { authFailed: true }).motivo).toMatch(/golpe/);
+    for (const url of ['https://discord.com.golpe.example/v', 'https://discord-login.com/v', 'https://discord.com@golpe.example/v']) expect(find(raw(`<a href="${url}">Verificar login</a>`)).motivo).toMatch(/outro site|Não achei/);
+    for (const url of ['http://discord.com/v', 'javascript:alert(1)', 'https://discord.com:8443/v']) expect(find(raw(`<a href="${url}">Verificar login</a>`)).motivo).toMatch(/Não achei/);
+    expect(find(raw('<a href="https://discord.com/x">Não fui eu, confirmar</a>')).motivo).toMatch(/Não achei/);
+  });
+
+  test('domínio de quem mandou', () => {
+    expect(baseDomain('mail.loja.com.br')).toBe('loja.com.br');
+    expect(baseDomain('a.b.discord.com')).toBe('discord.com');
+    expect(baseDomain('localhost')).toBeNull();
+  });
+});

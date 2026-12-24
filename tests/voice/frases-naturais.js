@@ -5,6 +5,7 @@ export const FRASES = {
   'jira-list':['me mostra o jira','quais tarefas tem no jira?','lista as tarefas'],
   'jira-resumo':['quantas tarefas eu tenho?','me dá um resumo das minhas tarefas'],
   'jira-list-done':['o que já foi concluído no jira?','quais tarefas já terminaram?'],
+  'abrir-tudo':['abre tudo','abre tudo pra mim','abre todos os seus programas'],
   status:['como tá o projeto?','tem alguma coisa pra commitar?','tem alteração no projeto?','quais arquivos eu mudei?'],
   commit:['faz um commit pra mim','quero commitar isso','salva minhas alterações no git'],
   pull:['atualiza o projeto','baixa as atualizações do projeto','puxa as mudanças'],

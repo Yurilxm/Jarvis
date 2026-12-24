@@ -17,6 +17,7 @@ import {
 } from "../ephemeral-terminal.js";
 import { cleanupOldScripts } from "../terminal-output.js";
 import { playWakeSound, speakTextControllable } from "../sound.js";
+import { neuralInstalled, neuralVoice, stopNeural } from "../neural.js";
 import { checkVoiceDependencies } from "../dependencies.js";
 import { checkVoskDependencies } from "./dependencies.js";
 import {
@@ -145,6 +146,7 @@ export async function runVoskWakeLoop(opts = {}) {
     blank();
   }
 
+  if (cfg.ttsEngine === "natural" && neuralInstalled()) neuralVoice().warm();
   cleanupOldSessions();
   cleanupOldScripts();
   takeVoiceControl(); // descarta pedido feito antes de este listener existir
@@ -239,6 +241,7 @@ export async function runVoskWakeLoop(opts = {}) {
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
     server?.stop();
+    stopNeural();
     clearVoiceActivity();
   }
 }

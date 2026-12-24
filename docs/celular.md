@@ -2,7 +2,7 @@
 
 O aplicativo mostra no Android o mesmo painel do computador: a conversa, os cartões de e-mail, tarefas e projetos, os comandos e as confirmações. O que você faz em um aparece no outro. Só no celular há o botão **Falar**, que responde em voz alta, e **Ver a tela**, que mostra a tela do computador (só para ver).
 
-O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird e a voz. **O computador precisa estar ligado.** A janela do painel não: depois de parear, o botão Encerrar deixa o Jarvis em segundo plano, e você pode pedir do celular "abre o Jarvis no computador". Para ele subir junto com o Windows: `jarvis voz --instalar-startup`.
+O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird e a voz. **O computador precisa estar ligado.** A janela do painel não: depois de parear, o botão Fechar deixa o Jarvis em segundo plano, e você pode pedir do celular "abre o Jarvis no computador". Para ele subir junto com o Windows: `jarvis voz --instalar-startup`.
 
 ## Instalar com o cabo USB
 
@@ -30,11 +30,19 @@ O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que p
 
 Peça no computador: "abre o YouTube no meu celular", "cadê o meu celular?" (toca mesmo no silencioso), "bateria do celular", "coloca o volume do celular em 30", "liga a lanterna do celular".
 
-O Android só deixa abrir outro aplicativo se o Jarvis estiver na tela do celular. Com o cabo, o computador o traz para a frente sozinho; sem cabo, ele avisa.
+Isso funciona com o Jarvis aberto na tela do celular. Para valer também com ele fechado, veja a próxima seção.
+
+## Pedidos com o aplicativo fechado
+
+"Abre o WhatsApp no meu celular" funciona com o Jarvis fechado, desde que ele tenha estas permissões. No aplicativo, toque em **Ajustes**:
+
+1. **Avisos com o Jarvis fechado:** ligue.
+2. **Abrir aplicativos de longe:** permita. O Android chama de "aparecer sobre outros apps". Sem isso, chega um aviso, e você toca nele para abrir.
+3. **Chamar pelo botão do celular:** escolha o Jarvis como assistente digital. Segure o botão de início ou o de ligar, e ele abre ouvindo. Quando você para de falar, o pedido é enviado.
 
 ## Avisos com o aplicativo fechado
 
-Toque em **Ligar avisos** no topo. Chegam lembretes e e-mails importantes, direto do seu computador, sem outro serviço no meio. O Android mostra um aviso fixo enquanto isso está ligado. Na tela bloqueada, conforme a configuração do celular, o conteúdo fica escondido. Com o computador desligado não há avisos.
+Toque em **Ajustes** e ligue os avisos. Chegam lembretes e e-mails importantes, direto do seu computador, sem outro serviço no meio. O Android mostra um aviso fixo enquanto isso está ligado. Na tela bloqueada, conforme a configuração do celular, o conteúdo fica escondido. Com o computador desligado não há avisos.
 
 ## Ligar e desligar o computador
 
@@ -62,6 +70,7 @@ Toque em **Ligar avisos** no topo. Chegam lembretes e e-mails importantes, diret
 
 ## O que ainda não faz
 
+- Ouvir "Jarvis" o tempo todo no celular: o microfone ficaria sempre ligado e gastaria bateria. Use o botão de assistente.
 Controlar o mouse e ligar o computador de fora de casa.
 
 ## PhoneBox

@@ -23,6 +23,7 @@ import { pcRequest } from "../pc/requests.js";
 import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
+import { chatRequest } from "../pc/chat.js";
 import { routineRequest, routineSteps } from "./routines.js";
 import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
@@ -553,6 +554,9 @@ export async function handleText(text, opts = {}) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };
     return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido, descricao: "Ditado" }, description: "Ditado" }, opts);
   }
+  // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada
+  const chat = opts.fromAI ? null : chatRequest(text);
+  if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: chat, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
   if (!opts.single) {
     const routine = routineRequest(text);
     const planned = routine?.acao === "rodar" && routineSteps(routine.nome);

@@ -5,6 +5,15 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  ['conversa:whatsapp:enviar', 'Entra no meu WhatsApp e entra na conversa com o Felipe e coloca OK pra ele.', 'Na minha conversa com o Felipe no WhatsApp, escreva e envie a mensagem pra ele escrito OK', 'manda mensagem pro Felipe no WhatsApp dizendo que já chego', 'manda uma mensagem para a Ana Paula: chego em 10 minutos', 'manda um oi pra Bia no zap'],
+  ['conversa:whatsapp:ligar', 'liga pro Felipe', 'liga pro Felipe no WhatsApp', 'faz uma chamada de vídeo com a Maria no WhatsApp'],
+  ['conversa:whatsapp:abrir', 'abre a conversa com o Felipe no WhatsApp'],
+  ['conversa:discord:enviar', 'fala pro Lucas no Discord que eu já entro'],
+  ['conversa:discord:ligar', 'liga para o João Pedro no Discord'],
+  ['conversa:discord:sair', 'desloga do Discord', 'Você consegue deslogar o Discord na conta que tá pra eu conseguir preencher a minha?'],
+  ['email-acesso', 'aceita o login do Discord', 'clica no link do e-mail do Discord pra confirmar o acesso'],
+  ['abrir-tudo', 'abre tudo'],
+  ['lembrete:criar', 'me lembra de ligar para o médico às 15'],
   ['agenda:ler', 'o que eu tenho amanhã?', 'o que eu tenho na sexta', 'qual é meu próximo compromisso?', 'tenho reunião dia 28?', 'o que tem na minha agenda essa semana', 'o que eu tenho marcado para semana que vem'],
   ['base:abrir', 'abre a minha base de contexto'],
   ['agenda:ligar', 'liga a minha agenda', 'conecta o meu Google Agenda'],
@@ -75,7 +84,7 @@ export const ROTAS = [
   ['celular:lanterna', 'liga a lanterna do celular', 'desliga a lanterna'],
   ['celular-parear', 'conecta meu celular', 'qual é o código para colocar no celular'],
   ['testes', 'o workflow do GitHub está passando?', 'verifica no GitHub se o erro já foi corrigido', 'os testes automáticos ainda estão falhando?'],
-  ['painel', 'Consegue abrir o on-board para mim?', 'abre o onboard', 'abre o painel', 'abre o Jarvis no computador', 'abre o dashboard', 'abre o jarvis', 'consegue abrir o painel do Jarvis pra mim?'],
+  ['painel', 'abre a interface', 'abre o onboard aí', 'Consegue abrir o on-board para mim?', 'abre o onboard', 'abre o painel', 'abre o Jarvis no computador', 'abre o dashboard', 'abre o jarvis', 'consegue abrir o painel do Jarvis pra mim?'],
   ['pc:abrir', 'Tá, você consegue agora abrir o WhatsApp pra mim?', 'então abre o Discord aí', 'abre o Brave', 'abre o Valorant', 'consegue abrir a Steam para mim?', 'abre o Discord', 'abre a pasta Downloads', 'inicia o Rocket League', 'eu quero jogar Minecraft', 'quero que você abra o VS Code', 'abre a pasta do projeto'],
   ['pc:fechar', 'fecha o Chrome', 'fecha o Discord'],
   ['pc:mais', 'aumenta o volume', 'aumenta o volume em 5', 'aumenta 5 no volume', 'o som tá muito baixo', 'sobe um pouco o som'],
@@ -94,6 +103,8 @@ export const ROTAS = [
 
 /** Frase → as partes que ela vira. */
 export const PASSOS = [
+  ['Abre o meu telefone e abre o aplicativo WhatsApp pra mim e abre o Discord aqui no PC', ['abre o aplicativo WhatsApp pra mim no celular', 'abre o Discord aqui no PC']],
+  ['abre o meu celular e abre o YouTube', ['abre o YouTube no celular']],
   ['fecha o Chrome e aumenta o volume', ['fecha o Chrome', 'aumenta o volume']],
   ['abre o Brave e abaixa o volume', ['abre o Brave', 'abaixa o volume']],
   ['abre o Discord, abre a Steam e coloca o volume em 30', ['abre o Discord', 'abre a Steam', 'coloca o volume em 30']],

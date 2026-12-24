@@ -62,16 +62,18 @@ test('avisos: só celular pareado, sem conteúdo guardado antigo e sem contar co
   expect((await call('GET', '/api/avisos')).status).toBe(403);
   const { cookie } = await pair();
   server.hubDeTeste.notices = [{ id: 5, titulo: 'velho', texto: 'x' }, { id: Date.now() - 1000, titulo: 'Lembrete', texto: 'bolo' }];
+  let phoneSays;
   const got = await new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port: link.port, path: `/api/avisos?desde=${Date.now() - 60000}`, headers: { cookie } }, (res) => {
-      let text = ''; res.on('data', (c) => { text += c; if (text.includes('agora')) { req.destroy(); resolve(text); } });
+      let text = ''; res.on('data', (c) => { text += c; if (text.includes('event: celular')) { const { id } = JSON.parse(text.split('event: celular\ndata: ')[1].split('\n')[0]); call('POST', '/api/celular-resposta', { cookie, body: { id, texto: 'Abri WhatsApp no celular.' } }).then(() => { res.on('close', () => setTimeout(resolve, 20, text)); req.destroy(); }); } else if (text.includes('agora')) phoneSays ??= server.toPhone({ acao: 'abrir', alvo: 'whatsapp' }); });
       setTimeout(() => server.hubDeTeste.emit('aviso', { id: Date.now(), titulo: 'Jarvis', texto: 'agora' }), 50);
     });
-    req.on('error', reject);
+    req.on('error', (e) => { if (e.code !== 'ECONNRESET') reject(e); });
   });
+  expect(await phoneSays).toBe('Abri WhatsApp no celular.'); // com o aplicativo fechado, quem atende é o serviço
   expect(got).toContain('bolo');
   expect(got).not.toContain('velho');
-  expect(await server.toPhone({ acao: 'bateria' })).toBeNull(); // o painel não está aberto no celular
+  expect(await server.toPhone({ acao: 'bateria' })).toBeNull(); // nem aplicativo nem serviço ligado
 });
 
 test('código vale uma vez, vence e trava depois de cinco erros', async () => {

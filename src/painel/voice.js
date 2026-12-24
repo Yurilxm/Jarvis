@@ -5,12 +5,17 @@ import { readVoiceActivity, readVoiceState, sendVoiceControl } from '../voice/st
 
 const POLL_MS = 400;
 const STOP_WAIT_MS = 8000;
+const RETRY_MS = [3000, 15000, 60000, 300000]; // caiu: volta sozinha, cada vez com mais calma
+const STABLE_MS = 120000;
 
 /** Acompanha a escuta por voz, rode ela neste painel, em outro terminal ou no início do Windows. */
 export class VoiceLink extends EventEmitter {
-  constructor({ start = () => spawn(process.execPath, [CLI_PATH, 'voz', '--wake'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, JARVIS_PAINEL: '1' } }) } = {}) {
+  constructor({ remember = () => {}, retryMs = RETRY_MS, start = () => spawn(process.execPath, [CLI_PATH, 'voz', '--wake'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, JARVIS_PAINEL: '1' } }) } = {}) {
     super();
     this.start = start;
+    this.remember = remember;
+    this.retryMs = retryMs;
+    this.tries = 0;
     this.child = null;
     this.current = this._read();
     this.timer = setInterval(() => this._refresh(), POLL_MS);
@@ -36,6 +41,7 @@ export class VoiceLink extends EventEmitter {
 
   /** @param {'ligar'|'desligar'|'cancelar'} action */
   command(action) {
+    if (action !== 'cancelar') { clearTimeout(this.retry); this.remember(action === 'ligar'); }
     if (action === 'ligar') {
       if (!readVoiceActivity() && !this.child) this._launch();
     } else if (readVoiceActivity()) {
@@ -49,10 +55,18 @@ export class VoiceLink extends EventEmitter {
     this.failed = null;
     const child = this.start();
     this.child = child;
+    const since = Date.now();
     const ended = (code) => {
       if (this.child !== child) return;
       this.child = null;
-      if (code !== 0) this.failed = 'A escuta parou com erro. Rode no terminal: jarvis voz --diagnostico';
+      if (code !== 0 && !this.closed) {
+        this.failed = 'A escuta parou com erro e vai tentar voltar sozinha. Se continuar, rode no terminal: jarvis voz --diagnostico';
+        if (Date.now() - since > STABLE_MS) this.tries = 0;
+        const wait = this.retryMs[Math.min(this.tries++, this.retryMs.length - 1)];
+        clearTimeout(this.retry);
+        this.retry = setTimeout(() => { if (!this.child && !readVoiceActivity()) this._launch(); }, wait);
+        this.retry.unref();
+      }
       this._refresh();
     };
     child.once('error', () => ended(1));
@@ -61,7 +75,9 @@ export class VoiceLink extends EventEmitter {
 
   /** Encerra só a escuta que este painel ligou, dando tempo de ela fechar o Whisper. */
   async close() {
+    this.closed = true;
     clearInterval(this.timer);
+    clearTimeout(this.retry);
     const { child } = this;
     if (!child) return;
     const gone = new Promise((resolve) => child.once('exit', resolve));

@@ -1205,7 +1205,14 @@ export const SIMPLE_INTENTS = [
       'abre a sua tela',
       'mostra a tela',
       'abre a janela',
-      'abre o jarvis na tela','abre o painel', 'abrir o painel', 'abrir painel', 'abre painel', 'abra o painel', 'mostra o painel', 'mostrar o painel', 'abre o jarvis', 'abre a tela do jarvis', 'abre o seu painel', 'quero ver o painel'],
+      'abre o jarvis na tela','abre o painel', 'abrir o painel', 'abrir painel', 'abre painel', 'abra o painel', 'mostra o painel', 'mostrar o painel', 'abre o jarvis', 'abre a tela do jarvis', 'abre o seu painel', 'quero ver o painel',
+      'abre a interface', 'abrir interface', 'abre interface', 'abrir a interface', 'abre a sua interface', 'mostra a interface', 'abre o onboard', 'abrir onboard', 'abre onboard', 'abre o on board', 'abre o dashboard', 'abre o jarvis pra mim', 'aparece na tela'],
+  },
+  {
+    id: 'abrir-tudo',
+    argv: ['painel', '--junto'],
+    description: 'Abre o painel, o Thunderbird e a IA',
+    phrases: ['abre tudo', 'abrir tudo', 'abre todos os seus programas', 'abre tudo o que você usa'],
   },
   {
     id: 'agente',

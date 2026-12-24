@@ -70,8 +70,11 @@ test('encerrar exige a mesma origem e avisa depois de responder', async () => {
   const { url, port } = await server.listen(0);
   const base = `http://127.0.0.1:${port}`;
   const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
-  const quit = (origin) => fetch(base + '/api/encerrar', { method: 'POST', body: '{}', headers: { cookie, origin, 'content-type': 'application/json' } });
+  const quit = (origin, body = '{"tudo":true}') => fetch(base + '/api/encerrar', { method: 'POST', body, headers: { cookie, origin, 'content-type': 'application/json' } });
   expect((await quit('https://malicioso.example')).status).toBe(403);
+  expect(onQuit).not.toHaveBeenCalled();
+  expect((await quit(base, '{}')).status).toBe(202); // fechar a janela mantém a escuta
+  await settle();
   expect(onQuit).not.toHaveBeenCalled();
   expect((await quit(base)).status).toBe(202);
   await settle();

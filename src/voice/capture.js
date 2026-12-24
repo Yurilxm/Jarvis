@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { writeWavFile, rmsLevel } from './wav.js';
+import { boostQuiet, writeWavFile, rmsLevel } from './wav.js';
 
 const WINDOW_MS = 100;
 const PRE_ROLL_WINDOWS = 5; // 500 ms antes da fala, para não cortar a 1ª sílaba
-const BASE_THRESHOLD = 0.02;
-const MIN_THRESHOLD = 0.012;
-const MAX_THRESHOLD = 0.08;
+const BASE_THRESHOLD = 0.008;
+const MIN_THRESHOLD = 0.0025; // microfone baixo em quarto silencioso: não é preciso gritar
+const MAX_THRESHOLD = 0.06;
+const ABOVE_NOISE = 2;
 
 /**
  * Estima o ruído de fundo a partir do áudio recente e calcula o volume mínimo
@@ -32,7 +33,7 @@ export class NoiseMeter {
     if (this.levels.length < 10) return BASE_THRESHOLD;
     const sorted = [...this.levels].sort((a, b) => a - b);
     const floor = sorted[Math.floor(sorted.length * 0.2)];
-    return Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, floor * 2.5));
+    return Math.min(MAX_THRESHOLD, Math.max(MIN_THRESHOLD, floor * ABOVE_NOISE));
   }
 }
 
@@ -138,7 +139,7 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
         const dir = path.join(os.tmpdir(), 'jarvis-voz');
         fs.mkdirSync(dir, { recursive: true });
         const outPath = path.join(dir, `cmd-${process.pid}-${Date.now()}.wav`);
-        writeWavFile(outPath, Buffer.concat(windows), { sampleRate });
+        writeWavFile(outPath, boostQuiet(Buffer.concat(windows)), { sampleRate });
         resolve({ path: outPath, hadVoice: true, durationMs: totalMs, reason });
       } catch (err) {
         reject(err);

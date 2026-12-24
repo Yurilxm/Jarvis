@@ -109,8 +109,9 @@ describe('frases do dia a dia', () => {
     expect(await openTogether({ ...off, mail: () => true, useAI: () => false, panel: async () => ({}), windows: async () => 0 })).toEqual(['painel']);
     const run = jest.fn(() => ({ once() {}, unref() {} }));
     expect(openTogetherInBackground({ cfg: { autoOpen: false }, run, now: 1e12 })).toBe(false);
-    expect(openTogetherInBackground({ run, now: 1e12 })).toBe(true);
-    expect(openTogetherInBackground({ run, now: 1e12 + 5000 })).toBe(false);
+    expect(openTogetherInBackground({ cfg: {}, run, now: 1e12 })).toBe(false); // chamar só chama; "abre tudo" é que abre
+    expect(openTogetherInBackground({ cfg: { autoOpen: true }, run, now: 1e12 })).toBe(true);
+    expect(openTogetherInBackground({ cfg: { autoOpen: true }, run, now: 1e12 + 5000 })).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
   });
 

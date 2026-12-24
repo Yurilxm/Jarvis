@@ -49,4 +49,5 @@ describe('WakeSpotter', () => {
 test.each([
   ['Jarvis, volta.', 'resume', 'resume'], ['Jarvis!', 'resume', null], ['volta aqui', 'resume', null],
   ['Jarvis, para!', 'cancel', 'cancel'], ['vai para casa', 'cancel', null], ['Bom dia', 'wake', null], ['Oi Jarvis', 'wake', 'wake'],
+  ['Cuidado com o jardim da vizinha', 'wake', null], ['Jardim, que horas são?', 'wake', 'wake'], ['Já avis, que horas são?', 'wake', 'wake'], ['Já vi esse vídeo', 'wake', null],
 ])('spotEvent(%s, %s) → %s', (text, mode, expected) => expect(spotEvent(text, mode)).toBe(expected));

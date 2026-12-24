@@ -153,8 +153,8 @@ describe('celular', () => {
   });
   test('sem cabo, não finge que abriu', async () => {
     const devices = async () => [];
-    expect(await phoneAction({ acao: 'abrir' }, { ...quiet, devices, send: async () => null })).toMatch(/Abra o aplicativo nele/);
-    expect(await phoneAction({ acao: 'abrir' }, { ...quiet, devices, send: async () => '@fundo' })).toMatch(/Android não deixa/);
+    expect(await phoneAction({ acao: 'abrir' }, { ...quiet, devices, send: async () => null })).toMatch(/não respondeu/);
+    expect(await phoneAction({ acao: 'abrir' }, { ...quiet, devices, send: async () => '@fundo' })).toMatch(/Android não deixou/);
   });
   test('já pareado: reabre sem criar outro código', async () => {
     const pair = jest.fn();

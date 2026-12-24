@@ -23,6 +23,7 @@ import kotlin.concurrent.thread
 class Avisos : Service() {
     @Volatile private var vivo = false
     @Volatile private var linha: HttpURLConnection? = null
+    private val aparelho by lazy { Aparelho(this) }
     private val guardado by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
 
     override fun onBind(pedido: Intent?): IBinder? = null
@@ -72,9 +73,16 @@ class Avisos : Service() {
             if (pedido.responseCode != 200) return false
             ligou = true
             pedido.inputStream.bufferedReader().use { entrada ->
+                var tipo = ""
                 while (vivo) {
                     val texto = entrada.readLine() ?: break
-                    if (texto.startsWith("data: ")) mostrar(JSONObject(texto.removePrefix("data: ")))
+                    when {
+                        texto.startsWith("event: ") -> tipo = texto.removePrefix("event: ")
+                        texto.isEmpty() -> tipo = ""
+                        !texto.startsWith("data: ") -> {}
+                        tipo == "celular" -> atender(origem, chave, JSONObject(texto.removePrefix("data: ")))
+                        else -> mostrar(JSONObject(texto.removePrefix("data: ")))
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -84,6 +92,28 @@ class Avisos : Service() {
             linha = null
         }
         return ligou
+    }
+
+    /** Pedido feito no computador com o aplicativo fechado: a mesma lista fechada de ações. */
+    private fun atender(origem: String, chave: String, pedido: JSONObject) {
+        val texto = aparelho.fazer(pedido.optString("acao"), pedido.optString("alvo"), false)
+        thread {
+            try {
+                val resposta = URL("$origem/api/celular-resposta").openConnection() as HttpURLConnection
+                resposta.requestMethod = "POST"
+                resposta.doOutput = true
+                resposta.connectTimeout = 5000
+                resposta.readTimeout = 5000
+                resposta.setRequestProperty("Cookie", chave)
+                resposta.setRequestProperty("Origin", origem)
+                resposta.setRequestProperty("Content-Type", "application/json")
+                resposta.outputStream.use { it.write(JSONObject().put("id", pedido.optInt("id")).put("texto", texto).toString().toByteArray()) }
+                resposta.responseCode
+                resposta.disconnect()
+            } catch (e: Exception) {
+                // o computador avisa que não teve resposta
+            }
+        }
     }
 
     private fun mostrar(aviso: JSONObject) {
@@ -101,7 +131,7 @@ class Avisos : Service() {
 
     companion object {
         private const val LIGACAO = "ligacao"
-        private const val RECADOS = "recados"
+        const val RECADOS = "recados"
         private const val FIXA = 1
         private const val MINIMO = 10000L
         private const val MAXIMO = 300000L

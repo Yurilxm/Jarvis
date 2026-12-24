@@ -37,6 +37,27 @@ export function writeWavFile(outputPath, pcmBuffer, opts = {}) {
   return 44 + dataSize;
 }
 
+const TARGET_PEAK = 0.7;
+const MAX_GAIN = 16;
+
+/**
+ * Voz baixa ou longe do microfone chega ao Whisper quase muda, e ele erra. Sobe
+ * o volume do trecho sem distorcer; o que já está alto não muda.
+ *
+ * @param {Buffer} pcm - PCM 16-bit LE
+ * @returns {Buffer}
+ */
+export function boostQuiet(pcm) {
+  const samples = pcm.length >> 1;
+  let peak = 0;
+  for (let i = 0; i < samples; i++) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i * 2)));
+  const gain = peak ? Math.min(MAX_GAIN, (TARGET_PEAK * 32767) / peak) : 1;
+  if (gain <= 1.05) return pcm;
+  const out = Buffer.allocUnsafe(samples * 2);
+  for (let i = 0; i < samples; i++) out.writeInt16LE(Math.round(pcm.readInt16LE(i * 2) * gain), i * 2);
+  return out;
+}
+
 /**
  * Calcula o nível RMS de um buffer PCM 16-bit LE.
  * Útil para detectar silêncio durante a captura contínua.

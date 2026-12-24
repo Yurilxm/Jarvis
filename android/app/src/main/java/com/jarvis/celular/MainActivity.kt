@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.View
 import android.webkit.CookieManager
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
     private var recemPareado = false
     @Volatile private var naFrente = false
     private var tentativas = 0
+    private var falarAoAbrir = false // chamado como assistente: já abre ouvindo
     private val aparelho by lazy { Aparelho(this) }
     private var pedidoMicrofone: PermissionRequest? = null
     private val preferencias by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
@@ -78,11 +80,13 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.ligar).setOnClickListener { ligarComputador() }
         mostrarLigar()
         if (Avisos.ligado(this)) Avisos.iniciar(this)
+        falarAoAbrir = intent.action == Intent.ACTION_ASSIST
         if (!parearPeloCabo(intent)) procurar()
     }
 
     override fun onNewIntent(novo: Intent) {
         super.onNewIntent(novo)
+        if (novo.action == Intent.ACTION_ASSIST) falarAoAbrir = true
         parearPeloCabo(novo)
     }
 
@@ -107,6 +111,7 @@ class MainActivity : Activity() {
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_NO_CACHE
+            mediaPlaybackRequiresUserGesture = false // a resposta falada toca sozinha
         }
         pagina.addJavascriptInterface(Ponte(), "JarvisApp")
         pagina.webViewClient = object : WebViewClient() {
@@ -306,6 +311,24 @@ class MainActivity : Activity() {
         /** A página ficou sem resposta: o cabo saiu ou a rede mudou. */
         @JavascriptInterface
         fun perdeuContato() = runOnUiThread { if (naFrente) procurar() }
+
+        /** A página está pronta: foi aberta para falar? */
+        @JavascriptInterface
+        fun abriuParaFalar(): Boolean = falarAoAbrir.also { falarAoAbrir = false }
+
+        @JavascriptInterface
+        fun podeAbrirDeLonge(): Boolean = Settings.canDrawOverlays(this@MainActivity)
+
+        /** Telas do Android em que só a pessoa decide. */
+        @JavascriptInterface
+        fun configurar(qual: String) = runOnUiThread {
+            val tela = when (qual) {
+                "abrir" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                "assistente" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+                else -> return@runOnUiThread
+            }
+            try { startActivity(tela) } catch (e: android.content.ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
 
         @JavascriptInterface
         fun avisosLigados(): Boolean = Avisos.ligado(this@MainActivity)

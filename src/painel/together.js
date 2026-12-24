@@ -6,9 +6,9 @@ import { openPanel, runningPanel } from './launch.js';
 import { panelWindows } from './link.js';
 
 /**
- * "Jarvis" abre junto o que ele usa: painel, Thunderbird e servidor de IA. Só
- * abre o que está fechado, sem perguntar; `"autoOpen": false` no voice.json
- * desliga. Fechar é por voz ("fecha o Thunderbird") ou pela própria janela.
+ * "Jarvis, abre tudo": painel, Thunderbird e servidor de IA. Só abre o que está
+ * fechado, sem perguntar. Chamar "Jarvis" não abre janela nenhuma, para não
+ * cobrir o que a pessoa faz; `"autoOpen": true` no voice.json volta a abrir. Fechar é por voz ("fecha o Thunderbird") ou pela própria janela.
  */
 export async function openTogether({ mail = thunderbirdRunning, openMail = openThunderbird, useAI = usesFcc, startAI = startFcc, panel = runningPanel, windows = panelWindows, open = openPanel } = {}) {
   const opened = [];
@@ -30,7 +30,7 @@ let last = 0;
 
 /** Em outro processo, para o microfone não esperar. */
 export function openTogetherInBackground({ cfg = {}, run = spawn, now = Date.now() } = {}) {
-  if (cfg.autoOpen === false || now - last < PAUSE_MS) return false;
+  if (cfg.autoOpen !== true || now - last < PAUSE_MS) return false;
   last = now;
   const { JARVIS_VOZ, JARVIS_PAINEL, ...env } = process.env;
   const child = run(process.execPath, [CLI_PATH, 'painel', '--junto'], { detached: true, windowsHide: true, stdio: 'ignore', env });

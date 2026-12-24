@@ -74,6 +74,7 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - Modo sessão: depois de falar "Jarvis", continua escutando por 30s (configurável via `sessionTimeoutMs`) sem precisar repetir a wake word
 - Transcrição de fala com `whisper.cpp` local (suporte a `--model` no `jarvis voz`)
 - Pause/resume por voz ou CLI (`--pausar [30m|2h|...]`, `--voltar`, `--status` e retomada por voz)
+- Voz natural offline (Supertonic, `jarvis voz --voz-natural`), escolhida no painel em Ajustes e usada também no celular
 - TTS neural offline via Piper (`pt_BR-faber-medium`, `--setup --engine piper`) com fallback para SAPI e cancelamento por voz durante a fala
 - Saudações adaptativas por período do dia sem repetição consecutiva (`buildGreeting`)
 - Intent matcher em português (aceita variações, conjugações e cortesias)
@@ -368,7 +369,7 @@ Criado automaticamente por `jarvis voz --setup` e `jarvis voz --config`. Edite m
 | `commandTimeoutMs` | Tempo máximo de um comando por voz | `300000` |
 | `followUpEnabled` | Pergunta se há mais algum comando após executar ação | `false` |
 | `followUpPhrase` | Texto falado quando `followUpEnabled` está ativo | `"Mais alguma coisa?"` |
-| `ttsEngine` | Engine de TTS (`"piper"` ou `"sapi"`) | `"piper"` |
+| `ttsEngine` | Voz da resposta: `"natural"`, `"piper"` ou `"sapi"` | `"piper"` |
 | `piperModelPath` | Caminho do modelo `.onnx` do Piper | detectado pelo setup |
 
 ### 4. Configuração de OCR (`~/.jarvis-dev/ocr.json`)
@@ -510,6 +511,7 @@ A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do q
 | `jarvis voz "frase"` | Simula o reconhecimento de voz (modo simulação) |
 | `jarvis voz --ouvir` | Push-to-talk: grava, transcreve e executa |
 | `jarvis voz --wake` | Escuta contínua da wake word (Vosk) com modo sessão |
+| `jarvis voz --voz-natural` | Instala a voz mais humana, com 10 opções. Offline, cerca de 400 MB |
 | `jarvis voz --setup [--engine whisper|vosk|piper]` | Baixa e configura whisper.cpp, Vosk ou Piper |
 | `jarvis voz --setup --gpu` | Whisper na placa de vídeo (Vulkan, Windows x64) com o modelo large-v3-turbo |
 | `jarvis voz --config` | Configura caminhos, microfone e idioma manualmente |
@@ -635,12 +637,12 @@ Tudo é só leitura. Com o painel aberto, o check-up roda sozinho uma vez por di
 | Comando | Descrição |
 | :--- | :--- |
 | `jarvis painel` | Abre o painel em `http://127.0.0.1:4747` |
-| `jarvis painel --voz` | Abre e já liga o microfone |
+| `jarvis painel --sem-voz` | Abre sem ligar o microfone (o normal é já abrir ouvindo) |
 | `jarvis painel --encerrar` | Encerra de vez |
 | `jarvis painel --abrir` | Abre como aplicativo, sem prender o terminal. Se já estiver no ar, só abre a janela |
 | `jarvis atalho` | Cria o ícone do Jarvis na área de trabalho e no menu Iniciar (`--remover` desfaz) |
 
-Opções: `--porta N` e `--sem-navegador`. Ctrl+C fecha. O botão "Encerrar" também, mas, se houver um celular pareado, o Jarvis para de ouvir e fica em segundo plano, para o celular poder reabrir. O atalho liga a voz e os avisos. Por voz: "Jarvis, abre o painel".
+Opções: `--porta N` e `--sem-navegador`. Ctrl+C fecha. **Fechar** só some com a janela: o Jarvis continua ouvindo, e "Jarvis, abre a interface" a traz de volta. **Desligar** encerra de vez e pede um segundo clique. O atalho liga os avisos. Por voz: "Jarvis, abre o painel".
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. Pelo celular, o aplicativo mostra o mesmo painel, com botão de falar e a tela do computador: veja [docs/celular.md](docs/celular.md).
 
@@ -654,11 +656,11 @@ O ícone do e-mail sai do domínio do remetente, com desenhos que já vêm no Ja
 
 Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvis painel --abrir` fecha o antigo e abre o atual.
 
-### Abrir tudo com "Jarvis"
+### Jarvis sempre ouvindo
 
-Com `jarvis voz --instalar-startup`, o Jarvis fica ouvindo desde o login, sem janela. Ao dizer "Jarvis", ele abre o painel, o Thunderbird e, se for a sua IA local, o `fcc-server`: só o que estiver fechado, sem perguntar. Para desligar isso, use `"autoOpen": false` em `~/.jarvis-dev/voice.json`.
+Com `jarvis voz --instalar-startup`, o Jarvis ouve desde o login, sem janela. Diga "Jarvis" e peça: ele atende com a interface fechada. "Abre a interface" (ou "o onboard", "o painel") mostra a janela, e "abre tudo" traz também o Thunderbird e, se for a sua IA local, o `fcc-server`. Se preferir que só dizer "Jarvis" já abra tudo, use `"autoOpen": true` em `~/.jarvis-dev/voice.json`. Se a escuta cair, ela volta sozinha.
 
-O Thunderbird e o `fcc-server` rodam em segundo plano, sem janela; só o painel aparece. Para ver o Thunderbird, clique no ícone dele ou diga "abre o Thunderbird". Se você fechar essa janela, ele encerra e volta escondido no próximo "Jarvis".
+O Thunderbird e o `fcc-server` rodam em segundo plano, sem janela; só o painel aparece. Para ver o Thunderbird, clique no ícone dele ou diga "abre o Thunderbird". Se você fechar essa janela, ele encerra e volta escondido no próximo "abre tudo".
 
 Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha o painel" (a escuta continua). O Thunderbird é fechado como no X, sem forçar.
 
@@ -672,6 +674,9 @@ Por voz, no painel ou pelo celular:
 - **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
 - **Calendário:** "coloca no calendário dentista dia 3 às 15h" abre o Google Agenda preenchido, e você clica em Salvar. O Jarvis ainda não lê os compromissos.
 - **Print no WhatsApp:** "manda o print no WhatsApp" copia a imagem e abre o aplicativo. Você cola com Ctrl+V e envia.
+- **Mensagem e ligação:** "manda OK pro Felipe no WhatsApp", "liga para a Ana no Discord", "abre a conversa com o Felipe". Ele procura a pessoa no programa, diz o nome completo e o texto, e só envia ou liga depois do seu "sim". Se houver mais de um, pergunta qual. Não mexa no mouse nesse instante: se outra janela entrar na frente, ele para. Ele não lê suas mensagens, mas abrir a conversa a marca como lida.
+- **Trocar a conta do Discord:** "desloga do Discord" abre as configurações, e você clica em Sair. Senha é sempre com você.
+- **Aceitar um acesso:** "aceita o login do Discord" acha o e-mail e abre o botão de confirmar no navegador, depois do seu "sim". Só vale com remetente confirmado e link do mesmo site. Serve para outros serviços.
 - **Lugar errado:** "não, no PC" ou "não, no celular" repete o último "abre" no outro aparelho.
 - **Computador:** "bloqueia o computador", "minimiza tudo". Desligar e reiniciar perguntam antes e dão um minuto: "cancela o desligamento".
 

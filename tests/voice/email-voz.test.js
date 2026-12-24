@@ -217,3 +217,18 @@ describe('lixeirinha e filtro do painel', () => {
     expect(importante.match.run).toMatchObject({ ids: ['<m7>'], escolhido: true });
   });
 });
+
+test('aceitar um acesso: escolhe o e-mail que tem o botão, pergunta e só então abre', async () => {
+  const from = { from: 'noreply@discord.com', fromName: 'Discord', category: 'importante' };
+  const { say, said, o } = talk([mail(70, { ...from, subject: 'Novidades do Discord', date: new Date() }), mail(71, { ...from, subject: 'Verificar o acesso do Discord de uma nova localização', date: new Date(Date.now() - 6e4) })]);
+  o.mail.link = (uid) => (uid === 71 ? { url: 'https://click.discord.com/segredo', site: 'click.discord.com', botao: 'Verificar acesso' } : { motivo: 'Não achei um botão.' });
+  o.mail.openLink = jest.fn(async () => true);
+  expect((await say('aceita o login do Discord')).action).toBe('confirm');
+  expect(o.mail.openLink).not.toHaveBeenCalled();
+  await say('sim');
+  expect(o.mail.openLink).toHaveBeenCalledWith('https://click.discord.com/segredo');
+  expect(said.join(' ')).not.toContain('segredo');
+  o.mail.link = () => ({ motivo: 'Não vou abrir: pode ser golpe.' });
+  expect((await say('aceita o login do Discord')).action).not.toBe('confirm');
+  expect(o.interpret).not.toHaveBeenCalled();
+});

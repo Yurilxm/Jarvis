@@ -35,7 +35,7 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   return t && t.split(' ').length <= 5 ? { acao: 'abrir', alvo: t.slice(0, 60) } : null;
 }
 
-const CLOSED = 'O celular não está com o Jarvis aberto. Abra o aplicativo nele e peça de novo.';
+const CLOSED = 'O celular não respondeu. Veja se ele está com internet e com os avisos do Jarvis ligados, em Ajustes no aplicativo. Assim ele me atende mesmo fechado.';
 const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connected: panelPhones, waitMs: 9000 };
 
 /** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
@@ -46,7 +46,7 @@ export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   let answer = await d.send(order);
   if (answer && answer !== '@fundo') return answer;
   const [device] = (await d.devices().catch(() => [])).filter((x) => x.estado === 'device');
-  if (!device) return answer === '@fundo' ? 'O Jarvis está aberto no celular, mas não na frente, e o Android não deixa abrir outro aplicativo assim. Abra o Jarvis nele e peça de novo.' : CLOSED;
+  if (!device) return answer === '@fundo' ? 'O Android não deixou abrir com o Jarvis fechado. No celular, abra o Jarvis, toque em Ajustes e permita abrir aplicativos de longe. É uma vez só.' : CLOSED;
   await d.show(device.serial).catch(() => {});
   const limit = Date.now() + d.waitMs;
   while (Date.now() < limit) {

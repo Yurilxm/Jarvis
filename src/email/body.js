@@ -34,7 +34,7 @@ const param = (value, name) => {
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', trade: '™', hellip: '…', mdash: '—', ndash: '–', bull: '•', middot: '·', laquo: '«', raquo: '»', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', euro: '€', ordm: 'º', ordf: 'ª', deg: '°', zwnj: '', zwj: '', shy: '' };
 const ACCENTS = { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', uml: '\u0308', cedil: '\u0327', ring: '\u030a' };
 
-function decodeEntities(s) {
+export function decodeEntities(s) {
   return s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+\d*));/gi, (all, dec, hex, name) => {
     if (name) {
       if (Object.hasOwn(ENTITIES, name)) return ENTITIES[name];
@@ -161,13 +161,19 @@ function walk(raw, found, depth) {
   found[kind === 'text/html' ? 'html' : 'plain'].push(toText(decodeTransfer(body, fields.get('content-transfer-encoding') ?? ''), param(type, 'charset')));
 }
 
+/** @param {string} raw @returns {{ plain: string[], html: string[], attachments: string[] }} */
+export function mailParts(raw) {
+  const found = { plain: [], html: [], attachments: [] };
+  walk(raw, found, 0);
+  return found;
+}
+
 /**
  * @param {string} raw - mensagem inteira, em latin1
  * @returns {{ text: string, attachments: string[], truncated: boolean }}
  */
 export function extractBody(raw) {
-  const found = { plain: [], html: [], attachments: [] };
-  walk(raw, found, 0);
+  const found = mailParts(raw);
   const plain = tidy(shortenLinks(found.plain.join('\n\n')));
   // Alguns mandam a parte de texto vazia ou só com "veja no navegador"
   const useHtml = found.html.length > 0 && (plain.length < 80 || /<\w+[^>]*>/.test(plain));

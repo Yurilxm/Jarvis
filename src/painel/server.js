@@ -24,6 +24,7 @@ const MAX_BODY = 16 * 1024;
 const MAX_BASE = 900 * 1024; // 200 KB de texto, com folga para os acentos do JSON
 const HEARTBEAT_MS = 20000;
 const NOTICE_BEAT_MS = 60000;
+const VOICE_SAMPLE = 'Oi! Eu sou o Jarvis. Achei dois e-mails importantes. Quer que eu leia?';
 const NOTICE_OLD_MS = 12 * 3600 * 1000;
 const PHONE_ANSWER_MS = 6000;
 const FOCUS_MS = 15 * 60 * 1000;
@@ -45,7 +46,7 @@ const PUBLIC = {
 };
 
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Resource-Policy': 'same-origin',
@@ -103,7 +104,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, saveText = null, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, saveText = null, voices = null, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -128,9 +129,16 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   /** Pede algo ao celular conectado por último e espera ele contar o que fez. */
   const waiting = new Map();
   let orders = 0;
-  const toPhone = ({ acao, alvo }) => {
-    const target = [...streams].filter(([, phone]) => phone).at(-1)?.[0];
-    if (!target || !PHONE_ACTIONS.has(acao)) return Promise.resolve(null);
+  const listening = new Map(); // celulares esperando avisos com o aplicativo fechado: não mantêm o computador acordado
+  /** Primeiro o aplicativo aberto; fechado ou no fundo, quem atende é o serviço de avisos. */
+  const toPhone = async (order) => {
+    if (!PHONE_ACTIONS.has(order.acao)) return null;
+    const open = [...streams].filter(([, phone]) => phone).at(-1)?.[0];
+    const answer = open ? await sendOrder(open, order) : null;
+    const service = [...listening.keys()].at(-1);
+    return (!answer || answer === '@fundo') && service ? (await sendOrder(service, order)) ?? answer : answer;
+  };
+  const sendOrder = (target, { acao, alvo }) => {
     const id = ++orders;
     return new Promise((resolve) => {
       const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, PHONE_ANSWER_MS);
@@ -138,7 +146,6 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       target.write(`event: celular\ndata: ${JSON.stringify({ id, acao, alvo: String(alvo ?? '').slice(0, 60) })}\n\n`);
     });
   };
-  const listening = new Map(); // celulares esperando avisos com o aplicativo fechado: não mantêm o computador acordado
   const sendNotice = (res, a) => res.write(`data: ${JSON.stringify(a)}\n\n`);
   hub.on('aviso', (a) => { for (const res of listening.keys()) sendNotice(res, a); });
   const pulse = setInterval(() => {
@@ -246,6 +253,17 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         res.on('close', () => { streams.delete(res); countPhones(); });
         return undefined;
       }
+      if (url.pathname === '/api/vozes' && voices) return json(res, 200, voices.list());
+      // Fala no aparelho com a voz do computador: uma mensagem da conversa, ou a amostra de uma voz
+      if (url.pathname === '/api/fala' && voices) {
+        const sample = url.searchParams.get('voz');
+        if (sample && !voices.list().vozes.some((v) => v.id === sample)) throw new HttpError(400, 'Voz desconhecida.');
+        const text = sample ? VOICE_SAMPLE : hub.messages.find((m) => m.id === Number(url.searchParams.get('id')) && m.de === 'jarvis')?.texto;
+        const wav = text ? await voices.sound(text, sample ?? undefined) : null;
+        if (!wav) throw new HttpError(404, 'Sem áudio.');
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+        return res.end(wav);
+      }
       if (url.pathname === '/api/avisos') {
         if (!phone) throw new HttpError(403, 'Só o celular recebe avisos aqui.');
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8' });
@@ -346,6 +364,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         if (!hub.runProject(chosen)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true });
       }
+      if (url.pathname === '/api/voz-escolha' && voices) {
+        const { vozes, instalada } = voices.list();
+        if (!instalada) throw new HttpError(409, 'A voz natural não está instalada. No computador, rode: jarvis voz --voz-natural');
+        if (!vozes.some((v) => v.id === body.voz)) throw new HttpError(400, 'Voz desconhecida.');
+        voices.choose(body.voz);
+        return json(res, 200, { ok: true });
+      }
       if (url.pathname === '/api/servidor-ia') {
         try {
           await startAI();
@@ -356,9 +381,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/encerrar') {
         if (phone) throw new HttpError(403, 'Só dá para encerrar no computador.');
-        // Com celular pareado, fecha as janelas e a escuta e fica em segundo plano, para ele reabrir
-        if (body.tudo !== true && listPhones().length) {
-          voice.command('desligar');
+        // Fecha só as janelas: a escuta continua, e "Jarvis, abre a interface" traz de volta
+        if (body.tudo !== true) {
           json(res, 202, { ok: true, segundoPlano: true });
           broadcast('fechar', {}, (p) => !p);
           return undefined;

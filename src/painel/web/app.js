@@ -86,17 +86,22 @@
     try { await pedir('/api/voz', { acao: vozLigada ? 'desligar' : 'ligar' }); } catch (err) { mostrarErro(err); }
     setTimeout(() => { $('microfone').disabled = false; }, 1500);
   };
+  $('esconder').onclick = async () => {
+    try {
+      await pedir('/api/encerrar', {});
+      $('erro').textContent = vozLigada ? 'Pode fechar esta janela. Continuo ouvindo: diga “Jarvis, abre a interface”.' : 'Pode fechar esta janela. O microfone está desligado, então não vou ouvir você.';
+    } catch (err) { mostrarErro(err); }
+  };
   $('encerrar').onclick = async () => {
     const botao = $('encerrar');
     if (botao.dataset.certeza !== 'sim') { // dois cliques, para não fechar sem querer
       botao.dataset.certeza = 'sim';
-      botao.textContent = 'Encerrar mesmo?';
-      setTimeout(() => { botao.dataset.certeza = ''; botao.textContent = 'Encerrar'; }, 4000);
+      botao.textContent = 'Desligar o Jarvis?';
+      setTimeout(() => { botao.dataset.certeza = ''; botao.textContent = 'Desligar'; }, 4000);
       return;
     }
     try {
-      const res = await pedir('/api/encerrar', {});
-      if (res?.segundoPlano) $('erro').textContent = 'Parei de ouvir e fico em segundo plano, para o celular poder me chamar. Pode fechar esta janela.';
+      await pedir('/api/encerrar', { tudo: true });
     } catch (err) { mostrarErro(err); }
   };
   $('cancelar').onclick = () => pedir('/api/voz', { acao: 'cancelar' }).catch(mostrarErro);
@@ -259,7 +264,7 @@
   });
   eventos.addEventListener('mensagem', (e) => {
     const m = JSON.parse(e.data);
-    if ((falouAqui || m.aviso) && m.de === 'jarvis' && !itens.has(m.id)) window.JarvisApp?.falar(m.texto);
+    if ((falouAqui || m.aviso) && m.de === 'jarvis' && !itens.has(m.id) && noCelular) falarResposta(m);
     mostrarMensagem(m);
     if (m.de === 'jarvis') conferirIA();
   });
@@ -302,30 +307,107 @@
     document.body.classList.add('celular');
     $('microfone').classList.add('contorno');
     $('encerrar').hidden = true;
+    $('esconder').hidden = true;
     $('tela').hidden = false;
     $('falar').hidden = false;
-    mostrarAvisos();
+    if (window.JarvisApp?.abriuParaFalar?.()) $('falar').click();
   }
 
-  /** Lembretes e e-mails importantes com o aplicativo fechado. */
-  function mostrarAvisos() {
-    if (!window.JarvisApp?.mudarAvisos) return;
-    const ligados = window.JarvisApp.avisosLigados();
-    $('avisos').hidden = false;
-    $('avisos').textContent = ligados ? 'Avisos ligados' : 'Ligar avisos';
-    $('avisos').ariaPressed = String(ligados);
+  // ─── Voz do Jarvis ────────────────────────────────────────────────────
+
+  let tocando = null;
+  let fila = Promise.resolve();
+  let conversa = 0; // calar também cancela o que ainda ia tocar
+  function calar() {
+    conversa += 1;
+    tocando?.pause();
+    tocando = null;
+    window.JarvisApp?.calar();
   }
-  window.avisosMudaram = mostrarAvisos; // o Android respondeu ao pedido de permissão
-  $('avisos').onclick = () => {
-    window.JarvisApp.mudarAvisos(!window.JarvisApp.avisosLigados());
-    setTimeout(mostrarAvisos, 400);
-  };
+  /** Som feito no computador, igual ao de lá. @returns {Promise<boolean>} */
+  async function tocar(endereco) {
+    const minha = conversa;
+    const res = await fetch(endereco);
+    if (!res.ok) return false;
+    const url = URL.createObjectURL(await res.blob());
+    if (minha !== conversa) return true;
+    try {
+      await new Promise((resolve, reject) => {
+        tocando = new Audio(url);
+        tocando.onended = resolve;
+        tocando.onpause = resolve;
+        tocando.onerror = reject;
+        tocando.play().catch(reject);
+      });
+      return true;
+    } catch { return false; } finally { URL.revokeObjectURL(url); }
+  }
+  /** Uma resposta por vez; sem a voz natural, usa a do celular. */
+  function falarResposta(m) {
+    const minha = conversa;
+    fila = fila.then(async () => {
+      if (minha !== conversa) return;
+      if (!(await tocar(`/api/fala?id=${m.id}`).catch(() => false)) && minha === conversa) window.JarvisApp?.falar(m.texto);
+    });
+  }
+
+  // ─── Ajustes ──────────────────────────────────────────────────────────
+
+  function ajustesCelular() {
+    const app = window.JarvisApp;
+    if (!app?.mudarAvisos) return [];
+    const linha = (titulo, detalhe, botao, feito, onclick) => el('li', {}, el('div', {}, el('strong', { texto: titulo }), el('span', { texto: detalhe })), el('button', { type: 'button', classe: 'contorno', texto: feito ? 'Ligado' : botao, ariaPressed: String(feito), onclick }));
+    const ligados = app.avisosLigados();
+    const longe = app.podeAbrirDeLonge?.() ?? true;
+    return [el('h3', { texto: 'Este celular' }), el('ul', { classe: 'ajustes' },
+      linha('Avisos com o Jarvis fechado', 'Lembretes, e-mails importantes e pedidos feitos no computador.', 'Ligar', ligados, () => { app.mudarAvisos(!ligados); setTimeout(abrirAjustes, 500); }),
+      ...(app.configurar ? [
+        linha('Abrir aplicativos de longe', 'Para “abre o WhatsApp no meu celular” funcionar com o Jarvis fechado. O Android chama isso de “aparecer sobre outros apps”.', 'Permitir', longe, () => app.configurar('abrir')),
+        linha('Chamar pelo botão do celular', 'Escolha o Jarvis como assistente digital. Depois, segure o botão de início ou o de ligar para falar.', 'Escolher', false, () => app.configurar('assistente')),
+      ] : []))];
+  }
+  async function abrirAjustes() {
+    const meu = ++pedidoAtual;
+    let vozes = null;
+    try { const res = await fetch('/api/vozes'); if (res.ok) vozes = await res.json(); } catch { /* mostra só o resto */ }
+    if (meu !== pedidoAtual) return;
+    const problema = el('p', { classe: 'erro', role: 'alert' });
+    const escolher = async (id) => { try { await pedir('/api/voz-escolha', { voz: id }); await abrirAjustes(); } catch (err) { problema.textContent = err.message; } };
+    const lista = !vozes ? [] : !vozes.instalada ? [el('p', { texto: 'A voz natural ainda não está instalada. No computador, rode: jarvis voz --voz-natural' })] : [
+      el('p', { classe: 'nota', texto: 'Vale no computador e no celular. O som é feito no seu computador, sem internet.' }),
+      el('ul', { classe: 'ajustes' }, ...vozes.vozes.map(({ id, nome }) => {
+        const atual = vozes.emUso && vozes.atual === id;
+        const ouvir = el('button', { type: 'button', classe: 'contorno', texto: 'Ouvir', ariaLabel: `Ouvir a voz ${nome}` });
+        ouvir.onclick = async () => { ouvir.disabled = true; ouvir.textContent = 'Tocando…'; calar(); if (!(await tocar(`/api/fala?voz=${id}`).catch(() => false))) problema.textContent = 'Não consegui tocar essa voz.'; ouvir.disabled = false; ouvir.textContent = 'Ouvir'; };
+        return el('li', {}, el('div', {}, el('strong', { texto: nome })), ouvir, el('button', { type: 'button', classe: 'contorno', texto: atual ? 'Em uso' : 'Usar', ariaLabel: `Usar a voz ${nome}`, ariaPressed: String(atual), onclick: () => escolher(id) }));
+      }))];
+    abrirGaveta('Ajustes', problema, ...ajustesCelular(), el('h3', { texto: 'Voz do Jarvis' }), ...lista);
+  }
+  window.avisosMudaram = abrirAjustes; // o Android respondeu ao pedido de permissão
+  $('ajustes').onclick = abrirAjustes;
+
+  /** Parou de falar: envia sozinho. */
+  function pararNoSilencio(som, parar) {
+    const contexto = new AudioContext();
+    const medidor = contexto.createAnalyser();
+    contexto.createMediaStreamSource(som).connect(medidor);
+    const dados = new Float32Array(medidor.fftSize);
+    let fundo = 1; let falou = 0; let quieto = 0;
+    const relogio = setInterval(() => {
+      medidor.getFloatTimeDomainData(dados);
+      const nivel = Math.hypot(...dados) / Math.sqrt(dados.length);
+      fundo = Math.min(fundo * 1.01, Math.max(nivel, 0.001));
+      if (nivel > Math.max(0.006, fundo * 3)) { falou += 1; quieto = 0; } else quieto += 1;
+      if (falou >= 3 && quieto >= 16) parar();
+    }, 100);
+    return () => { clearInterval(relogio); contexto.close(); };
+  }
 
   $('falar').onclick = async () => {
     const botao = $('falar');
     if (gravador) { gravador.stop(); return; }
     $('erro').textContent = '';
-    window.JarvisApp?.calar();
+    calar();
     let som;
     try { som = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch {
       $('erro').textContent = 'Libere o microfone para o Jarvis nas permissões do celular.';
@@ -334,9 +416,11 @@
     const partes = [];
     gravador = new MediaRecorder(som, { mimeType: 'audio/webm' });
     const limite = setTimeout(() => gravador?.stop(), GRAVAR_MS);
+    const soltar = pararNoSilencio(som, () => gravador?.stop());
     gravador.ondataavailable = (e) => partes.push(e.data);
     gravador.onstop = async () => {
       clearTimeout(limite);
+      soltar();
       som.getTracks().forEach((t) => t.stop());
       gravador = null;
       botao.disabled = true;

@@ -14,6 +14,8 @@ import {
   formatRemaining,
   ACTIVITY_LABELS,
 } from './state.js';
+import { readVoiceConfig, updateVoiceConfig } from './config.js';
+import { installNeural, neuralInstalled } from './neural.js';
 import { runDiagnostics } from './diagnostics.js';
 
 /** `jarvis voz --status`: pausa e atividade do listener. */
@@ -82,8 +84,26 @@ function printStatus() {
  *   removeStartup?: boolean,
  * }} [opts]
  */
+/** jarvis voz --voz-natural */
+async function setupNaturalVoice() {
+  const cfg = readVoiceConfig();
+  try {
+    if (!neuralInstalled()) {
+      info('Baixando a voz natural (cerca de 400 MB). Leva alguns minutos.');
+      await installNeural(cfg.piperPythonCmd ? { cmd: cfg.piperPythonCmd, args: cfg.piperPythonArgs ?? [] } : process.platform === 'win32' ? { cmd: 'py', args: ['-3'] } : {});
+    }
+    updateVoiceConfig({ ttsEngine: 'natural' });
+    success('Voz natural pronta. Escolha entre as 10 vozes no painel, em Ajustes.');
+  } catch (err) {
+    error(err.message);
+    process.exitCode = 1;
+  }
+}
+
 export async function runVoice(initialText, opts = {}) {
   printBanner();
+
+  if (opts.naturalVoice) return setupNaturalVoice();
 
   // Pausa / retomada / status do listener
   if (opts.voicePause !== undefined) {

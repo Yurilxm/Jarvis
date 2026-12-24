@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NoiseMeter, createWindower } from "./capture.js";
-import { writeWavFile, rmsLevel } from "./wav.js";
+import { boostQuiet, writeWavFile, rmsLevel } from "./wav.js";
 import { listWhisperModels } from "./dependencies.js";
 import { isWakeWordMatch, normalizeText } from "./vosk/wakewords.js";
 
@@ -13,6 +13,7 @@ const PRE_ROLL = 3;
 const MIN_VOICE = 3;          // 300 ms de voz para valer a pena transcrever
 const END_SILENCE = 5;        // 500 ms de silêncio encerram o trecho
 const MAX_WINDOWS = 30;       // 3 s: o chamado vem no começo da frase
+const OVERLAP = 8;            // 800 ms, o tempo de dizer "Jarvis"
 const PADDING = Buffer.alloc(9600);
 const SPOTTER_MODELS = ["ggml-base.bin", "ggml-tiny.bin"];
 
@@ -29,8 +30,9 @@ const CANCEL = /\b(para|pare|parar|chega|quieto|quieta|silencio|basta|cancela|ca
  * @returns {"wake"|"resume"|"cancel"|null}
  */
 export function spotEvent(text, mode) {
-  if (!isWakeWordMatch(text)) return null;
-  const norm = normalizeText(text);
+  const norm = normalizeText(text).replace(/\bja a?vis\b/g, 'jarvis'); // "Já avis, que horas são"
+  // "Jardim" é como o Vosk escuta "Jarvis"; no meio da frase, o Whisper ouviu jardim mesmo
+  if (!isWakeWordMatch(norm.replace(/(?<=\w\W+)(?<!^\W*(?:ei|oi|o|e|ola|hey|ai)\W+)jardi(?:m|ns)\b/g, ' '))) return null;
   if (mode === "resume") return RESUME.test(norm) ? "resume" : null;
   if (mode === "cancel") return CANCEL.test(norm) ? "cancel" : null;
   return "wake";
@@ -110,7 +112,10 @@ export class WakeSpotter extends EventEmitter {
     if (this.quiet < END_SILENCE && this.windows.length < MAX_WINDOWS) return;
 
     const segment = this.voice >= MIN_VOICE ? Buffer.concat(this.windows) : null;
+    // Com vídeo tocando não há silêncio: o corte pode cair no meio de "Jarvis", então o fim vale também para o trecho seguinte
+    const tail = this.quiet < END_SILENCE ? this.windows.slice(-OVERLAP) : [];
     this._reset();
+    this.windows = tail;
     if (segment) this._enqueue(segment);
   }
 
@@ -135,7 +140,7 @@ export class WakeSpotter extends EventEmitter {
     const wavPath = path.join(os.tmpdir(), "jarvis-voz", `cmd-chamado-${process.pid}.wav`);
     try {
       fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-      writeWavFile(wavPath, Buffer.concat([PADDING, segment, PADDING]), { sampleRate: SAMPLE_RATE });
+      writeWavFile(wavPath, Buffer.concat([PADDING, boostQuiet(segment), PADDING]), { sampleRate: SAMPLE_RATE });
       return spotEvent(await this.transcribe(wavPath), this.mode);
     } catch (err) {
       this.emit("log", err.message);

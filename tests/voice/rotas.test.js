@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { PASSOS, ROTAS } from './rotas.js';
 import { handleText, forgetTopic } from '../../src/voice/handlers.js';
+import { chatRequest, forgetChat } from '../../src/pc/chat.js';
 import { isKnown, localAction, localRequest, splitSteps } from '../../src/voice/local.js';
 import { parseAssistantReply, needsConfirmation, STEP_FORMS } from '../../src/voice/assistant.js';
 import { askProviders, resetProviders } from '../../src/voice/assistant-providers.js';
@@ -16,7 +17,10 @@ async function whereTo(text) {
   forgetTopic();
   forgetVolume();
   forgetWeb();
+  forgetChat();
   const said = [];
+  const chat = chatRequest(text); // só entende: de verdade, mexeria nas janelas da pessoa
+  if (chat) return `conversa:${chat.app}:${chat.acao}`;
   const r = await handleText(text, { ...ia, projects: [], focus: async () => null, speak: async (t) => { said.push(t); } });
   if (r.intent === 'ai-answer' || !r.intent) return 'ia';
   if (r.intent === 'pc') return `pc:${pcRequest(text).acao}`;

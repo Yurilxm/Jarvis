@@ -1,6 +1,7 @@
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
+import { runChat } from '../pc/chat.js';
 import { dictationRequest, runDictation } from '../pc/dictation.js';
 import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
@@ -51,6 +52,10 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     const { fala, pergunta } = runRoutineRequest(pedido, { confirmed, known: (s) => isKnown(s) });
     if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'conversa') {
+    const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
+    if (pergunta) return ask(pergunta, novo);
+    await speak(fala, { maxChars: 700 });
   } else if (tipo === 'ditado') {
     const { fala } = await runDictation(pedido, { fromKeyboard, ...deps.ditado });
     if (fala) await speak(fala);
@@ -89,11 +94,18 @@ export function isKnown(text, opts) {
   return Boolean(m.intent) && m.matchedBy !== 'keyword';
 }
 
+/** "Abre o meu telefone e abre o WhatsApp e abre o Discord no PC": depois de falar do celular, o resto é nele, até dizer que é no computador. */
+const PHONE_FIRST = /^.{0,30}?\b(?:abr\p{L}*|entr\p{L}*|peg\p{L}*|desbloque\p{L}*|vai|acess\p{L}*)\s+(?:n?o\s+)?(?:meu\s+)?(?:telefone|celular)\s*(?:,|e|,\s*e)\s+(?=abr|entr|inici)/iu;
+const HERE = /\b(pc|computador|notebook)\b/i;
+
 /** "Fecha o Chrome e aumenta o volume": um pedido por vez. @returns {string[]} vazio se é um pedido só */
 export function splitSteps(text, opts) {
-  const said = stripWakeWord(String(text)).trim();
+  const whole = stripWakeWord(String(text)).trim();
+  const said = whole.replace(PHONE_FIRST, '');
+  const onPhone = said !== whole;
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
   if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);
-  return parts.length > 1 && parts.length <= MAX_STEPS && parts.every((p) => isKnown(p, opts)) ? parts : [];
+  if (onPhone) for (let i = 0; i < parts.length && !HERE.test(parts[i]); i++) parts[i] += ' no celular';
+  return (parts.length > 1 || onPhone) && parts.length <= MAX_STEPS && parts.every((p) => isKnown(p, opts)) ? parts : [];
 }

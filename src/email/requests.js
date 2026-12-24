@@ -14,6 +14,9 @@ const FIND = /\b(ach\w+|encontr\w+|procur\w+|busc\w+|localiz\w+|cade|onde|mostr\
 const NOT = /\bnao (precisa )?(apag|exclu|delet|tir|mov|arquiv|mex)\w*/;
 const FAILURE = /\b(erros?|falh\w+|quebr\w+|deu errado|workflow)\b/;
 const OTHER_WORK = /\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?|arquivos?|pastas?|projetos?|repositorios?)\b/;
+/** "Aceita o login do Discord", "clica no link pra confirmar" */
+const ACCESS = /\b(aceit\w+|confirm\w+|autoriz\w+|verific\w+|valid\w+|clic\w+)\b.*\b(login|logar|acesso|conta|link|entrada|cadastro|localizacao|botao)\b/;
+const ACCESS_WORD = /^(aceit|confirm|autoriz|verific|valid|clic|faz|login|logar|acesso|conta|link|entrada|cadastro|localizacao|botao)\w*$/;
 const TRANSLATE = /\b(traduz\w*|traduc\w*|em portugues)\b/;
 const LATEST = /\b(ultim[oa]s?|mais (recente|novo))\b/;
 /** "...pra gente corrigir": diz para quê, não qual e-mail. */
@@ -37,14 +40,15 @@ const FAILURE_WORD = /^(erros?|falh\w*|quebr\w*|errado|workflow)$/;
 /**
  * @param {string} text
  * @param {{ recent?: boolean, project?: { name: string } }} [ctx] - `recent`: um e-mail é o assunto da conversa
- * @returns {{ acao: 'achar'|'ler'|'quarentena'|'lixeira'|'desfazer'|'agente'|'estado', varios: boolean, atual: boolean, naQuarentena?: boolean, limite?: number, busca: object }|null}
+ * @returns {{ acao: 'achar'|'ler'|'quarentena'|'lixeira'|'desfazer'|'agente'|'estado'|'acesso', varios: boolean, atual: boolean, naQuarentena?: boolean, limite?: number, busca: object }|null}
  */
 export function mailRequest(text, { recent = false, project } = {}) {
   const t = normalize(text);
   const about = MAIL.test(t);
   if (NOT.test(t) || extensionRequest(text)) return null;
   const failure = FAILURE.test(t);
-  if (!about && !(recent && (THIS.test(t) || TRANSLATE.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
+  const accepts = (about || recent || /\b(login|acesso)\b/.test(t)) && ACCESS.test(t) && !/\b(verifi|confer|confir|olha|ve|veja)\w* se\b/.test(t);
+  if (!accepts && !about && !(recent && (THIS.test(t) || TRANSLATE.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
 
   const words = (AGENT.test(t) ? t.replace(PURPOSE, '') : t).split(' ').filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w) && !FAILURE_WORD.test(w));
   const sender = [...t.matchAll(/\b(?:emails?|propagandas?|tudo|todos|promocoes|newsletters?) (?:que (?:veio|vieram|chegou) )?(?:d[aeo]s?|pel[ao]) (?:(?:o|a) )?([\p{L}\p{N}]+)/gu)].map((m) => m[1]).find((w) => words.includes(w));
@@ -54,6 +58,7 @@ export function mailRequest(text, { recent = false, project } = {}) {
   const request = (acao, extra = {}) => ({ acao, varios, atual: !some || (THIS.test(t) && !words.length && !project && !failure), busca, ...extra });
   const limite = Number(t.match(/\b(\d{1,4})\b/)?.[1]) || undefined;
 
+  if (accepts) return request('acesso', { atual: recent && !sender, busca: { ...busca, palavras: words.filter((w) => !ACCESS_WORD.test(w)) } });
   if (UNDO.test(t)) return request('desfazer');
   if (TRANSLATE.test(t)) return request('traduzir', { atual: recent || !some });
   // "Leva esse erro para o agente": é o da conversa, mesmo que sobre alguma palavra na frase

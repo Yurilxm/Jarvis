@@ -5,7 +5,9 @@ import { refreshExtension } from '../email/extension-setup.js';
 import { createMailWatcher, describeNew } from '../email/watch.js';
 import { notify } from '../utils/notify.js';
 import { listProviders } from '../voice/assistant-providers.js';
-import { readVoiceConfig } from '../voice/config.js';
+import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
+import { neuralInstalled, neuralVoice, stopNeural, voiceOf, VOICES } from '../voice/neural.js';
+import { prepareForSpeech } from '../voice/sound.js';
 import { isAssistantEnabled } from '../voice/assistant.js';
 import { startFcc, usesFcc } from '../ai/fcc.js';
 import { isPhoneboxEnabled, pushMailAlert, pushSummary } from '../phonebox.js';
@@ -100,14 +102,14 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz] [--avisos] [--abrir] [--junto] [--encerrar]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz | --sem-voz] [--avisos] [--abrir] [--junto] [--encerrar]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'sem-voz': { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
@@ -126,7 +128,7 @@ export async function runPainel(args) {
   }
 
   if (values.abrir) {
-    const flags = [...(values.voz ? ['--voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
+    const flags = [...(values.voz ? ['--voz'] : []), ...(values['sem-voz'] ? ['--sem-voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
     const { started, updated, opened } = await openPanel({ flags });
     if (!opened) throw new Error('O painel está no ar, mas não consegui abrir a janela.');
     return success(updated ? 'O painel era de uma versão antiga. Reabri com a atual.' : started ? 'Painel aberto.' : 'O painel já estava no ar. Abri a janela.');
@@ -146,7 +148,8 @@ export async function runPainel(args) {
   const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order) });
   const awake = createKeepAwake();
   const stamp = codeStamp();
-  const voice = new VoiceLink();
+  // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
+  const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
   const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
@@ -161,6 +164,11 @@ export async function runPainel(args) {
     hear,
     onPhones: (count) => awake.phones(count),
     saveText: addText,
+    voices: {
+      list: () => ({ instalada: neuralInstalled(), atual: voiceOf(readVoiceConfig()), emUso: readVoiceConfig().ttsEngine === 'natural', vozes: Object.entries(VOICES).map(([id, nome]) => ({ id, nome })) }),
+      choose: (id) => updateVoiceConfig({ ttsEngine: 'natural', vozNatural: id }),
+      sound: async (text, voice) => (neuralInstalled() ? neuralVoice({ idleMs: 10 * 60000 }).sound(prepareForSpeech(text, 1200), voice ?? voiceOf(readVoiceConfig())) : null),
+    },
     screen: process.platform === 'win32' ? () => screenshot() : null,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
@@ -201,7 +209,7 @@ export async function runPainel(args) {
       Promise.resolve(speakTextControllable(text)).catch(() => {});
     }
   }, REMINDER_MS);
-  if (values.voz) voice.command('ligar');
+  if (values.voz || (!values['sem-voz'] && readVoiceConfig().escuta !== false)) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');
   await show(link.url, open);
@@ -227,6 +235,7 @@ export async function runPainel(args) {
   clearInterval(mailTimer);
   awake.stop();
   stopHearing();
+  stopNeural();
   clearPanelLink();
   await server.close();
   await voice.close();
