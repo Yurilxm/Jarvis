@@ -1,5 +1,6 @@
-import { findInbox, readUnread } from '../email/thunderbird.js';
-import { classifyAll, groupRepeated } from '../email/classify.js';
+import { extractBody } from '../email/body.js';
+import { findInbox, readMessage, readUnread } from '../email/thunderbird.js';
+import { classify, classifyAll, groupRepeated } from '../email/classify.js';
 import { loadRules } from '../email/rules.js';
 import { safeText } from '../email/report.js';
 import { fetchMyActiveIssues } from '../jira/mine.js';
@@ -10,7 +11,7 @@ import { extensionSeenAt } from '../email/quarantine.js';
 import { listWorkspace, projectState } from '../workspace/projects.js';
 import { getProjectConfig } from '../config/project.js';
 
-const SHOWN = 12;
+const SHOWN = 40;
 
 /** Cartão de e-mail: só leitura da cópia local do Thunderbird. */
 export async function emailCard() {
@@ -20,6 +21,7 @@ export async function emailCard() {
     total: totalUnread,
     contagem: counts,
     importantes: groupRepeated(items.filter((m) => m.category === 'importante')).slice(0, SHOWN).map((m) => ({
+      id: m.uid,
       de: safeText(m.fromName || m.from, 40),
       assunto: safeText(m.subject, 120) || '(sem assunto)',
       motivo: m.reason,
@@ -28,6 +30,25 @@ export async function emailCard() {
     })),
     atualizadoEm: updatedAt.getTime(),
     aviso: indexError ? 'Não consegui ler o índice do Thunderbird. A contagem pode estar errada.' : null,
+  };
+}
+
+/** Um e-mail para ler no painel. O texto não é guardado, registrado nem mandado à IA. */
+export function openEmail(uid, { inbox = findInbox(), rules = loadRules() } = {}) {
+  const found = readMessage(inbox, uid);
+  if (!found) return null;
+  const { message: m, raw } = found;
+  const { text, attachments, truncated } = extractBody(raw);
+  return {
+    assunto: safeText(m.subject, 300) || '(sem assunto)',
+    nome: safeText(m.fromName, 100),
+    endereco: safeText(m.from, 200),
+    data: m.date?.getTime() ?? null,
+    motivo: classify(m, rules).reason,
+    suspeito: m.authFailed,
+    texto: text,
+    anexos: attachments,
+    cortado: truncated,
   };
 }
 
@@ -69,8 +90,8 @@ export async function systemsCard({ fcc = fccStatus, seen = extensionSeenAt, now
   const linked = Boolean(contact) && now - contact < CONTACT_MS;
   return {
     itens: [
-      { nome: 'Servidor de IA', estado: !server.online ? 'desligado' : server.open ? 'atencao' : 'ok', detalhe: !server.online ? 'parado' : server.open ? 'aberto na rede, sem senha' : 'no ar' },
-      { nome: 'Quarentena', estado: linked ? 'ok' : 'desligado', detalhe: linked ? 'extensão conectada' : 'extensão sem contato' },
+      { id: 'ia', nome: 'Servidor de IA', estado: !server.online ? 'desligado' : server.open ? 'atencao' : 'ok', detalhe: !server.online ? 'parado' : server.open ? 'aberto na rede, sem senha' : 'no ar' },
+      { id: 'quarentena', nome: 'Quarentena', estado: linked ? 'ok' : 'desligado', detalhe: linked ? 'extensão conectada' : 'extensão sem contato' },
     ],
   };
 }

@@ -13,6 +13,7 @@ import { parseMork } from './mork.js';
 
 const READ = 0x1;
 const STARRED = 0x4;
+const MESSAGE_MAX = 40 * 1024 * 1024;
 const EXPUNGED = 0x8;
 const IMAP_DELETED = 0x200000;
 const HEADER_CHUNK = 16 * 1024;
@@ -113,6 +114,7 @@ export function readIndex(file) {
       uid: number(key.slice(MESSAGE_ROWS.length), 16),
       flags: number(cells.get('flags'), 16) ?? 0,
       offset: number(cells.get('storeToken') || undefined, 10),
+      size: number(cells.get('offlineMsgSize') || undefined, 16),
       messageId: cells.get('message-id') || null,
       sender: cells.get('sender') ?? '',
       subject: cells.get('subject') ?? '',
@@ -194,6 +196,28 @@ function readFromMbox(fd) {
     entries.push(toMessage(offset, fields));
   }
   return entries.sort(newestFirst);
+}
+
+/**
+ * Uma mensagem inteira da cópia local. Só leitura: continua não lida.
+ * @returns {{ message: object, raw: string }|null} null se não existe mais ou o corpo não foi baixado
+ */
+export function readMessage(inbox, uid) {
+  const entry = readIndex(inbox.index).find((e) => e.uid === uid && !(e.flags & (EXPUNGED | IMAP_DELETED)));
+  if (!entry || entry.offset === null || !entry.size) return null;
+  const fd = fs.openSync(inbox.mbox, 'r');
+  try {
+    const fields = readHeadersAt(fd, entry.offset);
+    if (!fields || (entry.messageId && bareId(fields.get('message-id')) !== bareId(entry.messageId))) return null;
+    const size = Math.min(entry.size, MESSAGE_MAX);
+    const buf = Buffer.alloc(size + 200); // o tamanho não conta a linha "From " do mbox
+    const n = fs.readSync(fd, buf, 0, buf.length, entry.offset);
+    const text = buf.toString('latin1', 0, n);
+    const raw = text.startsWith('From ') ? text.slice(text.indexOf('\n') + 1) : text;
+    return { message: { ...toMessage(uid, fields, entry), starred: Boolean(entry.flags & STARRED) }, raw: raw.slice(0, size) };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /**

@@ -165,3 +165,29 @@ form .erro:not(:empty) { margin-top: 6px; }
   .voz * { animation: none !important; }
   .voz.ouvindo rect, .voz.falando rect { transform: scaleY(.7); }
 }
+
+/* ─── Itens clicáveis e gaveta ─── */
+.item.clicavel { display: block; padding: 0; }
+.item.clicavel button { display: block; width: calc(100% + 16px); min-height: 0; margin: 0 -8px; padding: 10px 8px; border: 0; background: none; color: var(--tinta); font-weight: 400; text-align: left; }
+.item.clicavel button:hover { background: var(--caixa-2); }
+.item.clicavel.estado { position: relative; }
+.item.clicavel.estado::before { position: absolute; top: 10px; left: 0; }
+.item.clicavel.estado button { width: calc(100% - 10px); margin: 0 -8px 0 18px; }
+#sistemas button { min-height: 28px; margin: 0; color: var(--sinal); }
+
+#gaveta { width: min(720px, 100vw); max-width: none; height: 100vh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; border-left: 2px solid var(--sinal); background: var(--caixa); color: var(--tinta); }
+#gaveta[open] { display: flex; flex-direction: column; animation: entra .18s ease-out; }
+#gaveta::backdrop { background: rgb(4 8 11 / .65); }
+#gaveta > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--linha); }
+#gaveta h2 { font: 600 22px/1.35 var(--numeros); }
+#gaveta .corpo { flex: 1; max-height: none; padding: 18px 24px 24px; }
+.ficha { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin-bottom: 16px; font-size: 14px; }
+.ficha dt { color: var(--suave); }
+.mensagem { margin: 16px 0; padding-top: 16px; border-top: 1px solid var(--linha); max-width: 68ch; white-space: pre-wrap; font-size: 16px; line-height: 1.6; }
+.rodape { padding-top: 12px; border-top: 1px solid var(--linha); }
+.acoes-projeto { display: grid; gap: 8px; }
+.acoes-projeto button { padding: 10px 14px; text-align: left; }
+.acoes-projeto strong, .acoes-projeto span { display: block; }
+.acoes-projeto span { color: var(--suave); font-size: 14px; font-weight: 400; }
+@keyframes entra { from { transform: translateX(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #gaveta[open] { animation: none; } }

@@ -451,7 +451,8 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis docs changelog` | Gera/atualiza `CHANGELOG.md` com IA |
 | `jarvis analyze` | Analisa arquitetura do projeto (somente leitura) |
 | `jarvis ux` | Analisa usabilidade do frontend (somente leitura) |
-| `jarvis check` | Verifica vulnerabilidades e segredos no código |
+| `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
+| `jarvis celular [ligar\|desligar\|testar]` | Envio opcional de contagens ao PhoneBox. Veja `docs/celular.md` |
 
 ### Pull Requests
 
@@ -581,7 +582,7 @@ Remetente que não passa na verificação do Yahoo (DMARC) nunca aparece como im
 | :--- | :--- |
 | `jarvis email quarentena` | **Simulação** (padrão): mostra o que sairia da entrada |
 | `jarvis email quarentena --instalar` | Gera a extensão do Thunderbird (uma vez só) |
-| `jarvis email quarentena --confirmar` | Move, depois de você digitar `MOVER` |
+| `jarvis email quarentena --confirmar` | Move, depois de você digitar `mover`, e espera o resultado |
 | `jarvis email quarentena --status` | Mostra o que falta na ligação com o Thunderbird e as últimas ordens |
 | `jarvis email quarentena --desfazer` | Simula a volta; com `--confirmar`, devolve |
 | `jarvis email quarentena --cancelar` | Desiste de uma ordem que ainda não rodou |
@@ -617,11 +618,17 @@ Opções: `--porta N` e `--sem-navegador`. Ctrl+C ou o botão "Encerrar" fecham.
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. A proposta para usar pelo celular está em [docs/celular.md](docs/celular.md).
 
+Clique em um e-mail de "Importantes sem ler" para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
+
 ### Projetos e agente de código
 
 | Comando | Descrição |
 | :--- | :--- |
 | `jarvis workspace` | Lista os projetos com branch e alterações. `--raiz "C:\pasta"` muda a pasta |
+| `jarvis projeto <nome> situacao` | Branch e arquivos alterados |
+| `jarvis projeto <nome> contexto` | Gera o `CONTEXT.md` e copia, sem IA |
+| `jarvis projeto <nome> checagem` | Procura segredos e dependências vulneráveis (só `package.json`), sem IA |
+| `jarvis projeto <nome> auditoria` | Abre o agente em modo de planejamento com um pedido de auditoria |
 | `jarvis agente` | Pergunta projeto, objetivo, escopo e modo, e abre o `fcc-claude` |
 | `jarvis agente "tarefa" --projeto nome` | Direto, em modo de planejamento |
 | `jarvis agente "tarefa" --projeto nome --editar` | Permite edições, uma pergunta de cada vez |
@@ -643,6 +650,7 @@ Para não depender da cota do Gemini, configure um servidor próprio compatível
 | :--- | :--- |
 | `jarvis ia configurar` | Salva endereço, chave e modelo em `~/.jarvis-dev/.env` |
 | `jarvis ia` | Testa cada IA, na ordem de uso |
+| `jarvis ia servidor automatico ligar` | Inicia o `fcc-server` com o painel e o agente, quando estiver parado (`desligar` desfaz) |
 | `jarvis ia servidor` | Estado do `fcc-server` (Free Claude Code) |
 | `jarvis ia servidor iniciar` / `parar` / `abrir` | Controla o servidor iniciado pelo Jarvis e abre a administração |
 

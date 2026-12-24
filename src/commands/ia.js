@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import { input, password, search } from '@inquirer/prompts';
-import { FCC_URL, fccLogPath, fccStatus, pickFastModels, startFcc, stopFcc } from '../ai/fcc.js';
+import { describeStop, FCC_URL, fccLogPath, fccStatus, pickFastModels, startFcc, stopFcc, usesFcc } from '../ai/fcc.js';
 import { getLocalAIConfig, listLocalModels } from '../ai/local.js';
 import { getEnvPath } from '../config/env.js';
 import { mergeEnvContent } from '../config/user-env.js';
 import { listProviders } from '../voice/assistant-providers.js';
 import { openUrl } from '../voice/open-url.js';
-import { readVoiceConfig } from '../voice/config.js';
+import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, success, warn, error, dim, blank, chalk, muted } from '../ui.js';
 
 const PROBE = 'Responda só com este JSON: {"tipo":"resposta","comando":"","argumento":"","texto":"ok"}';
@@ -25,6 +25,10 @@ async function showStatus() {
     warn('Nenhuma IA configurada. Rode: jarvis ia configurar');
     process.exitCode = 1;
     return;
+  }
+  if (usesFcc() && !(await fccStatus()).online) {
+    warn(`O fcc-server está parado. ${describeStop()}`);
+    dim('  Iniciar: jarvis ia servidor iniciar   Iniciar sempre com o painel: jarvis ia servidor automatico ligar');
   }
   info('Testando, na ordem de uso. Vai só uma frase fixa de teste.');
   const lines = await Promise.all(providers.map(async (p, i) => {
@@ -76,8 +80,8 @@ async function configure() {
   blank();
 }
 
-/** jarvis ia servidor [iniciar|parar|abrir] */
-async function manageServer(action) {
+/** jarvis ia servidor [iniciar|parar|abrir|automatico ligar|automatico desligar] */
+async function manageServer(action, value) {
   if (action === 'iniciar') {
     info('Iniciando o fcc-server em segundo plano...');
     success(await startFcc() === 'iniciado' ? `No ar. Registro em ${fccLogPath()}` : 'O servidor já estava no ar.');
@@ -88,11 +92,16 @@ async function manageServer(action) {
   } else if (action === 'abrir') {
     if (!(await openUrl(`${FCC_URL}/admin`))) warn('Não consegui abrir o navegador.');
     return;
-  } else if (action) throw new Error('Use: jarvis ia servidor [iniciar|parar|abrir]');
+  } else if (action === 'automatico') {
+    if (!['ligar', 'desligar'].includes(value)) throw new Error('Use: jarvis ia servidor automatico ligar (ou desligar)');
+    updateVoiceConfig({ fccAutoStart: value === 'ligar' });
+    success(value === 'ligar' ? 'O painel e o agente vão iniciar o fcc-server quando ele estiver parado.' : 'O fcc-server só inicia quando você pedir.');
+    return;
+  } else if (action) throw new Error('Use: jarvis ia servidor [iniciar|parar|abrir|automatico]');
 
   const s = await fccStatus();
   if (!s.online) {
-    warn(`O fcc-server não está respondendo em ${FCC_URL}.`);
+    warn(`O fcc-server não está respondendo em ${FCC_URL}. ${describeStop()}`);
     dim('  Iniciar: jarvis ia servidor iniciar');
     process.exitCode = 1;
     return;
@@ -102,6 +111,7 @@ async function manageServer(action) {
   printBox([
     `${chalk.bold('Endereço')}       ${FCC_URL}`,
     `${chalk.bold('Modelo padrão')}  ${s.model}`,
+    `${chalk.bold('Início')}         ${readVoiceConfig().fccAutoStart ? 'automático, com o painel e o agente' : 'só quando você pedir'}`,
     `${chalk.bold('Provedores')}     ${ready.join(', ') || 'nenhum pronto'}`,
   ].join('\n'), { title: 'fcc-server no ar' });
   if (s.open) {
@@ -116,6 +126,6 @@ export async function runIa(argv) {
   const args = argv.filter((a) => !a.startsWith('-'));
   printBanner();
   if (args[0] === 'configurar') return configure();
-  if (args[0] === 'servidor') return manageServer(args[1]);
+  if (args[0] === 'servidor') return manageServer(args[1], args[2]);
   return showStatus();
 }

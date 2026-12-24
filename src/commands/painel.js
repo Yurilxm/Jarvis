@@ -6,7 +6,11 @@ import { notify } from '../utils/notify.js';
 import { listProviders } from '../voice/assistant-providers.js';
 import { readVoiceConfig } from '../voice/config.js';
 import { isAssistantEnabled } from '../voice/assistant.js';
-import { cached, emailCard, jiraCard, projectsCard, systemsCard } from '../painel/cards.js';
+import { startFcc, usesFcc } from '../ai/fcc.js';
+import { isPhoneboxEnabled, pushMailAlert, pushSummary } from '../phonebox.js';
+import { PROJECT_ACTIONS, resolveAction } from '../workspace/actions.js';
+import { listWorkspace } from '../workspace/projects.js';
+import { cached, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { openPanel, runningPanel } from '../painel/launch.js';
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
@@ -32,7 +36,7 @@ function enterProject() {
  * Rotina do painel aberto: check-up uma vez por dia e aviso de e-mail
  * importante. Aparece na conversa; com --avisos, também no Windows.
  */
-function startRoutine(hub, notifySystem) {
+function startRoutine(hub, notifySystem, cards) {
   const checkMail = createMailWatcher();
   const tell = async (title, text) => {
     hub.add('jarvis', `${title}: ${text}`);
@@ -44,8 +48,13 @@ function startRoutine(hub, notifySystem) {
       if (fresh.length) {
         const { titulo, texto } = describeNew(fresh);
         await tell(titulo, texto);
+        if (isPhoneboxEnabled()) await pushMailAlert(fresh.length).catch(() => {});
       }
     } catch { /* o cartão de e-mail já mostra o motivo */ }
+    if (isPhoneboxEnabled()) {
+      const [email, jira, hoje] = await Promise.all([cards.email, cards.jira, cards.hoje].map((c) => c(false).catch(() => null)));
+      await pushSummary({ email, jira, hoje }).catch(() => {}); // celular fora do ar não atrapalha o painel
+    }
     if (claimDailyCheckup()) await tell('Check-up do dia', summarizeCheckup(await runChecks()));
   };
   let running = false;
@@ -60,7 +69,7 @@ function startRoutine(hub, notifySystem) {
 
 function panelInfo() {
   const cfg = readVoiceConfig();
-  return { projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada' };
+  return { projeto: path.basename(process.cwd()), ia: isAssistantEnabled(cfg) ? listProviders(cfg)[0].label : 'desligada', acoes: Object.entries(PROJECT_ACTIONS).map(([id, a]) => ({ id, titulo: a.titulo, detalhe: a.detalhe })) };
 }
 
 async function show(url, open) {
@@ -100,13 +109,17 @@ export async function runPainel(args) {
   enterProject();
   const hub = new PanelHub({ enterProject });
   const voice = new VoiceLink();
+  const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),
+    readEmail: (uid) => openEmail(uid),
+    projectAction: (nome, acao) => resolveAction(nome, acao, listWorkspace()),
+    startAI: () => startFcc(),
     hub,
     voice,
     info: panelInfo,
-    cards: { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(systemsCard, 30000) },
+    cards,
   });
   let link;
   try {
@@ -117,7 +130,10 @@ export async function runPainel(args) {
     throw err;
   }
   writePanelLink(link);
-  const routine = startRoutine(hub, Boolean(values.avisos));
+  if (readVoiceConfig().fccAutoStart && usesFcc()) {
+    startFcc().then((r) => r === 'iniciado' && success('fcc-server iniciado.'), (err) => warn(err.message));
+  }
+  const routine = startRoutine(hub, Boolean(values.avisos), cards);
   if (values.voz) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');

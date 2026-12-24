@@ -79,6 +79,49 @@ test('encerrar exige a mesma origem e avisa depois de responder', async () => {
   await server.close();
 });
 
+test('ler e-mail: só com cookie, só por número, e nunca vai para a conversa', async () => {
+  const readEmail = jest.fn((uid) => (uid === 7 ? { assunto: 'x', texto: '<b>oi</b>' } : null));
+  const server = mods.createPanelServer({ hub: ctx.hub, voice: ctx.voice, cards: {}, readEmail });
+  const { url, port } = await server.listen(0);
+  const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+  const get = (id, headers = { cookie }) => fetch(`http://127.0.0.1:${port}/api/email/${id}`, { headers });
+  expect((await get(7, {})).status).toBe(403);
+  const res = await get(7);
+  expect(res.headers.get('content-type')).toMatch(/json/);
+  expect((await res.json()).texto).toBe('<b>oi</b>');
+  expect((await get(8)).status).toBe(404);
+  expect((await get('..%2f7')).status).toBe(404);
+  expect(ctx.hub.messages).toEqual([]);
+  await server.close();
+});
+
+describe('ação em projeto', () => {
+  const project = { name: 'loja', path: '/p/loja' };
+  test('roda na pasta do projeto e mostra o resultado; ocupado recusa outra', async () => {
+    let release;
+    const run = jest.fn(() => new Promise((r) => { release = () => r({ code: 0, lines: ['tudo certo'] }); }));
+    const hub = new mods.PanelHub({ run });
+    const action = { titulo: 'Situação', argv: () => ['status'] };
+    expect(hub.runProject({ project, action })).toBe(true);
+    expect(hub.runProject({ project, action })).toBe(false);
+    release();
+    await settle();
+    expect(run).toHaveBeenCalledWith(['status'], { cwd: '/p/loja' });
+    expect(hub.messages.map((m) => m.de)).toEqual(['voce', 'saida', 'jarvis']);
+    expect(hub.busy).toBe(false);
+  });
+
+  test('agente abre janela em vez de rodar escondido', async () => {
+    const run = jest.fn();
+    const openWindow = jest.fn(() => ({ ok: true }));
+    const hub = new mods.PanelHub({ run, openWindow });
+    hub.runProject({ project, action: { titulo: 'Agente', window: true, argv: (p) => ['agente', '--projeto', p.name] } });
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    expect(openWindow).toHaveBeenCalledWith(['agente', '--projeto', 'loja'], '/p/loja', 'new-window');
+  });
+});
+
 test('cartões novos: projetos com alterações primeiro; servidor aberto na rede vira atenção', async () => {
   const states = { a: { branch: 'main', changes: 0, lastCommit: 9 }, b: { branch: 'x', changes: 2, lastCommit: 1 }, c: null };
   const p = await mods.projectsCard({ list: () => ['a', 'b', 'c'].map((n) => ({ name: n, path: n })), state: async (n) => states[n] });

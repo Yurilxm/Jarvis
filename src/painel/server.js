@@ -66,11 +66,14 @@ async function readJson(req) {
  *   hub: import('./hub.js').PanelHub,
  *   cards: Record<string, (force: boolean) => Promise<object>>,
  *   onQuit?: () => void,
+ *   readEmail?: (uid: number) => object|null,
+ *   projectAction?: (nome: string, acao: string) => object|null,
+ *   startAI?: () => Promise<void>,
  *   info?: () => { projeto: string, ia: string },
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, info = () => ({ projeto: '', ia: '' }) }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, info = () => ({ projeto: '', ia: '' }) }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Set();
@@ -127,6 +130,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, info =
         res.on('close', () => streams.delete(res));
         return undefined;
       }
+      const mail = url.pathname.match(/^\/api\/email\/(\d{1,10})$/)?.[1];
+      if (mail) {
+        const found = readEmail(Number(mail));
+        if (!found) throw new HttpError(404, 'Não achei o texto deste e-mail na cópia local. Abra-o no Thunderbird.');
+        return json(res, 200, found);
+      }
       const card = url.pathname.match(/^\/api\/cartao\/(\w+)$/)?.[1];
       if (card && Object.hasOwn(cards, card)) {
         try {
@@ -154,6 +163,20 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, info =
       if (url.pathname === '/api/voz') {
         if (!['ligar', 'desligar', 'cancelar'].includes(body.acao)) throw new HttpError(400, 'Ação desconhecida.');
         return json(res, 200, voice.command(body.acao));
+      }
+      if (url.pathname === '/api/projeto') {
+        const chosen = projectAction(String(body.nome ?? ''), String(body.acao ?? ''));
+        if (!chosen) throw new HttpError(400, 'Projeto ou ação desconhecidos.');
+        if (!hub.runProject(chosen)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true });
+      }
+      if (url.pathname === '/api/servidor-ia') {
+        try {
+          await startAI();
+        } catch (err) {
+          throw new HttpError(502, err.message);
+        }
+        return json(res, 200, { ok: true });
       }
       if (url.pathname === '/api/encerrar') {
         json(res, 202, { ok: true });

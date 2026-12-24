@@ -70,7 +70,34 @@ describe('projetos', () => {
   });
 });
 
+test('ação de projeto: só nome exato e ação da lista; nada vai à IA nem grava no projeto', async () => {
+  const { PROJECT_ACTIONS, resolveAction } = await import('../src/workspace/actions.js');
+  const list = [{ name: 'loja', path: '/p/loja' }];
+  expect(resolveAction('loja', 'checagem', list).project.path).toBe('/p/loja');
+  for (const [n, a] of [['../loja', 'checagem'], ['loj', 'checagem'], ['loja', 'commit'], ['loja', '__proto__'], ['loja', 'constructor']]) expect(resolveAction(n, a, list)).toBeNull();
+  for (const a of Object.values(PROJECT_ACTIONS)) expect(a.argv(list[0])).toContain('--no-sync');
+  for (const id of ['contexto', 'checagem']) expect(PROJECT_ACTIONS[id].argv(list[0])).toContain('--sem-ia');
+  // o agente nunca abre em modo de edição por um clique
+  for (const a of Object.values(PROJECT_ACTIONS)) expect(a.argv(list[0])).not.toContain('--editar');
+});
+
 describe('fcc-server', () => {
+  test('diz o que sabe da parada pelos próprios registros', () => {
+    const file = path.join(home, 'fcc-server.json');
+    expect(fcc.describeStop()).toMatch(/não foi iniciado pelo Jarvis/);
+    fs.writeFileSync(file, JSON.stringify({ pid: 1, em: Date.now() }));
+    expect(fcc.describeStop()).toMatch(/O Jarvis o iniciou em .*fcc-server\.log/);
+    fs.rmSync(file);
+  });
+
+  test('só espera os provedores carregarem', async () => {
+    const run = () => Object.assign(new EventEmitter(), { pid: 1, unref() {}, kill() {} });
+    const status = jest.fn().mockResolvedValueOnce({ online: false }).mockResolvedValueOnce({ online: true, providers: { a: 'starting' } }).mockResolvedValue({ online: true, providers: { a: 'ready' } });
+    expect(await fcc.startFcc({ run, status })).toBe('iniciado');
+    expect(status).toHaveBeenCalledTimes(3);
+    fs.rmSync(path.join(home, 'fcc-server.json'));
+  });
+
   test('já no ar: não inicia outro; e não encerra o que não iniciou', async () => {
     const run = jest.fn();
     expect(await fcc.startFcc({ run, status: async () => ({ online: true }) })).toBe('ja-estava');
@@ -110,6 +137,16 @@ describe('abrir o painel', () => {
     expect(vbs).toContain('"C:\\Meu ""Node""\\node.exe"');
     expect(vbs).toContain('painel --abrir --voz --avisos');
   });
+});
+
+test('PhoneBox: desligado por padrão, só neste computador e só contagens', async () => {
+  const p = await import('../src/phonebox.js');
+  expect(p.isPhoneboxEnabled({})).toBe(false);
+  const send = jest.fn(async () => ({ ok: true }));
+  await p.pushSummary({ email: { total: 5, contagem: { importante: 1 }, atualizadoEm: 7, importantes: [{ assunto: 'Segredo' }] }, jira: { total: 2, tarefas: [{ titulo: 'Segredo' }] } }, { send });
+  await p.pushMailAlert(1, { send });
+  expect(send.mock.calls.map(([u]) => u)).toEqual(['jarvis-emails', 'jarvis-tarefas'].map((k) => `http://127.0.0.1:8765/api/push/${k}`).concat('http://127.0.0.1:8765/api/notify'));
+  expect(JSON.stringify(send.mock.calls)).not.toContain('Segredo');
 });
 
 test('resumo do celular só tem contagens', async () => {

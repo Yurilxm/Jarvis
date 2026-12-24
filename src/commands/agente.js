@@ -1,8 +1,9 @@
 import { parseArgs } from 'node:util';
-import { input, search, select } from '@inquirer/prompts';
-import { fccStatus } from '../ai/fcc.js';
+import { confirm, input, search, select } from '@inquirer/prompts';
+import { describeStop, fccStatus, startFcc } from '../ai/fcc.js';
 import { MODES, prepareTask, runAgent } from '../workspace/agent.js';
 import { findProject, listWorkspace, projectState } from '../workspace/projects.js';
+import { readVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, warn, dim, blank, chalk } from '../ui.js';
 
 async function chooseProject(text, projects) {
@@ -62,7 +63,12 @@ export async function runAgente(args) {
   } else if (!(await select({ message: 'Abrir o agente?', choices: [{ name: 'Sim', value: true }, { name: 'Não', value: false }] }))) {
     return info('Agente não aberto.');
   }
-  if (!(await fccStatus()).online) throw new Error('O fcc-server está parado. Rode: jarvis ia servidor iniciar');
+  if (!(await fccStatus()).online) {
+    warn(`O fcc-server está parado. ${describeStop()}`);
+    if (!readVoiceConfig().fccAutoStart && !(await confirm({ message: 'Iniciar agora em segundo plano?', default: true }))) return info('Agente não aberto.');
+    info('Iniciando o fcc-server...');
+    await startFcc();
+  }
 
   const task = prepareTask({ project, goal, scope, mode });
   info(`Permissões: modo ${MODES[mode]}. Tarefa registrada em ${task.brief}`);

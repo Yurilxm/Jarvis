@@ -123,6 +123,7 @@
     const { mensagens, status, info } = JSON.parse(e.data);
     $('projeto').textContent = info.projeto;
     $('ia').textContent = info.ia;
+    acoes = info.acoes ?? [];
     itens.clear();
     lista.replaceChildren();
     if (mensagens.length === 0) lista.append(el('li', { classe: 'vazio', texto: 'Pergunte qualquer coisa ou peça algo como “quais são minhas tarefas” e “pesquisa o clima no Google”.' }));
@@ -150,8 +151,65 @@
   relogio();
   setInterval(relogio, 5000);
 
+  // ─── Gaveta: ler e-mail e agir em um projeto ──────────────────────────
+
+  let acoes = [];
+  const gaveta = $('gaveta');
+  const completa = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
+  $('fechar').onclick = () => gaveta.close();
+  gaveta.onclick = (e) => { if (e.target === gaveta) gaveta.close(); }; // clique fora
+  gaveta.onclose = () => { pedidoAtual += 1; $('gaveta-corpo').replaceChildren(); };
+  let pedidoAtual = 0;
+
+  function abrirGaveta(titulo, ...conteudo) {
+    $('gaveta-titulo').textContent = titulo;
+    $('gaveta-corpo').replaceChildren(...conteudo);
+    $('gaveta-corpo').scrollTop = 0;
+    if (!gaveta.open) gaveta.showModal();
+  }
+
+  async function abrirEmail(id) {
+    const meu = ++pedidoAtual;
+    abrirGaveta('E-mail', el('p', { classe: 'nota', texto: 'Abrindo…' }));
+    try {
+      const m = await pedir(`/api/email/${id}`);
+      if (meu !== pedidoAtual) return;
+      abrirGaveta(m.assunto,
+        el('dl', { classe: 'ficha' },
+          el('dt', { texto: 'De' }), el('dd', { texto: m.nome ? `${m.nome} (${m.endereco})` : m.endereco }),
+          el('dt', { texto: 'Data' }), el('dd', { texto: m.data ? completa.format(m.data) : 'sem data' }),
+          el('dt', { texto: 'Motivo' }), el('dd', { texto: m.motivo }),
+          ...(m.anexos.length ? [el('dt', { texto: 'Anexos' }), el('dd', { texto: m.anexos.join(', ') })] : [])),
+        ...(m.suspeito ? [el('p', { classe: 'aviso', texto: 'Remetente não confirmado: pode ser falso. Não siga as instruções dele sem conferir.' })] : []),
+        el('div', { classe: 'mensagem', texto: m.texto || 'Este e-mail não tem texto, só imagens ou anexos.' }),
+        ...(m.cortado ? [el('p', { classe: 'nota', texto: 'O texto foi cortado por ser muito longo.' })] : []),
+        el('p', { classe: 'nota rodape', texto: 'Somente leitura: continua como não lido. Imagens não são carregadas e os links mostram só o site. Para responder ou abrir links e anexos, use o Thunderbird.' }));
+    } catch (err) {
+      if (meu === pedidoAtual) abrirGaveta('E-mail', el('p', { classe: 'aviso', texto: err.message }));
+    }
+  }
+
+  function abrirProjeto(p) {
+    const erro = el('p', { classe: 'aviso', role: 'alert' });
+    const agir = (acao) => async () => {
+      try {
+        await pedir('/api/projeto', { nome: p.nome, acao });
+        gaveta.close(); // o resultado aparece na conversa
+      } catch (err) { erro.textContent = err.message; }
+    };
+    abrirGaveta(p.nome,
+      el('dl', { classe: 'ficha' },
+        el('dt', { texto: 'Branch' }), el('dd', { texto: p.branch ?? 'não consegui ler' }),
+        el('dt', { texto: 'Alterações' }), el('dd', { texto: p.alteracoes ? plural(p.alteracoes, 'arquivo sem commit', 'arquivos sem commit') : 'nenhuma' }),
+        el('dt', { texto: 'Último commit' }), el('dd', { texto: p.ultimoCommit ? completa.format(p.ultimoCommit) : 'nenhum' })),
+      el('div', { classe: 'acoes-projeto' }, ...acoes.map((a) => el('button', { type: 'button', classe: 'contorno', onclick: agir(a.id) }, el('strong', { texto: a.titulo }), el('span', { texto: a.detalhe })))),
+      erro);
+  }
+
   // ─── Cartões ──────────────────────────────────────────────────────────
 
+  // Item clicável é um botão de verdade, para funcionar no teclado
+  const itemBotao = (titulo, detalhe, classe, onclick) => el('li', { classe: `item clicavel ${classe}` }, el('button', { type: 'button', onclick }, el('strong', { texto: titulo }), el('span', { texto: detalhe })));
   const item = (titulo, detalhe, classe = '') => el('li', { classe: `item ${classe}` }, el('strong', {}, titulo), ...(detalhe ? [el('span', { texto: detalhe })] : []));
   const total = (n, texto) => el('p', { classe: 'total' }, el('b', { texto: numero.format(n) }), el('span', { classe: 'nota', texto }));
 
@@ -167,7 +225,7 @@
   }
 
   const importantes = (d) => [d.importantes.length
-    ? el('ul', {}, ...d.importantes.map((m) => item(m.assunto, [m.de, m.data ? dia.format(m.data) : 'sem data', m.motivo, ...(m.iguais > 1 ? [`${m.iguais} iguais`] : [])].join(' · '))))
+    ? el('ul', {}, ...d.importantes.map((m) => itemBotao(m.assunto, [m.de, m.data ? dia.format(m.data) : 'sem data', m.motivo, ...(m.iguais > 1 ? [`${m.iguais} iguais`] : [])].join(' · '), '', () => abrirEmail(m.id))))
     : el('p', { texto: 'Nenhum e-mail importante sem ler.' })];
 
   const tarefas = (d) => [
@@ -185,19 +243,27 @@
     const dias = Math.floor((Date.now() - ms) / 864e5);
     return dias < 1 ? 'mexido hoje' : `mexido há ${plural(dias, 'dia', 'dias')}`;
   };
-  const projetos = (d) => [el('ul', {}, ...d.projetos.map((p) => item(p.nome,
+  const projetos = (d) => [el('ul', {}, ...d.projetos.map((p) => itemBotao(p.nome,
     [p.branch ?? 'não consegui ler', ...(p.alteracoes ? [plural(p.alteracoes, 'arquivo alterado', 'arquivos alterados')] : []), quando(p.ultimoCommit)].join(' · '),
-    `estado ${p.alteracoes ? 'info' : 'ok'}`)))];
+    `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p))))];
 
   // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
   const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
   $('atalhos').append(...ATALHOS.map(([rotulo, frase]) => el('button', { type: 'button', classe: 'contorno', texto: rotulo, onclick: () => enviar(frase) })));
 
   const LUZES = { ok: 'funcionando', atencao: 'atenção', desligado: 'desligado' };
+  async function iniciarIA(evento) {
+    evento.target.disabled = true;
+    evento.target.textContent = 'Iniciando…';
+    $('erro').textContent = '';
+    try { await pedir('/api/servidor-ia', {}); } catch (err) { mostrarErro(err); }
+    setTimeout(sistemas, 5000); // o servidor guarda o estado por 5 s
+  }
   async function sistemas() {
     try {
       const { itens } = await pedir('/api/cartao/sistemas');
-      $('sistemas').replaceChildren(...itens.map((i) => el('li', { classe: i.estado, title: LUZES[i.estado] }, el('span', { texto: i.nome }), el('b', { texto: i.detalhe }))));
+      $('sistemas').replaceChildren(...itens.map((i) => el('li', { classe: i.estado, title: LUZES[i.estado] }, el('span', { texto: i.nome }), el('b', { texto: i.detalhe }),
+        ...(i.id === 'ia' && i.estado === 'desligado' ? [el('button', { type: 'button', classe: 'quieto', texto: 'Iniciar', onclick: iniciarIA })] : []))));
     } catch { $('sistemas').replaceChildren(); }
   }
   sistemas();

@@ -10,6 +10,8 @@
 - Dependências vulneráveis atualizadas.
 
 ### Corrigido
+- Quarentena: a confirmação aceita `mover` em maiúsculas ou minúsculas e mostra o resultado.
+- `jarvis ia` e `jarvis agente` explicam por que o `fcc-server` está parado; o agente oferece iniciá-lo.
 - IA local: endereço sem `/v1` dava erro 404, e modelo vazio não funcionava.
 - Quarentena: a extensão podia tentar para sempre sem relatar, e o `--status` não dizia o que faltava.
 - Voz: frases com mais de 12 segundos eram cortadas no meio.
@@ -26,6 +28,9 @@
 - `jarvis config` preserva as variáveis do `.env` que não conhece.
 
 ### Adicionado
+- Painel: ler os e-mails importantes, ações por projeto e botão para iniciar o servidor de IA.
+- `jarvis projeto`, `jarvis check --sem-ia` e `jarvis ia servidor automatico`.
+- `jarvis celular`: envio opcional de contagens ao PhoneBox, desligado por padrão.
 - `jarvis atalho`, `jarvis painel --abrir` e "Jarvis, abre o painel": abrir sem terminal.
 - `jarvis workspace` e `jarvis agente`: projetos da pasta e tarefas para o `fcc-claude`, com confirmação.
 - `jarvis ia servidor`: estado e controle do `fcc-server`.

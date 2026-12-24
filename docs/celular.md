@@ -1,6 +1,38 @@
 # Jarvis no celular: levantamento e arquitetura
 
-Estado: **proposta**. Nada aqui está ligado. O painel continua acessível só neste computador (`127.0.0.1`) e recusa pedidos com outro endereço.
+Estado: a **etapa 0** (avisos pelo PhoneBox) está pronta e desligada por padrão. O resto é proposta. O painel do Jarvis continua acessível só neste computador (`127.0.0.1`).
+
+## Preciso do cabo USB?
+
+**Não.** Nem para a etapa 0, nem para as seguintes. O USB só serviria para o PhoneBox instalar o aplicativo sozinho e acender a tela, e exigiria ativar a depuração USB, que dá ao computador muito controle sobre o telefone. Sem cabo, a depuração fica desligada.
+
+## Avaliação do PhoneBox
+
+[PhoneBox](https://github.com/ersinkoc/phonebox) mostra um painel no Android com dados do computador. Avaliado em 24/12/2026 pela documentação do projeto; não foi instalado nem testado aqui.
+
+| Ponto | Avaliação |
+|---|---|
+| Encaixe | Bom para **avisos e números**: tem um endereço local que recebe valores e notificações de outros programas |
+| Licença e custo | MIT, grátis, sem conta nem nuvem |
+| Conexão | USB, Wi-Fi pareado por QR ou Tailscale. O Wi-Fi vem desligado |
+| Conversa com o Jarvis | Não tem. Para perguntar pelo celular ainda seria preciso o desenho próprio, abaixo |
+| Atenção | O programa para Windows ainda não é assinado, então o SmartScreen pode avisar. O autor alerta para um site falso com minerador: baixe só das *releases* do repositório |
+| Atenção | Ele também faz muito mais que mostrar dados (atalhos, controle do computador, aprovar pedidos de agentes). Deixe essas funções **desligadas** |
+
+**Decisão sugerida:** usar o PhoneBox só para avisos e contagens, e manter o protocolo próprio para consultas, se ainda fizer falta.
+
+## Etapa 0: avisos no celular, sem USB
+
+1. Leia e rode o instalador do repositório oficial no computador, ou baixe o agente das *releases*.
+2. No celular, instale o APK da mesma página de *releases*.
+3. No computador, abra `http://127.0.0.1:8765`, em **Settings → General → Wi-Fi & Tailscale**, ligue **Let the phone connect without the USB cable**, salve e reinicie o agente.
+4. Clique em **Pair a phone over Wi-Fi**, leia o QR code no celular e confira o código.
+5. No editor de páginas, adicione widgets **Pushed value** com as chaves `jarvis-emails`, `jarvis-tarefas` e `jarvis-atencao`, e um widget **Notifications**.
+6. No terminal: `jarvis celular testar`. Se o aviso chegar, `jarvis celular ligar` e reabra o painel.
+
+Fora de casa, instale o Tailscale nos dois aparelhos; o PhoneBox oferece esse endereço também. Não use o Funnel.
+
+O Jarvis envia só contagens e "Chegou 1 e-mail importante", sem assunto, remetente ou título, e só enquanto o painel está aberto. Não recebe nada do celular. Os números somem após 15 minutos sem atualização. Para parar: `jarvis celular desligar`.
 
 ## O que o celular faria
 
@@ -48,7 +80,9 @@ celular ──HTTPS, rede privada──► tailscale serve ──► 127.0.0.1:4
 
 - `src/email/watch.js`: descobre e-mails importantes novos. Hoje avisa no Windows por `src/utils/notify.js`; o aviso ao celular entra no mesmo ponto (`startRoutine`, em `src/commands/painel.js`).
 
-Nenhum dos dois abre porta ou envia dados. Ao ligar o repositório do aplicativo, ele consome esse formato; mudança incompatível aumenta `versao`.
+- `src/phonebox.js`: envia essas contagens ao PhoneBox deste computador, depois de `jarvis celular ligar`.
+
+Nenhum deles abre porta. Mudança incompatível no formato aumenta `versao`.
 
 ## Etapas
 

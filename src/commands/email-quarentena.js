@@ -4,11 +4,14 @@ import { confirm, input } from '@inquirer/prompts';
 import { classifyAll } from '../email/classify.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
 import { CONTACT_MS, diagnose, INSTALL_STEPS } from '../email/extension-status.js';
-import { approveMove, approveUndo, cancelPending, extensionSeenAt, listOrders, MAX_ORDER, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
+import { approveMove, approveUndo, cancelPending, extensionSeenAt, listOrders, MAX_ORDER, readOrder, pendingOrder, pickCandidates, QUARANTINE_FOLDER } from '../email/quarantine.js';
 import { safeText, summarizeMessages } from '../email/report.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, readUnread } from '../email/thunderbird.js';
-import { printBox, info, success, warn, dim, blank, chalk, muted } from '../ui.js';
+import { printBox, info, success, spinner, warn, dim, blank, chalk, muted } from '../ui.js';
+
+const RESULT_WAIT_MS = 100 * 1000;
+const plural = (n) => `${n} ${n === 1 ? 'e-mail' : 'e-mails'}`;
 
 function positive(value, fallback, name) {
   if (value === undefined) return fallback;
@@ -54,21 +57,40 @@ function showStatus() {
   return undefined;
 }
 
-function waitingMessage() {
-  success('Ordem aprovada. O Thunderbird executa em até 1 minuto, se estiver aberto.');
-  dim('  Acompanhe: jarvis email quarentena --status');
-  dim('  Desista antes disso: jarvis email quarentena --cancelar');
+/** Espera o Thunderbird executar e mostra o que ele relatou. */
+async function waitResult(order) {
+  success('Ordem aprovada.');
+  const spin = spinner('Esperando o Thunderbird, que confere a cada minuto...');
+  spin.start();
+  const limit = Date.now() + RESULT_WAIT_MS;
+  let current = order;
+  while (current.estado === 'aprovada' && Date.now() < limit) {
+    await new Promise((r) => setTimeout(r, 1000));
+    current = readOrder(order.id) ?? current;
+  }
+  spin.stop();
+  if (current.estado === 'aprovada') {
+    warn('O Thunderbird ainda não respondeu. A ordem vale por 24 horas.');
+    dim('  Acompanhe: jarvis email quarentena --status   Desista: jarvis email quarentena --cancelar');
+    return;
+  }
+  const n = current.movidos?.length ?? 0;
+  const where = order.acao === 'mover' ? `para "${QUARANTINE_FOLDER}"` : 'de volta para a Caixa de entrada';
+  if (n) success(`${plural(n)} ${n === 1 ? 'movido' : 'movidos'} ${where}. O Yahoo acompanha na próxima sincronização.`);
+  for (const { motivo } of (current.ignorados ?? []).slice(0, 5)) warn(`Um e-mail ficou onde estava: ${safeText(motivo, 80)}.`);
+  if (current.erro) warn(`O Thunderbird relatou: ${safeText(current.erro, 160)}`);
+  if (n && order.acao === 'mover') dim('  Desfazer: jarvis email quarentena --desfazer --confirmar');
+  if (!n) process.exitCode = 1;
 }
 
 async function undo(confirmed) {
   const order = listOrders().find((o) => o.acao === 'mover' && o.movidos?.length && !o.desfeitaPor);
   if (!order) return info('Não há movimentação para desfazer.');
-  info(`Voltariam para a Caixa de entrada: ${order.movidos.length} e-mails movidos em ${new Date(order.criadaEm).toLocaleString('pt-BR')}.`);
+  info(`Para voltar à Caixa de entrada: ${plural(order.movidos.length)}, de ${new Date(order.criadaEm).toLocaleString('pt-BR')}.`);
   if (!confirmed) return dim('  Simulação. Para devolver: jarvis email quarentena --desfazer --confirmar');
   requireTerminal();
   if (!(await confirm({ message: 'Devolver esses e-mails à Caixa de entrada, também no Yahoo?', default: false }))) return info('Nada foi alterado.');
-  approveUndo(order.id);
-  return waitingMessage();
+  return waitResult(approveUndo(order.id));
 }
 
 /**
@@ -122,10 +144,9 @@ export async function runQuarentena(args) {
   }
   if (pendingOrder()) throw new Error('Já existe uma ordem esperando o Thunderbird. Veja: jarvis email quarentena --status');
   requireTerminal();
-  const typed = await input({ message: `Digite MOVER para tirar ${selected.length} e-mails da entrada (vale no Yahoo):` });
-  if (typed.trim() !== 'MOVER') return info('Nada foi movido.');
-  approveMove(selected);
-  waitingMessage();
+  const typed = await input({ message: `Digite mover para tirar ${plural(selected.length)} da entrada (vale no Yahoo):` });
+  if (typed.trim().toLowerCase() !== 'mover') return info('Nada foi movido: a palavra de confirmação é "mover".');
+  await waitResult(approveMove(selected));
   blank();
   return undefined;
 }

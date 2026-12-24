@@ -52,6 +52,21 @@ export async function fccStatus(base = FCC_URL) {
   };
 }
 
+/** O local configurado é o fcc-server padrão? Só esse o Jarvis sabe iniciar. */
+export const usesFcc = (env = process.env) => /^http:\/\/(127\.0\.0\.1|localhost):8082(\/|$)/.test(env.JARVIS_AI_BASE_URL ?? '');
+
+/** O que o Jarvis sabe sobre a parada, só pelos próprios registros. */
+export function describeStop() {
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(pidFile(), 'utf-8'));
+  } catch {
+    return 'Ele não foi iniciado pelo Jarvis: foi fechado, ou o computador reiniciou, e ninguém o abriu de novo.';
+  }
+  const since = state.em ? ` em ${new Date(state.em).toLocaleString('pt-BR')}` : '';
+  return `O Jarvis o iniciou${since}, mas ele não está mais respondendo. Registro: ${fccLogPath()}`;
+}
+
 // ─── Processo ─────────────────────────────────────────────────────────
 
 const pidFile = () => dataPath('fcc-server.json');
@@ -67,6 +82,8 @@ function ownPid() {
   }
 }
 
+const PROVIDERS_WAIT_MS = 10000; // um provedor lento não invalida os outros
+
 /** Inicia em segundo plano e espera responder. @returns {Promise<'ja-estava'|'iniciado'>} */
 export async function startFcc({ run = spawn, status = fccStatus, waitMs = 40000 } = {}) {
   if ((await status()).online) return 'ja-estava';
@@ -78,9 +95,14 @@ export async function startFcc({ run = spawn, status = fccStatus, waitMs = 40000
   child.once('error', (err) => { failure = err.code === 'ENOENT' ? 'O fcc-server não está instalado ou não está no PATH.' : err.message; });
   child.once('exit', () => { failure ??= `O fcc-server encerrou ao iniciar. Veja ${fccLogPath()}`; });
   const limit = Date.now() + waitMs;
+  let since = null;
   while (Date.now() < limit && !failure) {
-    if ((await status()).online) {
-      fs.writeFileSync(pidFile(), JSON.stringify({ pid: child.pid }), 'utf-8');
+    const now = await status();
+    // Responde antes de carregar os provedores; pedido nessa hora falharia
+    if (now.online) since ??= Date.now();
+    const loading = Object.values(now.providers ?? {}).includes('starting');
+    if (now.online && (!loading || Date.now() - since > PROVIDERS_WAIT_MS)) {
+      fs.writeFileSync(pidFile(), JSON.stringify({ pid: child.pid, em: Date.now() }), 'utf-8');
       child.unref();
       return 'iniciado';
     }

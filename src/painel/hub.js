@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
-import { handleText } from '../voice/handlers.js';
+import { openInWindow, handleText } from '../voice/handlers.js';
+import { describeResult } from '../voice/tts-summaries.js';
+import { runJarvisCommand } from '../voice/runner.js';
 import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/state.js';
 
 const MAX_MESSAGES = 100;
@@ -14,9 +16,11 @@ const MAX_OUTPUT_LINES = 200;
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
-  constructor({ handle = handleText, enterProject = () => process.cwd() } = {}) {
+  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd() } = {}) {
     super();
     this.handle = handle;
+    this.run = run;
+    this.openWindow = openWindow;
     this.enterProject = enterProject;
     this.messages = [];
     this.nextId = 1;
@@ -55,6 +59,40 @@ export class PanelHub extends EventEmitter {
     if (accepted) this._run('', match);
     else this.add('jarvis', 'Tudo bem, não fiz nada.');
     return true;
+  }
+
+  /**
+   * Ação rápida em um projeto (ver workspace/actions.js).
+   * @returns {boolean} false se já há um pedido em andamento
+   */
+  runProject({ project, action }) {
+    if (this.busy) return false;
+    this._forget();
+    this.add('voce', `${action.titulo}: ${project.name}`);
+    this._runProject(project, action);
+    return true;
+  }
+
+  async _runProject(project, action) {
+    const argv = action.argv(project);
+    this.busy = true;
+    this.emit('ocupado', true);
+    try {
+      if (action.window) {
+        const { ok } = this.openWindow(argv, project.path, 'new-window');
+        this.add('jarvis', ok ? 'Abri uma janela. Continue por lá.' : 'Não consegui abrir a janela.');
+        return;
+      }
+      const result = await this.run(argv, { cwd: project.path });
+      this.addOutput(`${action.titulo} · ${project.name}`, result.lines);
+      const { ok, speech } = describeResult({ intent: argv[0], argv, description: action.titulo }, result);
+      this.add('jarvis', ok ? speech : `Não deu certo em ${project.name}. O motivo está no resultado acima.`);
+    } catch {
+      this.add('jarvis', 'Aconteceu um erro ao executar a ação.');
+    } finally {
+      this.busy = false;
+      this.emit('ocupado', false);
+    }
   }
 
   /** Pergunta sem resposta perde a validade quando a conversa segue. */

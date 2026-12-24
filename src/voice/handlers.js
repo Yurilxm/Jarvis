@@ -117,7 +117,7 @@ async function searchWeb(query, speak, open) {
 }
 
 /** Abre o comando em uma janela visível. */
-function openInWindow(argv, cwd, mode) {
+export function openInWindow(argv, cwd, mode) {
   cleanupOldScripts();
   try {
     return openTerminalRunningScript(generateJarvisScript(argv, cwd), mode);

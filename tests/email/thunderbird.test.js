@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeWords, parseAddress } from '../../src/email/headers.js';
 import { parseMork } from '../../src/email/mork.js';
-import { findInbox, readUnread, thunderbirdRoot } from '../../src/email/thunderbird.js';
+import { findInbox, readMessage, readUnread, thunderbirdRoot } from '../../src/email/thunderbird.js';
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'thunderbird');
 let root;
@@ -41,6 +41,24 @@ describe('caixa local do Thunderbird', () => {
     expect(loja).toMatchObject({ from: 'promo@loja.example', fromName: 'Loja, Exemplo', subject: 'Promoção de Natal', listUnsubscribe: true, bulk: false });
     expect(lista).toMatchObject({ fromName: 'João Exemplo', subject: 'Assunto dobrado em duas linhas', bulk: true });
     expect(novo).toMatchObject({ from: 'novo@novo.example', subject: 'Ainda não baixado (teste)' });
+  });
+
+  test('mensagem inteira: tamanho em hexadecimal, sem invadir a próxima nem alterar arquivos', () => {
+    const dir = path.join(root, 'leitura');
+    fs.mkdirSync(dir);
+    const inbox = { index: path.join(dir, 'INBOX.msf'), mbox: path.join(dir, 'INBOX') };
+    const body = `Message-ID: <m@x.example>\r\nFrom: a@x.example\r\nSubject: Oi\r\n\r\n${'linha\r\n'.repeat(60)}FIM\r\n`;
+    fs.writeFileSync(inbox.mbox, `From - Thu Dec 24 10:00:00 2026\r\n${body}\r\nFrom - Thu Dec 24 11:00:00 2026\r\nSubject: outra\r\n\r\nSEGUNDA\r\n`, 'latin1');
+    const index = (size) => fs.writeFileSync(inbox.index, `// <!-- <mdb:mork:z v="1.4"/> -->\n< <(a=c)> (80=ns:msg:db:row:scope:msgs:all)(81=flags)(82=storeToken)(83=offlineMsgSize)(84=message-id)(86=date)(96=ns:msg:db:table:kind:msgs)>\n{1:^80 {(k^96:c)(s=9)} [7(^81=0)(^82=0)(^83=${size})(^84=m@x.example)(^86=676b0000)]}\n`);
+    index(body.length.toString(16));
+    const before = snapshot();
+    const found = readMessage(inbox, 7);
+    expect(found.raw).toBe(body);
+    expect(found.message.subject).toBe('Oi');
+    expect(readMessage(inbox, 8)).toBeNull();
+    expect(snapshot()).toEqual(before);
+    fs.writeFileSync(inbox.mbox, 'From - x\r\nMessage-ID: <outra@x>\r\n\r\nx', 'latin1');
+    expect(readMessage(inbox, 7)).toBeNull(); // reorganizado: nunca mostra a mensagem errada
   });
 
   test('--limit traz os mais recentes e mantém o total', () => {

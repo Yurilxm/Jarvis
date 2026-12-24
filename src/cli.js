@@ -188,6 +188,14 @@ async function main() {
     const { runCheckup } = await import('./commands/checkup.js');
     await runCheckup(process.argv[2] === 'checkup' ? process.argv.slice(3) : []);
   }
+  else if (command === 'projeto') {
+    const { runProjeto } = await import('./commands/projeto.js');
+    await runProjeto(process.argv[2] === 'projeto' ? process.argv.slice(3) : []);
+  }
+  else if (command === 'celular') {
+    const { runCelular } = await import('./commands/celular.js');
+    await runCelular(process.argv[2] === 'celular' ? process.argv.slice(3) : []);
+  }
   else if (command === 'workspace') {
     const { runWorkspace } = await import('./commands/workspace.js');
     await runWorkspace(process.argv[2] === 'workspace' ? process.argv.slice(3) : []);
@@ -292,7 +300,7 @@ async function main() {
   else if (command === 'config') await runConfig(subcommand === 'credentials' ? 'credentials' : undefined);
   else if (command === 'analyze') await runAnalyze();
   else if (command === 'ux') await runUX();
-  else if (command === 'check') await runCheck();
+  else if (command === 'check') await runCheck({ noAi: process.argv.includes('--sem-ia') });
   else if (command === 'scan' || command === 'projects' || command === 'workspace') {
     const depthArg = [subcommand, arg].find((v) => v && /^\d+$/.test(v));
     await showLoading('Varrendo subpastas', {
@@ -407,8 +415,10 @@ function showHelpText() {
       ['jarvis email watch', 'Avisa quando chega e-mail importante'],
       ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
-      ['jarvis ia servidor [iniciar|parar|abrir]', 'Estado e controle do fcc-server'],
+      ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
       ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],
+      ['jarvis projeto <nome> <ação>', 'situacao, contexto, checagem, auditoria ou agente em um projeto'],
+      ['jarvis celular [ligar|testar]', 'Envia contagens e avisos ao PhoneBox (desligado por padrão)'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],

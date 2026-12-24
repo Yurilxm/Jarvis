@@ -54,7 +54,8 @@ export function parseSecretlintOutput(raw) {
   })));
 }
 
-export async function runCheck() {
+/** @param {{ noAi?: boolean }} [opts] - noAi: só as ferramentas, sem mandar os achados à IA */
+export async function runCheck({ noAi = false } = {}) {
   printBanner();
   info('Executando verificações de segurança...\n');
 
@@ -175,6 +176,12 @@ export async function runCheck() {
   // Os achados aparecem mesmo que a IA esteja fora do ar.
   blank();
   printBox(toolOutputs.trim(), { title: 'achados', borderColor: 'yellow' });
+
+  if (!hasPackageJson) dim('  Dependências não verificadas: só projetos com package.json são cobertos.');
+  if (noAi) {
+    info('Checagem automática concluída, sem IA. Ela não substitui uma auditoria.');
+    return;
+  }
 
   // Montar prompt para a IA contextualizar os achados
   const prompt = `Você é um especialista em segurança de software. 
