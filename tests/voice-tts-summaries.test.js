@@ -114,7 +114,7 @@ describe('tts-summaries \u2014 jira view', () => {
       'SDG-147',
       'T\u00edtulo      0.8 - Realizar sess\u00e3o',
       'Status      Em andamento',
-      'Respons\u00e1vel Fellipe Vaz',
+      'Respons\u00e1vel Fellipe Prado',
     ];
     const r = summarizeForSpeech('jira-view', ['jira', 'view', 'SDG-147'], lines);
     expect(r).toMatch(/SDG-147/);

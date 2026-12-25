@@ -130,10 +130,26 @@ export function findFolder(said, projects = [], home = os.homedir()) {
 }
 export const openFolder = (folder, { run = start } = {}) => run('explorer.exe', [folder.caminho]);
 
+/** "Fechar todas as guias?": a pessoa já disse sim ao Jarvis, então ele aperta "Fechar tudo". Só o botão do próprio navegador, nunca um da página nem o de sair sem salvar. */
+// O navegador ignora clique dado assim que o aviso aparece, e cada clique apressado recomeça a espera
+const ACCEPT = `
+$espera=@{};
+function Aceita($w) { if ($w.p -notmatch '^(brave|chrome|msedge|opera|vivaldi)$' -or [JarvisLista.L]::IsWindowEnabled($w.h) -or ![JarvisLista.L]::Open($w.h)) { return }
+  try { Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $A=[Windows.Automation.AutomationElement];
+    $b=$A::FromHandle($w.h).FindAll('Descendants',(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Button))) | Where-Object { $_.Current.ClassName -eq 'MdTextButton' -and $_.Current.Name -match '^(Fechar tud[oa]s?|Fechar todas( as (guias|abas))?|Close all( tabs)?)$' } | Select-Object -First 1;
+    if (!$b) { return }; $k="$($w.h)"; if (!$espera[$k]) { $espera[$k]=(Get-Date).AddMilliseconds(1000) }; if ((Get-Date) -lt $espera[$k]) { return }; $espera[$k]=(Get-Date).AddMilliseconds(1800);
+    if ($b) { $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } } catch {} }
+`;
+/** Quantas abas há nas janelas desse navegador. @returns {Promise<number>} 0 se não deu para contar */
+export async function browserTabs(name, { run = powershell } = {}) {
+  const out = await run(`${WINDOW_LIST}Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $A=[Windows.Automation.AutomationElement]; $c=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem); $n=0; foreach ($w in $janelas) { if ($w.p -match '^(brave|chrome|msedge|opera|vivaldi)$' -and (Casa $w $env:JARVIS_ALVO)) { $n+=@($A::FromHandle($w.h).FindAll('Descendants',$c) | Where-Object { $_.Current.ClassName -match 'Tab$' }).Count } }; $n`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') });
+  return Number(out) || 0;
+}
+
 /** Fecha como no X; se a janela ficar, tenta Alt+F4. Quem tem algo a salvar pergunta. */
-const CLOSE = `
+const CLOSE = `${ACCEPT}
 $n=0; foreach ($w in $alvos) { if ([JarvisLista.L]::Close($w.h)) { $n++ } }
-if ($alvos.Count) { for ($i=0; $i -lt 10 -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300 } }
+if ($alvos.Count) { for ($i=0; $i -lt $(if ($espera.Count) { 24 } else { 10 }) -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300; foreach ($w in $alvos) { Aceita $w } } }
 foreach ($w in $alvos) { if ([JarvisLista.L]::Open($w.h) -and [JarvisLista.L]::IsWindowEnabled($w.h)) { if ([JarvisLista.L]::AltF4($w.h)) { $n++; Start-Sleep -Milliseconds 1200 } } }
 $f=@($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; ConvertTo-Json -Compress @{ achou=$alvos.Count; ficou=$f }`;
 const closed = (out) => { const { achou, ficou } = JSON.parse(out); return !achou ? 0 : ficou ? 'aberto' : achou; };
@@ -151,7 +167,7 @@ export async function openWindows({ run = powershell } = {}) {
 }
 /** Pede para fechar, como no X, e conta o que ficou aberto. Quem tem algo a salvar pergunta e fica. @returns {Promise<string[]>} */
 export async function closeWindows(handles, { run = powershell } = {}) {
-  const out = await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { ($env:JARVIS_ALVO -split ',') -contains "$($_.h)" }); foreach ($w in $alvos) { [void][JarvisLista.L]::Close($w.h) }; for ($i=0; $i -lt 20 -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300 }; ConvertTo-Json -Compress @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) } | ForEach-Object { "$($_.h)" })`, { JARVIS_ALVO: handles.filter((h) => /^\d+$/.test(h)).join(',') }, 40000);
+  const out = await run(`${WINDOW_LIST}${ACCEPT}$alvos=@($janelas | Where-Object { ($env:JARVIS_ALVO -split ',') -contains "$($_.h)" }); foreach ($w in $alvos) { [void][JarvisLista.L]::Close($w.h) }; for ($i=0; $i -lt 20 -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300; foreach ($w in $alvos) { Aceita $w } }; ConvertTo-Json -Compress @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) } | ForEach-Object { "$($_.h)" })`, { JARVIS_ALVO: handles.filter((h) => /^\d+$/.test(h)).join(',') }, 40000);
   const left = JSON.parse(out || '[]');
   return Array.isArray(left) ? left : [left];
 }

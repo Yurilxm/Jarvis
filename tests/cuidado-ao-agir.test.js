@@ -24,6 +24,16 @@ describe('fechar programas', () => {
     await run(pcRequest('Fecha o Google pra mim. O Chrome.'), { closeApp });
     expect(closeApp).toHaveBeenCalledTimes(1);
   });
+  test('navegador com várias abas: pergunta uma vez, com a conta, e o sim fecha', async () => {
+    const closeApp = jest.fn(async () => 1);
+    const pc = { closeApp, browserTabs: async (n) => (n === 'brave' ? 5 : 1) };
+    const asked = await run(pcRequest('fecha o Brave'), pc);
+    expect(asked.question).toBe('Fecho o Brave, com 5 abas abertas?');
+    expect(closeApp).not.toHaveBeenCalled();
+    expect((await run(asked.match.request, pc, { confirmed: true })).said).toBe('Fechei o Brave.');
+    expect((await run(pcRequest('fecha o Discord e o Brave'), pc)).question).toMatch(/Brave, com 5/);
+    expect((await run(pcRequest('fecha o Chrome'), pc)).said).toMatch(/^Fechei o/);
+  });
   test('"fecha tudo" diz o que vai fechar, poupa a exceção e conta o que ficou', async () => {
     const openWindows = async () => [{ h: '1', nome: 'Discord', p: 'Discord', t: '' }, { h: '2', nome: 'Google Chrome', p: 'chrome', t: '' }, { h: '3', nome: 'Bloco de notas', p: 'notepad', t: '' }];
     const closeWindows = jest.fn(async () => ['3']);

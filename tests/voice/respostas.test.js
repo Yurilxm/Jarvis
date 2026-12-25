@@ -123,7 +123,7 @@ describe('casamento', () => {
     ['Jarvis, preciso de você', 'presence'],
     ['pausa por 30 minutos', 'pause'],
     ['status da task 12', 'jira-view'],
-    ['tarefas do Fellipe Vaz', 'jira-list-of'],
+    ['tarefas do Fellipe Prado', 'jira-list-of'],
   ])('%s → %s', (text, intent) => {
     expect(matcher.matchIntent(text, { projectKey: 'SDG' }).intent ?? null).toBe(intent);
   });

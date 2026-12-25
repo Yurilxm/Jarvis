@@ -140,7 +140,7 @@ const NOT_A_PERSON = new Set([
 ]);
 
 /**
- * Extrai o nome em "tarefas do Fellipe Vaz" → "Fellipe Vaz".
+ * Extrai o nome em "tarefas do Fellipe Prado" → "Fellipe Prado".
  * @param {string} text
  * @returns {string|null}
  */

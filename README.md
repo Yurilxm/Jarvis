@@ -682,6 +682,7 @@ Por voz, no painel ou pelo celular:
 
 - **Abrir e fechar:** "abre a Steam", "abre o jogo Terraria", "abre o YouTube", "fecha o Brave". Só abre o que o Windows e a Steam já listam; o nome falado nunca vira caminho nem comando. Fechar é como clicar no X: o programa ainda pergunta se quer salvar.
 - **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
+  Para fechar um navegador com várias abas, ele diz quantas são e pergunta; com o seu "sim", aceita também o aviso "Fechar todas as guias?".
   Google e as IAs abrem no Chrome; YouTube, Kick e Twitch, no Brave. "Aonde você abriu?" responde em qual foi.
 - **Abas:** "quantas abas tem no Brave?", "fecha as três primeiras abas", "fecha a aba do YouTube", "fecha as outras abas", "abre outra aba no Chrome". Para fechar mais de uma, ele diz quais são e pergunta.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".

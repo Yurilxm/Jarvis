@@ -1,11 +1,11 @@
-import { closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
 import { normalize } from './intentMatcher.js';
 import { rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -84,6 +84,12 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   if (r.tipo === 'site') return (await d.openUrl(r.url)) ? say(`Abri o ${capital(r.alvo)}.`) : say('Não consegui abrir o navegador.', 'error');
 
   if (r.acao === 'fechar') {
+    // Navegador com várias abas: pergunta aqui, e com o "sim" o aviso do navegador é aceito também
+    if (!confirmed) {
+      const many = [];
+      for (const name of [r.alvo, ...(r.mais ?? [])].filter((n) => /^(google |microsoft )?(chrome|brave|edge|opera|vivaldi)( gx)?$/.test(n))) { const n = await d.browserTabs(name).catch(() => 0); if (n > 1) many.push(`o ${capital(name)}, com ${n} abas abertas`); }
+      if (many.length) return { action: 'confirm', question: `Fecho ${many.join(', e ')}?`, match: { argv: ['__pc__'], request: r, description: 'Fecha o navegador' } };
+    }
     if (r.mais?.length) {
       const said = [];
       const { mais, ...one } = r;

@@ -127,9 +127,9 @@ describe('jiraResumo', () => {
 
   it('outra pessoa usa assignee = nome', async () => {
     mockListIssues.mockResolvedValue({ issues: [] });
-    await jiraResumo('Fellipe Vaz');
+    await jiraResumo('Fellipe Prado');
     const [, jql] = mockListIssues.mock.calls[0];
-    expect(jql).toMatch(/assignee = "Fellipe Vaz"/);
+    expect(jql).toMatch(/assignee = "Fellipe Prado"/);
   });
 
   it('agrega por status (mock com 3 status)', async () => {
@@ -189,9 +189,9 @@ describe('jiraExport', () => {
   it('outra pessoa usa assignee = nome', async () => {
     mockListIssues.mockResolvedValue({ issues: [] });
     const tmp = path.join(os.tmpdir(), 'jarvis-export-test2-' + Date.now() + '.md');
-    await jiraExport('Fellipe Vaz', { out: tmp });
+    await jiraExport('Fellipe Prado', { out: tmp });
     const [, jql] = mockListIssues.mock.calls[0];
-    expect(jql).toMatch(/assignee = "Fellipe Vaz"/);
+    expect(jql).toMatch(/assignee = "Fellipe Prado"/);
   });
 
   it('lista vazia nao escreve arquivo', async () => {
