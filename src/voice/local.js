@@ -2,7 +2,10 @@ import { notionRequest, runNotion } from '../notion/requests.js';
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
-import { runChat } from '../pc/chat.js';
+import { forgetChat, runChat } from '../pc/chat.js';
+import { forgetSubject } from '../pc/subject.js';
+import { notifyPanel } from '../painel/link.js';
+import { forgetTurns } from './assistant.js';
 import { dictationRequest, runDictation } from '../pc/dictation.js';
 import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
@@ -23,6 +26,12 @@ import { routineRequest, runRoutineRequest } from './routines.js';
 
 /** Pedidos resolvidos aqui mesmo, sem IA: computador, celular, arquivos, lembretes e testes do GitHub. */
 
+/** "Limpa a nossa conversa", "abre outra sessão". */
+export const clearsChat = (text) => {
+  const t = normalize(stripWakeWord(String(text)));
+  if (/\b(whats\w*|discord|zap|emails?|com o|com a|commits?|branch|nao)\b/.test(t) || t.split(' ').length > 16) return false;
+  return /\b(limp|apag|zer|esvazi)\w* .*\b(chat|conversa|historico)\b/.test(t) || /\b(abr|inici|comec|cri)\w* (uma |um )?(outr[ao]|nov[ao]) (conversa|sessao|chat)\b/.test(t) || /\bfech\w* (ess[ae]|est[ae]|a) (sessao|conversa|chat)\b/.test(t);
+};
 const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+) (?:(?:o|a|meu|esse|seu) )*(?:on ?-?board|onibord|dashboard|painel|jarvis)(?: (?:do jarvis|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
 /** "Abre o on-board", "abre o Jarvis no computador". */
 export const opensPanel = (text) => PANEL.test(normalize(stripPoliteness(stripWakeWord(text)) || text)) || PANEL.test(normalize(text));
@@ -31,7 +40,8 @@ export const opensPanel = (text) => PANEL.test(normalize(stripPoliteness(stripWa
 export function localRequest(said, { project, projects = [], fromPhone = false } = {}) {
   const make = (tipo, pedido, descricao) => (pedido ? { tipo, pedido, descricao } : null);
   const topic = mailTopic();
-  return make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
+  return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
+    ?? make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
     ?? make('base', contextRequest(said), 'Sua base de contexto')
     ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
     ?? make('rotina', routineRequest(said), 'Suas rotinas')
@@ -52,7 +62,11 @@ const INFO = new Set(['info', 'listar', 'ler']);
 /** @returns {Promise<{ action: string, aside?: boolean, question?: string, match?: object }>} `aside`: só consultou, uma pergunta em aberto continua valendo */
 export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
-  if (tipo === 'rotina') {
+  if (tipo === 'limpar') {
+    forgetTurns(); forgetChat(); forgetSubject();
+    await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
+    await speak('Limpei a conversa. Pode falar.');
+  } else if (tipo === 'rotina') {
     const { fala, pergunta } = runRoutineRequest(pedido, { confirmed, known: (s) => isKnown(s) });
     if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });
@@ -87,7 +101,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'agenda') {
     const answer = await runCalendar(pedido, { confirmed, ...deps.agenda });
-    if (answer.pergunta) return ask(answer.pergunta);
+    if (answer.pergunta) return ask(answer.pergunta, answer.pedido);
     await speak(answer, { maxChars: 1200 });
   }
   else if (tipo === 'base') {

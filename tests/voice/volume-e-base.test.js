@@ -122,7 +122,7 @@ describe('calendário', () => {
     const r = pedido('Você consegue acessar o meu calendário e me falar e acrescentar lá no calendário um lembrete que no dia 25 é Natal?');
     const save = jest.fn(async () => ({ estado: 'ok' }));
     const remember = jest.fn();
-    expect(await agenda.runCalendar(r, { save, remember })).toEqual({ pergunta: expect.stringMatching(/^Coloco Natal na sua agenda, .*25 de dezembro\?$/) });
+    expect(await agenda.runCalendar(r, { save, remember })).toEqual({ pergunta: expect.stringMatching(/^Coloco Natal na sua agenda, .*25 de dezembro, sem horário\?$/) });
     expect(save).not.toHaveBeenCalled();
     expect(await agenda.runCalendar(r, { save, remember, confirmed: true })).toMatch(/^Salvei na sua agenda: Natal/);
     const url = new URL(save.mock.calls[0][0]);

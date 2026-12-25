@@ -363,6 +363,7 @@ const MISHEARD = [
   [/\b(comite|comiti|camite|cometi|comit)\b/giu, 'commit'],
   [/\b(camites|comits|comites)\b/giu, 'commits'],
   [/\b(gira|jira?e|dira)\b/giu, 'jira'],
+  [/\be meio(?=s? importantes?\b)/giu, 'e-mail'], // "esses dois e meio importante"
 ];
 
 /** @param {string} text @returns {string} */

@@ -29,7 +29,7 @@ const THIS = /\b(esse|este|desse|deste|nesse|ele|dele|isso|aquele)\b/;
 /** Palavras que não ajudam a achar um e-mail. */
 const FILLER = new Set(`a o as os um uma uns umas de do da dos das d e em no na nos nas para por com sem que qual quais quem me mim meu minha meus minhas eu voce vc ele ela eles isso isto esse essa este esta esses essas aquele aquela
 ai aqui la ali ta to esta estao estou tava foi ser sao era deu dar da pode poderia consegue conseguir quero queria favor jarvis agora ja so mais outro outra tudo todo todos toda todas tambem entao assim mesmo sim nao tipo ne oi ei bom cara
-email emails caixa entrada mensagem mensagens lixo lixeira spam quarentena propaganda propagandas promocoes promocao newsletter newsletters fora volta importante importantes lido lidos ler ultimo ultimos novo novos recente recentes primeiro
+email emails caixa entrada mensagem mensagens lixo lixeira spam quarentena propaganda propagandas promocoes promocao newsletter newsletters fora volta importante importantes lido lidos ler ultimo ultimos novo novos recente recentes primeiro dois duas tres quatro cinco chegar chegaram
 dizendo falando fala diz sobre veio vieram mandou mandaram chegou recebi tem tenho vendo ve ver viu cade onde le leia lendo leu resume resuma escrito trata se como tela painel conversa chat voz alto alta depois
 acesso acabou acabei fale perfeito obrigado obrigada legal beleza verdade traduz traduzir traduza portugues ingles porque como
 algum alguma alguns algumas quantos quantas quanto traz traga trazer desfaz devolve leva levar leve realmente pro pra lixos serio certeza

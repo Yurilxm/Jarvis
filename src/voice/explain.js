@@ -15,6 +15,7 @@ const SPOKEN = {
   commit: 'lê o que mudou, sugere a mensagem e faz o commit depois que você aprova',
   contexto: 'junta o essencial do projeto em um arquivo, para colar em outra IA',
   checkup: 'mostra o que merece atenção hoje: e-mails, tarefas, projetos e credenciais vencendo',
+  auditoria: 'testa o Jarvis de verdade: vê se cada parte responde, quais frases falharam, roda os testes e procura falhas de segurança. Não muda nada; para corrigir, abre o agente com a sua aprovação',
   agente: 'abre o Claude Code em um projeto. Ele planeja primeiro e pergunta antes de alterar',
   'email-quarentena': 'tira e-mails da entrada e guarda na pasta Jarvis Quarentena, também no Yahoo. Nada é apagado: você pode trazer de volta, ou pedir para excluir, e aí vão para a lixeira',
   today: 'junta suas tarefas, pull requests e a situação do projeto no dia',
@@ -24,7 +25,7 @@ const SPOKEN = {
 /** Como o Whisper escreve os nomes. */
 const HEARD = {
   review: 'review reviu revil rewiew reviwer riviu', docs: 'docs doc doque dox', ux: 'ux uex eux yux ex x', analyze: 'analyze analise analyse analaize analisa analaise', check: 'check cheque chek tcheck xeque checa',
-  'email-quarentena': 'quarentena', checkup: 'checkup', contexto: 'contexto', agente: 'agente',
+  'email-quarentena': 'quarentena', checkup: 'checkup', auditoria: 'auditoria', contexto: 'contexto', agente: 'agente',
 };
 const WEAK = /^(ex|x|doque|analisa|checa|xeque|quarentena|agente|contexto)$/; // também são palavras comuns
 const SAID = new Map(Object.entries(HEARD).flatMap(([id, list]) => list.split(' ').map((w) => [w, id])));

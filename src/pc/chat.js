@@ -1,7 +1,10 @@
-import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { matchIntent, normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { soundKey } from '../workspace/mention.js';
-import { lastOpened } from './requests.js';
+import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
+import { nickOf, rememberNick } from './contacts.js';
+import { spokenHour, when } from './reminders.js';
+import { cancelScheduled, listScheduled, schedule } from './scheduled-messages.js';
 
 /**
  * Mensagem e ligação no WhatsApp e no Discord do computador. Nome e texto não
@@ -9,11 +12,14 @@ import { driveChat } from './chat-window.js';
  */
 const NAMES = { whatsapp: 'WhatsApp', discord: 'Discord' };
 const APP = /(?<!\p{L})(?:whats\s?app|whats|wpp|zap(?:\s?zap)?|discord)(?!\p{L})/iu;
-const END = "(?=\\s+(?:e|é|n[oa]|pel[oa]|lá|aí|a[ií]|agora|escrev\\p{L}*|escrit\\p{L}*|diz\\p{L}*|falando|fala|que|com|mand\\p{L}*|envi\\p{L}*|coloc\\p{L}*|bot\\p{L}*|às|por|pra|para|pro|aqui|de (?:voz|v[ií]deo))(?!\\p{L})|\\s*[,.:;!?]|\\s*$)";
-const WHO = `(?:o |a |meu |minha )?([\\p{L}][\\p{L}\\d_.'-]*(?:\\s+(?!(?:e|n[oa]|pel[oa])\\s)[\\p{L}\\d][\\p{L}\\d_.'-]*){0,3}?)${END}`;
+const END = "(?=\\s+(?:e|é|n[oa]|pel[oa]|lá|aí|a[ií]|agora|amanh[ãa]|hoje|dia|depois|daqui|escrev\\p{L}*|escrit\\p{L}*|diz\\p{L}*|falando|fala|que|com|mand\\p{L}*|envi\\p{L}*|coloc\\p{L}*|bot\\p{L}*|às|por|pra|para|pro|aqui|de (?:voz|v[ií]deo))(?!\\p{L})|\\s*[,.:;!?]|\\s*$)";
+const WHO = `(?:o |a |meu |minha )?([\\p{L}](?:[\\p{L}\\d_'-]|\\.(?=\\p{L}))*(?:\\s+(?!(?:e|n[oa]|pel[oa])\\s|(?:amanh[ãa]|hoje|dia|depois)(?!\\p{L}))[\\p{L}\\d](?:[\\p{L}\\d_'-]|\\.(?=\\p{L}))*){0,3}?)${END}`;
 const TO = '(?:para|pra|pro|ao|à)';
 const re = (s) => new RegExp(`(?<!\\p{L})${s}`, 'iu');
 const PERSON = [
+  // "Manda pra minha mãe. O nome do contato é Marisa": vale o nome que veio depois
+  re("nome (?:d[eo]l[ea] |d[eo] |d[eo] contato |d[eo] contato d[eo]l[ea] |que (?:est[áa]|t[áa]) salvo )?(?:l[áa] )?(?:é|e|est[áa]|t[áa])\\s+(?:como\\s+)?" + WHO),
+  re("contato d[eo]l[ea],? (?:é |que é |a |o )?" + WHO),
   re(`conversa\\s+(?:que (?:eu )?(?:tenho|tem) )?(?:com|d[oae])\\s+${WHO}`),
   re(`(?:mensagem|msg|recado|texto|zap|whats\\s?app|oi|ol[áa]|ok|print|imagem|foto)\\s+(?:l[áa] )?(?:${TO}|com)\\s+${WHO}`),
   re(`(?:lig(?:a|ue|ar|ando)|telefon\\p{L}+|chamada|liga[çc][ãa]o|v[ií]deo\\s?chamada|call)(?: de (?:voz|v[ií]deo|[áa]udio))?(?: (?:no|pelo|na) (?:meu )?(?:whats\\s?app|zap|discord))?\\s+(?:${TO}|com|d[oa])\\s+${WHO}`),
@@ -36,9 +42,18 @@ const WAIT_MS = 60000;
 let waiting = null;
 /** Última pessoa e programa: "manda outra pra ele". */
 let recent = { at: 0 };
+/** O recado pedido por último, enviado ou não. */
+let draft = null;
 const RECENT_MS = 10 * 60 * 1000;
-export const forgetChat = () => { waiting = null; recent = { at: 0 }; };
-const VAGUE = /^(uma|um|outra|alguma|algum) (pessoa|amig[oa]|contato|cara|alguem)$|^(alguem|pessoa)$/;
+export const forgetChat = () => { waiting = null; recent = { at: 0 }; draft = null; };
+const pattern_ = /\bnome\b|\bcontato\b/i;
+const VAGUE = /^(uma|um|outra|alguma|algum) (certa |certo )?(pessoa|amig[oa]|contato|cara|alguem)$|^(alguem|pessoa|(certa|determinada) pessoa)$/;
+/** Quem é da família raramente está salvo assim: o Jarvis pergunta uma vez e guarda. */
+const FAMILY = /(?<!\p{L})(m[ãa]e|pai|irm[ãa]o?|v[óo]|av[óôo]|tia|tio|prim[oa]|espos[oa]|marido|mulher|namorad[oa]|sogr[oa]|filh[oa]|chefe)(?!\p{L})/iu;
+/** "Manda a mensagem que eu falei": o texto é o de antes. */
+const SAME_TEXT = /\b(que (eu )?(te )?(falei|disse|pedi|mandei)|essa mensagem|a mesma mensagem|aquela mensagem)\b/;
+const SCHEDULED = /\b(mensage(m|ns)|recados?)\b.*\b(agendad|programad)\w*|\b(agendad|programad)\w* .*\bmensage(m|ns)\b/;
+const PLAN = /\b(agend(a|ar|e|ando)|program(a|ar|e|ando))\b/;
 const IMAGE = /\b(print|screenshot|captura de tela|foto da (minha )?tela|imagem d[oa] (tela|painel|jarvis))\b/;
 const picture = (t) => (PANEL_IMAGE.test(t.replace(/^jarvis /, '')) ? 'painel' : /\b(tir\w+|bat[ae]\w*|captur\w+|faz|fazer|agora)\b/.test(t) || !/\bultim[oa]\b/.test(t) ? 'tela' : 'ultimo');
 /** "Está vendo esse 'norte zx'?" */
@@ -56,22 +71,27 @@ export function chatRequest(text, now = Date.now()) {
     .replace(/\b(?:pra|para) mim mesm[oa](?: (?:l[áa] )?no meu contato(?: pessoal)?)?\b/giu, 'para eu');
   const t = normalize(said);
   if (waiting && now - waiting.at < WAIT_MS) {
-    const { falta, pedido, opcoes = [] } = waiting;
+    const { falta, pedido, opcoes = [], denovo } = waiting;
+    // Não achou da primeira vez: a frase seguinte pode ser só o nome certo, ou já outro assunto
+    const other = denovo && (/^(que|qual|quais|quem|quant\w+|quando|como|onde)\b/.test(t) || !/\bnome\b|\bsalv[oa]\b|^(e|eh) /.test(t) && (t.split(' ').length > 3 || APP.test(said) || CALL.test(t) || WRITES.test(t) || matchIntent(said).intent || pcRequest(said)));
     if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*|para)\b/.test(t)) return { acao: 'desistir', app: pedido.app };
     if (falta === 'texto') return { ...pedido, texto: tidy(said) };
-    if (falta === 'nome' && !said.match(POINTED)) {
-      const nome = tidy(said).replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
+    if (falta === 'nome' && !other && !said.match(POINTED)) {
+      const nome = tidy(said).replace(/^(?:(?:o )?nome (?:d[eo]l[ea] |d[eo] contato )?(?:[ée]|est[áa])\s+)/iu, '').replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
       if (nome && nome.split(' ').length <= 4 && !NOT_PERSON.test(normalize(nome))) return { ...pedido, nome };
     }
     const order = t.match(/^(?:e |o |a )*(primeir|segund|terceir|quart|ultim)[oa]\b/)?.[1];
     const picked = order ? opcoes.at({ primeir: 0, segund: 1, terceir: 2, quart: 3, ultim: -1 }[order]) : opcoes.find((n) => normalize(n) === t.replace(/^(e )?(o|a|com o|com a|para o|para a) /, '')) ?? closest(opcoes, t);
     if (picked) return { ...pedido, nome: picked, certo: true };
   }
+  if (SCHEDULED.test(t)) return { acao: /\b(cancel|apag|exclu|tir|remov|desmarc)\w*/.test(t) ? 'desmarcar' : 'agendadas', app: 'whatsapp' };
   const app = said.match(APP)?.[0].toLowerCase().startsWith('discord') ? 'discord' : APP.test(said) ? 'whatsapp' : null;
   if (/\b(celular|telefone)\b|\bme (lembr|avis)\w*/.test(t) || (/\b(emails?|print|foto|imagem)\b/.test(t) && !IMAGE.test(t))) return null;
   if (app === 'discord' && /\b(deslog\w+|sai(r)? da (minha )?conta|troc\w+ (de |a )?conta|sair do login|desconect\w+|faz\w* logout)\b/.test(t)) return { acao: 'sair', app };
   if (app === 'discord' && /^((voce )?(consegue|pode) |(eu )?(quero|preciso) (que voce )?)?(sai|sair|saia)( (la|ai|ali|pra mim|para mim))? do( meu)? discord( (pra|para) mim)?$/.test(t)) return { acao: 'sair', app };
   if (/^(como|por ?que|o que|qual|quando|nao)\b/.test(t)) return null;
+  // Só perguntou se dá: "você consegue agendar uma mensagem para uma certa pessoa?"
+  if (PLAN.test(t) && /\bmensagem\b/.test(t) && /\b(consegue|pode|poderia|tem como|da para|daria)\b/.test(t) && (/\b(alguem|certa pessoa|uma pessoa)\b/.test(t) || !/\b(para|pra|pro)\b/.test(t))) return { acao: 'como-agendar', app: app ?? 'whatsapp' };
   let nome = null;
   for (const pattern of PERSON) {
     const who = said.match(pattern)?.[1]?.trim();
@@ -79,6 +99,7 @@ export function chatRequest(text, now = Date.now()) {
   }
   const pronoun = /\b(para|pra|pro|com|d)\s?(ele|ela)\b/.test(t);
   const known = now - recent.at < RECENT_MS ? recent : waiting && now - waiting.at < RECENT_MS ? { app: waiting.pedido.app, texto: waiting.pedido.texto } : {};
+  if (known !== recent && draft && now - draft.at < RECENT_MS) known.texto ??= draft.texto;
   const pointed = said.match(POINTED)?.[1]?.trim();
   if (!nome && pronoun && (pointed || known.nome) && (WRITES.test(t) || CALL.test(t))) nome = pointed ?? known.nome;
   if (!nome && app && IMAGE.test(t) && WRITES.test(t)) return { acao: 'imagem', app, imagem: picture(t) };
@@ -93,8 +114,15 @@ export function chatRequest(text, now = Date.now()) {
   if (IMAGE.test(t)) return /\b(mand|envi|coloc|bot|compartilh|jog|pass)\w*\b/.test(t) ? { acao: 'imagem', ...base, imagem: picture(t) } : null;
   if (call) return { acao: 'ligar', ...base, video: /\bvideo\b|\bvideochamada\b/.test(t) };
   const spoken = pointed ? said.replace(POINTED, ' ') : said; // o nome entre aspas não é o recado
-  const texto = TEXT.map((p) => spoken.match(p)?.[1]).filter(Boolean).map(tidy).find((s) => s && normalize(s) !== normalize(nome));
-  if (texto) return { acao: 'enviar', ...base, texto: texto.slice(0, 1500) };
+  const family = said.match(FAMILY)?.[1];
+  if (family && normalize(family) !== normalize(nome) && pattern_.test(said)) base.apelido = normalize(family);
+  const texto = SAME_TEXT.test(t) ? known.texto : TEXT.map((p) => spoken.match(p)?.[1]).filter(Boolean).map(tidy).find((s) => s && normalize(s) !== normalize(nome));
+  if (texto) {
+    // A hora pode estar no próprio recado ("chego às 9"): só vale a que está fora dele
+    const outside = normalize(spokenHour(said.replace(texto, ' ')));
+    const em = PLAN.test(outside) || /\b(amanha|hoje as|mais tarde|dia \d+|as \d+|daqui a?|em \d+ (minutos?|horas?))\b/.test(outside) ? when(outside, now) : null;
+    return { acao: 'enviar', ...base, texto: texto.slice(0, 1500), ...(em > now ? { em } : {}) };
+  }
   if (!chat && !WRITES.test(t)) return null;
   return { acao: WRITES.test(t) ? 'enviar' : 'abrir', ...base };
 }
@@ -139,6 +167,8 @@ export function chatCorrection(text, pedido) {
   return texto ? { pedido: { ...pedido, texto: tidy(texto.replace(/["“”]/g, '')) } } : null;
 }
 
+const moment = (ms) => new Date(ms).toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
 async function captureFor(what) {
   const { lastShot, panelShot, screenShot } = await import('./captures.js');
   return what === 'painel' ? panelShot() : what === 'ultimo' ? lastShot() : screenShot();
@@ -172,6 +202,15 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     const res = await drive('discord', { op: 'sair' });
     return res.estado === 'ok' ? { fala: 'Saí da conta. A tela de entrar está aberta: é só colocar o seu e-mail e a sua senha.' } : failed(res);
   }
+  if (r.acao === 'como-agendar') return { fala: 'Consigo. Diga, por exemplo: agenda uma mensagem no WhatsApp para a Ana amanhã às 9 dizendo bom dia. O computador precisa estar ligado e desbloqueado na hora.' };
+  if (r.acao === 'agendadas') { const l = listScheduled(); return { fala: l.length ? `${l.length === 1 ? 'Uma mensagem agendada' : `${l.length} mensagens agendadas`}: ${l.slice(0, 5).map((m) => `para ${m.nome}, ${moment(m.em)}`).join('; ')}.` : 'Não há mensagens agendadas.' }; }
+  if (r.acao === 'desmarcar') { const n = cancelScheduled(); return { fala: n ? `Cancelei ${n === 1 ? 'a mensagem agendada' : `as ${n} mensagens agendadas`}.` : 'Não há mensagens agendadas.' }; }
+  if (r.texto) draft = { texto: r.texto, at: now() };
+  if (r.nome && !r.certo && !r.apelido) {
+    const known = nickOf(r.nome);
+    if (known) r = { ...r, nome: known };
+    else if (FAMILY.test(r.nome) && r.nome.split(' ').length === 1) r = { ...r, apelido: normalize(r.nome) };
+  }
   if (!r.nome) {
     waiting = { at: now(), falta: 'nome', pedido: r };
     return { fala: `Para quem, no ${app}? Diga o nome.` };
@@ -201,11 +240,17 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
         const other = r.app === 'whatsapp' ? 'discord' : 'whatsapp';
         res = await drive(other, { op: 'buscar', nome, termos: spellings(nome) });
         if (res.estado === 'ok') ({ hits: names, best } = similarNames(res.nomes ?? [], nome));
-        if (!names.length) return { fala: `Não achei ${nome} no WhatsApp nem no Discord. Diga o nome como está salvo lá.` };
+        if (!names.length) {
+          waiting = { at: now(), falta: 'nome', denovo: true, pedido: r };
+          return { fala: `Não achei ${nome} no WhatsApp nem no Discord. ${r.apelido === normalize(nome) ? 'Como essa pessoa está salva? Diga só o nome, e eu guardo para a próxima.' : 'Diga o nome como está salvo lá.'}` };
+        }
         r = { ...r, app: other };
         app = NAMES[other];
       }
-      if (!names.length) return { fala: `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
+      if (!names.length) {
+        waiting = { at: now(), falta: 'nome', denovo: true, pedido: r };
+        return { fala: r.apelido === normalize(nome) ? `Não achei ${nome} no ${app}. Como essa pessoa está salva lá? Diga só o nome, e eu guardo para a próxima.` : `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
+      }
       if (names.length > 1 && !best) {
         waiting = { at: now(), falta: 'quem', pedido: r, opcoes: names };
         return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles?` };
@@ -215,8 +260,14 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     const pedido = { ...r, nome, certo: true };
     if (r.acao === 'ligar') return { pergunta: `Faço uma chamada de ${r.video ? 'vídeo' : 'voz'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'imagem') return { pergunta: `Envio ${r.imagem === 'painel' ? 'a imagem do painel do Jarvis, com o que aparece nele,' : r.imagem === 'ultimo' ? 'o último print' : 'um print da tela inteira, como está agora,'} para ${nome} no ${app}?`, pedido };
+    if (r.acao === 'enviar' && r.em) return { pergunta: `Agendo para ${moment(r.em)}, para ${nome} no ${app}: “${r.texto}”?`, pedido };
     if (r.acao === 'enviar') return { pergunta: `Envio para ${nome}, no ${app}: “${r.texto}”?`, pedido };
     r = pedido;
+  }
+  if (r.apelido) rememberNick(r.apelido, r.nome);
+  if (r.acao === 'enviar' && r.em) {
+    schedule({ em: r.em, app: r.app, nome: r.nome, texto: r.texto });
+    return { fala: `Agendado: ${moment(r.em)}, para ${r.nome}. Deixe o computador ligado e desbloqueado. Para desistir, diga: cancela a mensagem agendada.` };
   }
   let imagem;
   if (r.acao === 'imagem') {

@@ -626,6 +626,8 @@ Excluir é mandar para a lixeira da conta: o Jarvis nunca apaga de vez. O Yahoo 
 
 | Comando | Descrição |
 | :--- | :--- |
+| `jarvis auditoria [projeto]` | Testa de verdade: saúde do Jarvis, frases que falharam, testes e segurança. `--rapida` pula os testes |
+| `jarvis auditoria --corrigir` | Abre o agente com o que foi achado: ele planeja, cria testes e só altera com a sua aprovação |
 | `jarvis checkup` | O que merece atenção hoje: e-mail, Jira, Git e GitHub |
 | `jarvis checkup --notificar` | Também mostra uma notificação do Windows |
 | `jarvis email watch` | Avisa quando chega e-mail importante (Ctrl+C encerra) |
@@ -673,6 +675,8 @@ Por voz, no painel ou pelo celular:
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
 - **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
 - **Agenda:** "coloca dentista na agenda dia 3 às 15h" pergunta e salva no Google Agenda, no navegador em que a sua conta está aberta. O painel avisa 30 e 5 minutos antes e quando aparece um compromisso novo.
+- **Mudar a agenda:** "apaga a consulta de amanhã", "me avisa às 6 da manhã", "me avisa uma hora antes da consulta".
+- **Mensagem com hora marcada:** "agenda uma mensagem no WhatsApp para a Ana amanhã às 9 dizendo bom dia". O computador precisa estar ligado e desbloqueado; se passar 15 minutos da hora, ele não envia e avisa.
 - **Notion:** "liga o meu Notion" abre a página do token (uma vez só). Depois: "quais são minhas tarefas no Notion", "coloca comprar café no Notion", "marca comprar café como concluída no Notion", "apaga comprar café do Notion" (vai para a lixeira do Notion).
 - **Mexer na janela aberta:** "clica em Entrar", "clica no primeiro vídeo", "escreve react no campo de pesquisa", "aperta enter", "rola para baixo", "fecha essa janela". Botão que envia, apaga ou compra pergunta antes.
 - **Corrigir a pesquisa:** "apaga o primeiro Martim e coloca React" refaz a última pesquisa.

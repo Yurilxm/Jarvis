@@ -127,6 +127,7 @@ public static class C {
     foreach (var i in all) foreach (var j in all) {
       if (i == j || !j.nome.StartsWith(i.nome) || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t)) continue;
       var name = Regex.Replace(i.nome, " (\\\\d{1,2}:\\\\d{2}|\\\\d{1,2}/\\\\d{1,2}/\\\\d{2,4}|[Oo]ntem|[Hh]oje|[Aa]gora|(segunda|ter\u00e7a|quarta|quinta|sexta)-feira|s\u00e1bado|domingo)$", "");
+      name = Regex.Replace(name, "^\\\\d+ (mensage(m|ns) n.o lidas?|unread messages?) ", ""); // aviso de não lidas vem antes do nome
       if (name.Length <= 80) list.Add(new Item { e = j.e, nome = name, r = i.r }); break;
     }
     return list;

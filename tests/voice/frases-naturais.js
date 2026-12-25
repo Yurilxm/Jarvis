@@ -41,6 +41,7 @@ export const FRASES = {
   'thunderbird-open':['abre o thunderbird','abre meu email'],'thunderbird-close':['fecha o thunderbird'],
   'ai-start':['liga o servidor de IA','inicia o fcc server','abre o servidor do agente'],'ai-stop':['desliga o servidor de IA','fecha o servidor de IA'],
   workspace:['quais são os meus projetos?','lista os projetos','me mostra os projetos'],
+  auditoria:['faz uma auditoria pra mim','vê se tem bugs no Jarvis','o que está quebrado?'],
   checkup:['faz um check-up','tá tudo certo?','tem algum problema?'],
   'email-list':['quais e-mails eu tenho?','tem algum e-mail importante?','chegou alguma coisa no meu e-mail?','lê meus e-mails','me mostra meus e-mails','tenho e-mail novo?'],
   'email-clean':['quantos e-mails de lixo eu tenho?','analisa meus e-mails'],

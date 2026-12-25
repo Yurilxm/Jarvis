@@ -10,6 +10,11 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- `jarvis auditoria` (ou "faz uma auditoria"): testa a saúde do Jarvis, as frases que falharam, os testes e a segurança de um projeto. `--corrigir` abre o agente, que planeja, cria os testes e pede aprovação.
+- Agenda: apagar compromisso, escolher a hora do aviso ("me avisa às 6 da manhã", "uma hora antes") e dizer o horário com a pergunta aberta.
+- WhatsApp e Discord: mensagem com hora marcada, e "minha mãe" passa a valer depois que você diz o nome salvo.
+- "Limpa a nossa conversa" e "tenho o Notion instalado?".
+- Celular: a voz escolhida não é mais trocada pela do Google quando a rede falha, e chega bem menor.
 - Google Agenda: o Jarvis salva o compromisso sozinho, depois do "sim", e avisa antes e quando há um novo.
 - Notion: ler, criar, concluir, reabrir e apagar tarefas por voz.
 - "Clica em…", "escreve… no campo…", "aperta enter", "rola para baixo": mexe na janela aberta.

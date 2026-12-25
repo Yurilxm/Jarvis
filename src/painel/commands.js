@@ -1,7 +1,7 @@
 import { COMMAND_CATALOG, commandHelp } from '../commands/menu.js';
 
 /** Só consultam: rodam direto e o resultado aparece na conversa. */
-const READ_ONLY = new Set(['status', 'branch-list', 'today', 'scan', 'pr-list', 'jira-list', 'jira-list-mine', 'jira-resumo', 'history', 'profile-show', 'checkup', 'workspace', 'ia', 'celular', 'email-clean', 'email-quarentena', 'voz-status']);
+const READ_ONLY = new Set(['status', 'branch-list', 'today', 'scan', 'pr-list', 'jira-list', 'jira-list-mine', 'jira-resumo', 'history', 'profile-show', 'checkup', 'auditoria', 'workspace', 'ia', 'celular', 'email-clean', 'email-quarentena', 'voz-status']);
 /** Não fazem sentido a partir do próprio painel. */
 const COPY_ONLY = new Set(['painel', 'voz', 'voz-pausar', 'voz-voltar']);
 

@@ -4,6 +4,7 @@ import ICAL from 'ical.js';
 import { dataPath } from '../config/paths.js';
 import { readClipboard } from '../transcribe/clipboard.js';
 import { listReminders } from './reminders.js';
+import { setSubject } from './subject.js';
 
 /**
  * Lê o Google Agenda pelo "endereço secreto em formato iCal". Quem tem esse
@@ -30,6 +31,10 @@ export const hasCalendar = () => calendarLink() !== null;
 
 let cache = null;
 export const forgetCalendar = () => { cache = null; };
+
+const REPEATS = Symbol('repete');
+/** Compromisso que se repete: apagar um só é com a pessoa. */
+export const repeats = (e) => Boolean(e[REPEATS]);
 
 async function download(url, get) {
   let res;
@@ -73,11 +78,12 @@ export function eventsBetween(ics, from, to) {
     else masters.push(event);
   }
   const out = [];
-  const add = (event, start, end) => {
+  const add = (event, start, end, again = false) => {
     const inicio = start.toJSDate().getTime();
     const fim = Math.max(end?.toJSDate().getTime() ?? inicio, inicio + 1);
     if (inicio >= to || fim <= from || event.component.getFirstPropertyValue('status') === 'CANCELLED') return;
     out.push({ uid: String(event.uid ?? ''), titulo: String(event.summary || 'Compromisso sem título').replace(/\s+/g, ' ').slice(0, 120), inicio, fim, diaTodo: start.isDate, local: String(event.location || '').replace(/\s+/g, ' ').slice(0, 80) });
+    if (again) Object.defineProperty(out.at(-1), REPEATS, { value: true });
   };
   for (const event of masters) {
     try {
@@ -89,7 +95,7 @@ export function eventsBetween(ics, from, to) {
       for (let i = 0, next; i < MAX_REPEATS && (next = steps.next()); i++) {
         const { item, startDate, endDate } = event.getOccurrenceDetails(next);
         if (next.toJSDate().getTime() >= to + 31 * 864e5) break; // folga: uma ocorrência adiantada à mão
-        add(item, startDate, endDate);
+        add(item, startDate, endDate, true);
       }
     } catch { /* um evento estragado não esconde os outros */ }
   }
@@ -119,6 +125,7 @@ export async function tellAgenda(r, { events = readEvents, reminders = listRemin
   const list = withOwn(found, r.de, r.ate, now).sort((a, b) => Number(b.diaTodo) - Number(a.diaTodo) || a.inicio - b.inicio);
   const several = r.ate - r.de > 26 * 36e5;
   const day = (ms) => (several ? `${new Date(ms).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}, ` : '');
+  setSubject('agenda', list.length === 1 ? list[0] : undefined, now);
   if (r.proximo) {
     const next = list.filter((e) => !e.diaTodo && e.inicio > now).sort((a, b) => a.inicio - b.inicio)[0];
     return next ? `Seu próximo compromisso é ${next.titulo}, ${new Date(next.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}, às ${hour(next.inicio)}.` : 'Não achei nenhum compromisso com horário nos próximos trinta dias.';

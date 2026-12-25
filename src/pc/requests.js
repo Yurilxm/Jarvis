@@ -33,6 +33,17 @@ export function pcRequest(text) {
   const plain = normalize(stripWakeWord(text));
   if (lastOpened() && WRONG_PLACE.test(plain) && /^(nao|era|eu|quero|queria)\b/.test(plain)) return pcRequest(`abre ${lastOpened()}`);
   const t = stripHead(normalize(stripPoliteness(stripWakeWord(text)) || text));
+  // "Tenho o Notion instalado neste PC?", "quero baixar o Notion"
+  const has = t.match(/\b(?:tenho|tem|esta|ta|foi|ja) (?:ja |aqui |o |a )*(.+?) (?:desktop |aqui |ja |esta |ta |app |aplicativo )*(?:instalad[oa]|baixad[oa])\b/) ?? t.match(/^(?:(?:o|a) )?(.+?) (?:ja )?(?:esta|ta|foi) (?:ja )?(?:instalad[oa]|baixad[oa])\b/) ?? t.match(/\b(?:instalad[oa]|baixad[oa])\b(?: (?:o|a|aqui|no (?:meu )?(?:pc|computador)))* (.+)$/);
+  if (has && !NOT_APP.test(has[1]) && has[1].split(' ').length <= 4) return { acao: 'instalado', alvo: clean(has[1]) };
+  const get = t.match(/^(?:baix(?:a|ar|e)|instal(?:a|ar|e)|(?:fazer|faz) (?:o )?download d[eo])(?: (?:o|a|do|da|aplicativo|app|programa))* (.+)$/);
+  if (get && !/\b(nao|video|musica|arquivo|extensao|voz|atualizac\w+|volume|som|celular|telefone)\b/.test(t) && !NOT_APP.test(get[1])) {
+    const alvo = clean(get[1].replace(/\b(?:para|pro|pra|no) (?:o )?(?:meu )?(?:pc|computador)\b.*$/, '').replace(/\b(desktop|da internet)$/, ''));
+    if (alvo && alvo.split(' ').length <= 4) return { acao: 'baixar', alvo };
+  }
+  // "É o desktop, eu já baixei ele aqui": o programa, não o site
+  if (lastOpened() && t.split(' ').length <= 22 && (/\b(desktop|programa|aplicativo)\b.*\b(baixei|baixad\w|instalei|instalad\w|abr\w+)\b/.test(plain) || /\b(baixei|instalei) (ele|ela|o app|o programa)\b/.test(plain) || /^(nao )?(e )?(o|no) (desktop|programa|aplicativo)( (dele|instalado))?$/.test(plain))) return { acao: 'abrir', tipo: 'app', alvo: lastOpened(), claro: true };
+  if (lastOpened() && /\babr\w+ (ele|ela|isso)\b.*\b(internet|navegador|site|web)\b/.test(t)) { const alvo = normalize(lastOpened()); return SITES[alvo] ? { acao: 'abrir', tipo: 'site', alvo, url: SITES[alvo], claro: true } : pcRequest(`abre o site ${alvo}`); }
   // "Verifica para mim e abre ele": o último programa citado
   if (lastOpened() && /(^|\be )abr\w+ (ele|ela|isso)( (pra|para) mim| ai| la| agora)?$/.test(t)) return pcRequest(`abre ${lastOpened()}`);
   if (/\bnao\b/.test(t)) return null;
@@ -60,6 +71,6 @@ export function pcRequest(text) {
   if (/^(pasta|jogo|programa|aplicativo|app|site)$/.test(rest)) return { acao: 'qual', tipo: rest };
   if (!rest || rest.split(' ').length > 6 || (!kind && NOT_APP.test(rest))) return null;
   if (closing) return tipo === 'pasta' || tipo === 'site' ? null : { acao: 'fechar', alvo: rest, claro: Boolean(kind) };
-  if (Object.hasOwn(SITES, rest) && (!tipo || tipo === 'site')) return { acao: 'abrir', tipo: 'site', alvo: rest, url: SITES[rest] };
+  if (Object.hasOwn(SITES, rest) && (!tipo || tipo === 'site')) return { acao: 'abrir', tipo: 'site', alvo: rest, url: SITES[rest], ...(tipo ? { claro: true } : {}) };
   return { acao: 'abrir', alvo: rest, ...(tipo && tipo !== 'site' ? { tipo } : {}), claro: Boolean(kind) };
 }

@@ -6,6 +6,7 @@ import { searchMail } from '../email/requests.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, listProfiles, readMessage, readUnread, thunderbirdRoot } from '../email/thunderbird.js';
 import { findAccessLink } from '../email/access-link.js';
+import { setSubject } from '../pc/subject.js';
 import { openWeb } from '../pc/web.js';
 import { fetchFailure, findLocalProject, parseFailure } from '../github/ci-failure.js';
 import { openEmail } from '../painel/cards.js';
@@ -26,7 +27,7 @@ const SPOKEN_BODY = 900;
 let topic = { at: 0 };
 export const mailTopic = (now = Date.now()) => (now - topic.at < TOPIC_MS ? topic : null);
 export const forgetMail = () => { topic = { at: 0 }; };
-const talkAbout = (what) => { topic = { ...what, at: Date.now() }; };
+const talkAbout = (what) => { topic = { ...what, at: Date.now() }; setSubject('email'); };
 
 const n = (count) => `${count} ${count === 1 ? 'e-mail' : 'e-mails'}`;
 const who = (m) => safeText(m.fromName || m.from, 40);

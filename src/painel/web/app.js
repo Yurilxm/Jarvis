@@ -255,6 +255,9 @@
     semContato = null;
     if (info.computador) window.JarvisApp?.guardarComputador?.(info.computador.mac, info.computador.difusao);
     if (!info.comandos) avisarVersao(); // servidor anterior ao quadro de comandos
+    // A rede piscou no meio da resposta: fala o que chegou enquanto isso
+    const antes = Math.max(0, ...itens.keys());
+    if (noCelular && falouAqui && antes) mensagens.filter((m) => m.de === 'jarvis' && m.id > antes).forEach(falarResposta);
     itens.clear();
     lista.replaceChildren();
     if (mensagens.length === 0) lista.append(el('li', { classe: 'vazio', texto: 'Pergunte qualquer coisa ou peça algo como “quais são minhas tarefas” e “pesquisa o clima no Google”.' }));
@@ -269,6 +272,7 @@
     if (m.de === 'jarvis') aoVivo?.mostrar(m);
     if (m.de === 'jarvis') conferirIA();
   });
+  eventos.addEventListener('limpar', () => { itens.clear(); lista.replaceChildren(); });
   eventos.addEventListener('mostrar', (e) => {
     const { tela, nome } = JSON.parse(e.data);
     if (tela === 'comandos') abrirComandos();
@@ -318,6 +322,8 @@
 
   let tocando = null;
   let fila = Promise.resolve();
+  const SEM_SOM = 'A voz não chegou agora. A resposta está escrita na conversa.';
+  let semVoz = false; // o computador não tem a voz natural: só aí vale a do aparelho
   let conversa = 0; // calar também cancela o que ainda ia tocar
   function calar() {
     conversa += 1;
@@ -328,7 +334,9 @@
   /** Som feito no computador, igual ao de lá. @returns {Promise<boolean>} */
   async function tocar(endereco) {
     const minha = conversa;
-    const res = await fetch(endereco);
+    // Sem prazo, uma busca presa na rede calaria todas as respostas seguintes
+    const res = await fetch(endereco, { signal: AbortSignal.timeout(25000) });
+    if (res.status === 404) semVoz = true;
     if (!res.ok) return false;
     const url = URL.createObjectURL(await res.blob());
     if (minha !== conversa) return true;
@@ -338,6 +346,7 @@
         tocando.onended = resolve;
         tocando.onpause = resolve;
         tocando.onerror = reject;
+        tocando.onloadedmetadata = () => setTimeout(resolve, (Number.isFinite(tocando?.duration) ? tocando.duration : 90) * 1000 + 4000);
         tocando.play().catch(reject);
       });
       return true;
@@ -348,7 +357,13 @@
     const minha = conversa;
     fila = fila.then(async () => {
       if (minha !== conversa) return;
-      if (!(await tocar(`/api/fala?id=${m.id}`).catch(() => false)) && minha === conversa) window.JarvisApp?.falar(m.texto);
+      // Outra voz no meio da conversa confunde: tenta de novo antes de desistir
+      for (let vez = 0; vez < 3 && minha === conversa; vez++) {
+        if (vez) await new Promise((ok) => setTimeout(ok, 700 * vez));
+        if (await tocar(`/api/fala?id=${m.id}`).catch(() => false)) { if ($('erro').textContent === SEM_SOM) $('erro').textContent = ''; return; }
+        if (semVoz) { semVoz = false; if (minha === conversa) window.JarvisApp?.falar(m.texto); return; }
+      }
+      if (minha === conversa) $('erro').textContent = SEM_SOM;
     });
   }
 

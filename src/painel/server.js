@@ -1,3 +1,4 @@
+import { compressSpeech } from './compress.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -104,7 +105,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, screen = null, tap = null, saveText = null, voices = null, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, screen = null, tap = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -155,6 +156,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   const countPhones = () => onPhones(streams.size - windows());
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
+  hub.on('limpo', () => broadcast('limpar', {}));
   hub.on('emails', (e) => broadcast('emails', e));
   hub.on('ocupado', () => broadcast('status', status()));
   voice.on('status', () => broadcast('status', status()));
@@ -184,6 +186,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     if (req.method === 'POST' && url.pathname === '/interno/mensagem') {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const { de, texto, titulo } = await readJson(req);
+      if (de === 'limpar') { hub.clear(); return json(res, 200, { ok: true }); }
       if (!['voce', 'jarvis', 'saida'].includes(de) || typeof texto !== 'string') throw new HttpError(400, 'Mensagem inválida.');
       hub.add(de, texto, typeof titulo === 'string' ? { titulo: titulo.slice(0, 200) } : {});
       return json(res, 200, { ok: true });
@@ -266,10 +269,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         const sample = url.searchParams.get('voz');
         if (sample && !voices.list().vozes.some((v) => v.id === sample)) throw new HttpError(400, 'Voz desconhecida.');
         const text = sample ? VOICE_SAMPLE : hub.messages.find((m) => m.id === Number(url.searchParams.get('id')) && m.de === 'jarvis')?.texto;
-        const wav = text ? await voices.sound(text, sample ?? undefined) : null;
-        if (!wav) throw new HttpError(404, 'Sem áudio.');
-        res.writeHead(200, { ...HEADERS, 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
-        return res.end(wav);
+        // 404: não há voz natural aqui, e o aparelho pode usar a dele. 503: falhou agora, vale tentar de novo
+        if (!text || !voices.list().instalada) throw new HttpError(404, 'Sem áudio.');
+        const wav = (await voices.sound(text, sample ?? undefined)) ?? (await voices.sound(text, sample ?? undefined));
+        if (!wav) throw new HttpError(503, 'A voz falhou agora.');
+        const { som, tipo } = phone ? await compress(wav) : { som: wav, tipo: 'audio/wav' };
+        res.writeHead(200, { ...HEADERS, 'Content-Type': tipo, 'Content-Length': som.length });
+        return res.end(som);
       }
       if (url.pathname === '/api/avisos') {
         if (!phone) throw new HttpError(403, 'Só o celular recebe avisos aqui.');

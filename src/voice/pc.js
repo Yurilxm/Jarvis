@@ -1,4 +1,5 @@
 import { closeApp, closeWindow, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { normalize } from './intentMatcher.js';
 import { rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
@@ -39,6 +40,17 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   }
 
   if (r.acao === 'abrir' && r.tipo !== 'pasta') rememberOpen(r.alvo);
+  if (r.acao === 'instalado' || r.acao === 'baixar') {
+    const [app] = findApp(r.alvo, await d.listApps());
+    if (app) { rememberOpen(app.nome); return say(`Sim, o ${app.nome} está instalado neste computador. Para abrir, diga: abre ele.`); }
+    if (r.acao === 'instalado') return say(`Não achei ${capital(r.alvo)} entre os programas instalados.`);
+    return (await d.openUrl(`https://www.google.com/search?${new URLSearchParams({ q: `baixar ${r.alvo} para Windows site oficial` })}`)) ? say(`${capital(r.alvo)} não está instalado. Abri a busca: baixe pelo site oficial, porque anúncios costumam vir antes.`) : say('Não consegui abrir o navegador.', 'error');
+  }
+  // Tem o programa instalado: ele ganha do site, a não ser que a pessoa diga "site"
+  if (r.tipo === 'site' && !r.claro && !/^(google|drive|google drive|gmail)$/.test(r.alvo)) {
+    const app = (await Promise.resolve(d.listApps()).catch(() => [])).find((a) => normalize(a.nome) === r.alvo);
+    if (app && await d.launchApp(app)) return say(`Abri o ${app.nome}.`);
+  }
   if (r.tipo === 'site') return (await d.openUrl(r.url)) ? say(`Abri o ${capital(r.alvo)}.`) : say('Não consegui abrir o navegador.', 'error');
 
   if (r.acao === 'fechar') {

@@ -40,3 +40,28 @@ export async function saveEvent(url, titulo, { open = openWeb, find = findBrowse
   }
   return { estado };
 }
+
+const ERASE = `${CODE}
+try {
+$data=[regex]::Escape($o.data); $nome='(^|, )' + [regex]::Escape($o.titulo) + '(,|$)';
+function Meus { @($c::All(0) | Where-Object { $_.nome -match $data -and $_.nome -cmatch $nome -and $_.r.r -gt $_.r.l }) }
+$ok=$false; for ($i=0; $i -lt 30 -and !$ok; $i++) { Start-Sleep -Milliseconds 400; if ($c::Find($o.processo,'Chrome_WidgetWin_1')) { $ok=$c::Title() -match 'Google (Agenda|Calendar)' } }
+if (!$ok) { Sair 'nao-abriu' }; if (!$c::Front()) { Sair 'foco' }; $c::Wake();
+$a=@(); for ($i=0; $i -lt 20 -and !$a; $i++) { if ($i) { Start-Sleep -Milliseconds 400 }; $a=Meus }
+if (!$a) { Sair 'nao-achou' }; if ($a.Count -gt 1) { Sair 'repetido' }
+[void]$c::Press($a[0]); $x=$c::Wait(0,'^(Excluir evento|Delete event)$',-99999,8000); if (!$x) { Sair 'sem-botao' }
+if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }
+[void]$c::Press($x); for ($i=0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 400; if (!(Meus)) { Sair 'ok' } }; Sair 'nao-apagou'
+} catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
+
+const erase = async (request) => JSON.parse(await powershell(ERASE, { JARVIS_CONVERSA: JSON.stringify(request) }, 45000)).estado;
+
+/** Exclui pela página do dia. O Google guarda na lixeira da agenda por 30 dias. @returns {Promise<string>} */
+export async function deleteEvent({ titulo, inicio }, { open = openWeb, run = erase, config = readVoiceConfig, ensaio = false } = {}) {
+  const { navegadorAgenda, navegador } = config();
+  const id = [navegadorAgenda, navegador, 'chrome'].find((x) => PROCESS[x]);
+  const d = new Date(inicio);
+  if (!(await open(`https://calendar.google.com/calendar/r/day/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`, { navegador: id }))) return 'sem-navegador';
+  const data = d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  try { return await run({ processo: PROCESS[id], titulo, data, ensaio }); } catch { return 'erro'; }
+}

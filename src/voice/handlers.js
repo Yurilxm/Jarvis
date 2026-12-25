@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { confirm } from "@inquirer/prompts";
-import { matchIntent, normalize, stripPoliteness, stripWakeWord, tokenize } from "./intentMatcher.js";
+import { correctMishearing, matchIntent, normalize, stripPoliteness, stripWakeWord, tokenize } from "./intentMatcher.js";
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from "./intents.js";
 import { getVoiceConfigPath, readRuntimeVoiceConfig } from "./config.js";
 import { speakTextControllable } from "./sound.js";
@@ -23,6 +23,8 @@ import { pcRequest } from "../pc/requests.js";
 import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
+import { calendarCorrection } from '../pc/calendar.js';
+import { noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineRequest, routineSteps } from "./routines.js";
 import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
@@ -153,7 +155,7 @@ export function workspaceProjects(now = Date.now()) {
 function inProject(match, project) {
   if (match.argv[0].startsWith("__")) return { ...match, project };
   const extra = ["--no-sync", ...(match.intent === "check" || match.intent === "context" ? ["--sem-ia"] : [])];
-  return { ...match, project, argv: [...match.argv, ...extra] };
+  return { ...match, project, argv: [...match.argv, ...(match.intent === "auditoria" ? [project.name] : []), ...extra] };
 }
 
 function confirmQuestion(match) {
@@ -495,7 +497,11 @@ function asksPhone(text) {
 const LONG = 12;
 const JIRA_WORDS = /\b(taref\w+|tasks?|jira|issues?|tickets?|cards?|chamados?|sprint|pendenc\w+|pendentes?|(para|a|que) fazer|andamento|atribuid\w+|backlog)\b/;
 /** A IA leu "tudo que eu já trabalhei" numa frase sobre arquivos e escolheu as tarefas. */
-const farFetched = (match, said) => /^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said));
+const farFetched = (match, said) => (/^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said))) || noise(match, said);
+/** Conversa de fundo comprida, sem nenhuma palavra do comando: "além do meu próprio poder reagiu a tempo" não é status. */
+const REPORTS = /^(status|today|history|branch-list|scan|checkup|workspace|profile-show|voice-status|presence)$/;
+const ASKS = /\b(quer\w*|qual|quais|quant\w+|como|mostr\w+|fal[ae]|diz|ver|ve|veja|tenho|tem|lista\w*|roda\w*|abr\w+|resum\w+)\b/;
+const noise = (match, said) => REPORTS.test(match.intent) && tokenize(said).length >= 9 && !JIRA_WORDS.test(normalize(said)) && !ASKS.test(normalize(said).replace(/\bnao tem\b/g, ''));
 
 /** O que sobra de "abre o projeto X", "como está o projeto X", "é o projeto X". */
 const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entrar|sobre|fala|fale|falar|detalhes|resumo|o que e|o que tem|como (esta|ta|anda)|me (fala|conta)( sobre)?|vai|ir)( (para|pra|em|sobre|o|a))?)?$/;
@@ -543,6 +549,13 @@ async function runSteps(steps, opts) {
 }
 
 export async function handleText(text, opts = {}) {
+  const result = await route(text, opts);
+  // Só o que a pessoa disse por inteiro: nem o "sim", nem passos, nem sugestões da IA
+  if (!opts.single && !opts.fromAI && !opts.confirmed && !opts.mailRequest) watchPhrase(text, result.action);
+  return result;
+}
+
+async function route(text, opts) {
   if (opts.mailRequest) return executeIntent({ intent: "email-lixeira", argv: ["__mail__", "lixeira"], request: opts.mailRequest, description: "Pedido sobre e-mail" }, opts);
   if (opts.confirmed) {
     const { depois, daIA, ...accepted } = opts.confirmed;
@@ -550,6 +563,8 @@ export async function handleText(text, opts = {}) {
     return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA }) : result;
   }
   // "É Fellipe com dois L": corrige a pergunta em aberto em vez de virar outro assunto
+  const event = opts.pending?.local?.tipo === "agenda" ? calendarCorrection(text, opts.pending.local.pedido) : null;
+  if (event) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: event } }, opts);
   const fixed = opts.pending?.local?.tipo === "conversa" ? chatCorrection(text, opts.pending.local.pedido) : null;
   if (fixed?.mesmo) return { action: "confirm", question: opts.pending.pergunta, match: opts.pending };
   if (fixed) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: fixed.pedido } }, opts);
@@ -596,7 +611,7 @@ export async function handleText(text, opts = {}) {
   const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
   // "Abre o painel" e outras frases prontas ganham de um programa de nome parecido
   const pc = asked && (!/^(abrir|fechar)$/.test(asked.acao) || !match.intent || match.matchedBy !== "phrase" || asked.claro) ? asked : null;
-  const mail = explained || extension || phone || site || pc || panel || local ? null : mailRequest(text, { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
+  const mail = explained || extension || phone || site || pc || panel || local ? null : mailRequest(correctMishearing(text), { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
   if (explained) match = { intent: "explain", argv: ["__explain__", explained.speech], confidence: "high", matchedBy: "phrase", description: "Explica comandos do Jarvis" };
   else if (extension) match = { intent: extension, argv: ["__system__", extension], confidence: "high", matchedBy: "phrase", description: "Extensão do Thunderbird" };
   else if (phone) match = matchIntent("conecta meu celular");
@@ -638,6 +653,7 @@ export async function handleText(text, opts = {}) {
     if (reply?.answer) {
       info("Jarvis (IA): " + reply.answer);
       if (reply.provider) dim("[voz] Respondido por: " + reply.provider);
+      if (/\b(nao (tenho|posso|consigo) (acesso|um comando|como|fazer|realizar|executar|abrir|enviar|apagar)|nao e possivel)\b/.test(normalize(reply.answer))) noteFailure(text, "a IA respondeu que não dá");
       await speak(reply.answer, { maxChars: 1000 });
       return { action: "done", intent: "ai-answer" };
     }

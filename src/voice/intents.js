@@ -1228,6 +1228,12 @@ export const SIMPLE_INTENTS = [
     phrases: ['meus projetos', 'listar projetos', 'lista meus projetos', 'quais projetos', 'quais projetos eu tenho', 'ver projetos', 'me mostra os projetos', 'meus repositorios', 'como estao meus projetos', 'projetos com alteracoes', 'ver o workspace', 'mostra o workspace'],
   },
   {
+    id: 'auditoria',
+    argv: ['auditoria'],
+    description: 'Auditoria: testa o Jarvis e mostra o que está quebrado',
+    phrases: ['faz uma auditoria', 'faz a auditoria', 'faz uma auditoria no jarvis', 'faz uma auditoria geral', 'roda a auditoria', 'auditoria', 'auditoria do jarvis', 'procura bugs', 'procura bugs no jarvis', 'verifica se tem bugs', 've se tem bugs', 've o que esta quebrado', 'verifica o que esta quebrado', 'o que esta quebrado', 'testa tudo', 'faz um checkup geral', 'faz um check up geral', 'testa o jarvis', 'se testa', 'faz um teste geral'],
+  },
+  {
     id: 'checkup',
     argv: ['checkup'],
     description: 'Check-up do dia: o que merece atenção',
@@ -1260,7 +1266,7 @@ export const SIMPLE_INTENTS = [
       'olha meus emails',
       'confere meus emails',
       'quais emails eu tenho', 'que emails eu tenho', 'quais sao os meus emails', 'quais os meus emails', 'tem email novo', 'tem algum email novo', 'chegou email', 'chegou algum email',
-      'chegou algum email importante', 'tem email importante', 'emails importantes', 'quais emails importantes', 'quais sao os emails importantes', 'le meus emails', 'le os meus emails',
+      'chegou algum email importante', 'tem email importante', 'email importante', 'emails importantes', 'quais emails importantes', 'quais sao os emails importantes', 'le meus emails', 'le os meus emails',
       'leia meus emails', 'resumo dos emails', 'resumo dos meus emails', 'o que tem no meu email', 'como esta meu email', 'como esta minha caixa de entrada',
     ],
   },

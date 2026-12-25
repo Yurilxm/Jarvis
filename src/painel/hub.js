@@ -43,6 +43,13 @@ export class PanelHub extends EventEmitter {
     return message;
   }
 
+  /** "Limpa a conversa": some daqui e das telas abertas. */
+  clear() {
+    this.messages = [];
+    this.pending = null;
+    this.emit('limpo');
+  }
+
   /** Aviso para o celular, mesmo com o aplicativo fechado. Só na memória. */
   notice(titulo, texto) {
     const last = this.notices.at(-1)?.id ?? 0;

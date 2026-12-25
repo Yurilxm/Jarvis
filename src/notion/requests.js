@@ -1,11 +1,13 @@
+import { launchApp, listApps } from '../pc/apps.js';
 import { rememberOpen } from '../pc/requests.js';
 import { openWeb } from '../pc/web.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { setSubject, subject } from '../pc/subject.js';
 import { soundKey } from '../workspace/mention.js';
 import { connectNotion, createTask, disconnectNotion, hasNotion, listTasks, setDone, taskHome, TOKENS_URL, trashTask } from './client.js';
 
 /** "Coloca comprar café no Notion", "marca a tarefa do site como concluída", "apaga ela". */
-const NAME = '(?:notion|nocion|noshion|nochion|nochon|no tion|noxion|motion|notium)';
+const NAME = '(?:mil ?)?(?:notion|nocion|noshion|nochion|nochon|no tion|noxion|motion|notium)';
 const NOTION = new RegExp(`\\b${NAME}\\b`);
 const RAW = new RegExp(`[\\s,]*(?<!\\p{L})(?:(?:l[áa]|a[íi]|ali)\\s+)?(?:n[oa]|d[oa]|pr[oa]|para o|ao?|o|em)?\\s*(?:(?:meu|minha|seu)\\s+)?(?:(?:lista|tarefas|p[áa]gina|app|aplicativo)\\s+d[eo]\\s+)?${NAME}(?!\\p{L})`, 'giu');
 const OTHER = /\b(jira|github|branch|pull|agenda|calendario|e-?mails?|lembretes?|projetos?|codigo|agente)\b|\b[a-z]{2,6}-?\d{1,6}\b|\btarefa (numero )?\d+\b/;
@@ -30,7 +32,7 @@ const tidy = (s) => {
 
 /** @returns {{ acao: string, texto?: string }|null} */
 export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {}) {
-  const said = stripWakeWord(String(text)).trim();
+  const said = stripWakeWord(String(text)).trim().replace(/^legal(?=\s+(?:o )?(?:meu |mil ?)notion)/iu, 'liga'); // "liga meu Notion"
   const t = normalize(said).replace(/[.!?]+$/, '');
   if (waiting && now - waiting.at < WAIT_MS) {
     const { pedido, opcoes } = waiting;
@@ -40,7 +42,8 @@ export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {
     if (picked) return { ...pedido, tarefa: picked };
   }
   const named = NOTION.test(t);
-  const close = now - recent.at < RECENT_MS;
+  const close = now - recent.at < RECENT_MS && (subject(now)?.nome ?? 'notion') === 'notion'; // "apaga ela" pode ser da agenda
+  if (/\b(instalad\w+|baixad\w+|baix(ar|a|ei)|instal(ar|a|ei)|download|desktop)\b/.test(t)) return null; // é o programa
   if (/\bnao (quero|precisa|apaga|marca|cria)\b/.test(t) || (!named && OTHER.test(t))) return null;
   const rest = said.replace(new RegExp(RAW.source, RAW.flags), ' ').replace(/\s+/g, ' ').trim();
   const about = named || (linked() && (/\btarefas?\b/.test(t) || close));
@@ -60,7 +63,7 @@ export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {
   if (trash && (named || /\btarefa\b/.test(t) || /\b(ela|ele|essa|esse)\b/.test(t))) return { acao: 'apagar', texto: tidy(trash[1]) };
   const create = rest.match(new RegExp(`(?<!\\p{L})(?:cri|adicion|acrescent|coloc|bot[ae]|anot|escrev|inclu|registr|p[õo]e|salv|marc)\\p{L}*\\s+(.+)$`, 'iu'));
   if (create && (named || /\b(tarefa)\b/.test(t))) { const texto = tidy(create[1]); return texto ? { acao: 'criar', texto } : { acao: 'criar' }; }
-  if (named && /\b(abr\w+|entr\w+|mostr\w+ o)\b/.test(t) && !/\b(tarefas?|tenho|falta)\b/.test(t)) return { acao: 'abrir' };
+  if (named && /\b(abr\w+|entr\w+|mostr\w+ o)\b/.test(t) && !/\b(tarefas?|tenho|falta)\b/.test(t)) return { acao: 'abrir', ...(/\b(site|internet|navegador|web)\b/.test(t) ? { site: true } : {}) };
   if ((named && /\b(tarefas?|lista|tenho|falta|pendente|le|leia|ler|mostra|quais|o que|ver)\b/.test(t)) || (linked() && close && /\b(quais|minhas|lista\w*|falta\w*) .*\btarefas?\b/.test(t))) return { acao: 'listar', ...(/\b(conclu\w+|feitas?|prontas?)\b/.test(t) ? { feitas: true } : {}) };
   if (named && /\b(consegue|acess\w+|tem acesso|pode|verific\w+|funciona\w*|esta ligado)\b/.test(t)) return { acao: 'situacao' };
   return named && t.split(' ').length <= 3 ? { acao: 'abrir' } : null;
@@ -79,10 +82,11 @@ export function findTasks(list, said) {
 }
 
 export const HOW_TO = 'Falta ligar o Notion uma vez só. Abri a página de tokens: entre na sua conta, clique em New token, marque Notion API, crie e copie. Depois diga: liga o meu Notion. Esse token dá acesso às suas páginas, então não mande para ninguém.';
+const installed = async () => (process.platform === 'win32' ? (await listApps().catch(() => [])).find((a) => normalize(a.nome) === 'notion') : null);
 const PRONOUN = /^(ela|ele|essa|esse|isso|a ultima|esta|este)?$/;
 
 /** @returns {Promise<{ fala: string }|{ pergunta: string, pedido: object }>} */
-export async function runNotion(r, { confirmed = false, open = openWeb, api = { hasNotion, connectNotion, disconnectNotion, listTasks, taskHome, createTask, setDone, trashTask }, now = Date.now } = {}) {
+export async function runNotion(r, { confirmed = false, open = openWeb, program = installed, launch = launchApp, api = { hasNotion, connectNotion, disconnectNotion, listTasks, taskHome, createTask, setDone, trashTask }, now = Date.now } = {}) {
   waiting = null;
   rememberOpen('Notion');
   if (r.acao === 'desistir') return { fala: 'Tudo bem, não mexi em nada.' };
@@ -91,9 +95,14 @@ export async function runNotion(r, { confirmed = false, open = openWeb, api = { 
     if (await api.connectNotion()) { recent = { at: now() }; return { fala: 'Notion ligado. Pergunte: quais são minhas tarefas no Notion?' }; }
     if (api.hasNotion()) return { fala: 'O seu Notion já está ligado. Pergunte: quais são minhas tarefas no Notion?' };
   }
-  if (r.acao === 'abrir') return { fala: (await open('https://www.notion.so/')) ? 'Abri o Notion.' : 'Não consegui abrir o navegador.' };
+  if (r.acao === 'abrir') {
+    const app = r.site ? null : await program();
+    if (app && await launch(app)) return { fala: 'Abri o Notion.' };
+    return { fala: (await open('https://www.notion.so/')) ? 'Abri o Notion no navegador.' : 'Não consegui abrir o navegador.' };
+  }
   if (!api.hasNotion()) { await open(TOKENS_URL); return { fala: HOW_TO }; }
   recent = { ...recent, at: now() };
+  setSubject('notion', undefined, now());
   if (r.acao === 'situacao') return { fala: 'Sim, o seu Notion está ligado. Eu leio, crio, marco como concluída e apago tarefas.' };
 
   if (r.acao === 'listar') {

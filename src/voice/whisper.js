@@ -158,6 +158,8 @@ export function parseWhisperOutput(raw) {
 const HALLUCINATIONS = [
   /^legendas? (pela|por|da) /i,
   /amara\.org/i,
+  /^a cidade no brasil[.!]*$/i,
+  /^(legendas?|tradu[çc][ãa]o|transcri[çc][ãa]o)( e \p{L}+)?( por)?:? \p{Lu}[\p{L} ]{2,40}$/u,
   /^(muito )?obrigad[oa] por assistir/i,
   /^inscreva-se/i,
   /^(e aí,? )?até a próxima[.!]*$/i,

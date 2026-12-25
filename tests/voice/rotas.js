@@ -5,6 +5,22 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // reais, 24/12: apagar e avisar da agenda, Notion instalado, conversa e mensagem agendada
+  ['agenda:apagar', 'Eu quero que você apague o tenho que ir a consulta do dentista amanhã.', 'Eu quero que você exclua o compromisso da agenda de amanhã.', 'desmarca a reunião de sexta'],
+  ['agenda:avisar', 'O aviso de 6 horas da manhã é para a minha agenda de dia 25.', 'me avisa uma hora antes da consulta'],
+  ['agenda:agendar', 'Eu quero que você escreva para amanhã, dia 25, que é Natal, lá na minha agenda.'],
+  ['pc:instalado', 'Você consegue checar se nesse PC aqui eu tenho já o Notion desktop baixado?', 'o Spotify está instalado?'],
+  ['pc:baixar', 'Eu quero baixar o Notion pro computador.'],
+  ['notion:ligar', 'Legal Milnotion.', 'Liga Milnotion.'],
+  ['notion:abrir', 'Abre o meu Notion, por favor.'],
+  ['limpar:limpar', 'Você consegue limpar nosso chat aqui, nossa conversa?', 'Como que eu fecho essa sessão aqui e abro outra?', 'abre uma nova conversa'],
+  ['conversa:whatsapp:como-agendar', 'Você consegue agendar para enviar uma mensagem específica para mim no WhatsApp para uma certa pessoa?'],
+  ['conversa:whatsapp:agendadas', 'quais são as mensagens agendadas?'],
+  ['conversa:whatsapp:desmarcar', 'cancela a mensagem agendada'],
+  ['conversa:whatsapp:enviar', 'agenda uma mensagem no WhatsApp para a Ana amanhã às 9 dizendo bom dia'],
+  ['email-list', 'Me mostra esses dois e meio importante aí que acabou de chegar.'],
+  ['cancel', 'Deixe ligar.', 'Jarvis, deixa eu ligar.', 'Javes, desliga.'],
+  ['lembrete:criar', 'me avisa às 6 da manhã de tomar o remédio'],
   ['conversa:whatsapp:enviar', 'Entra no meu WhatsApp e entra na conversa com o Felipe e coloca OK pra ele.', 'Na minha conversa com o Felipe no WhatsApp, escreva e envie a mensagem pra ele escrito OK', 'manda mensagem pro Felipe no WhatsApp dizendo que já chego', 'manda uma mensagem para a Ana Paula: chego em 10 minutos', 'manda um oi pra Bia no zap'],
   // reais: caíam na IA, que dizia não ter acesso
   ['conversa:whatsapp:enviar', "Entra na conversa do Felipe e escreve assim para mim: 'Eu sou Jarvis, testando'", "está vendo esse 'norte zx'? mande um 'oi' para ele"],

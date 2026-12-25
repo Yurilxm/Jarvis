@@ -23,6 +23,9 @@ export function listReminders() {
 }
 const save = (list) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list), { encoding: 'utf-8', mode: 0o600 }); };
 
+/** "Me avisa 6 horas da manhã", "o aviso de seis horas da manhã" → "às 6 da manhã". */
+export const spokenHour = (said) => String(said).replace(/(?<!\p{L})(?:(?:de|umas|para as|pras|[àa]s|[àa]|l[áa] pelas)\s+)?(\d{1,2}|\p{L}+)\s+horas?(\s+e\s+(?:meia|\d{1,2}|\p{L}+))?\s+(da\s+(?:manh[ãa]|tarde|noite))(?!\p{L})/giu, (all, h, half, part) => (/^\d+$/.test(h) || WORDS[normalize(h)] ? `às ${h}${half ?? ' horas'} ${part}` : all));
+
 /** "Às 15h30", "às nove da manhã". @returns {{ hora: number, minuto: number, vago: boolean }|null} */
 export function timeOf(t) {
   const clock = t.match(new RegExp(`\\b(?:as|a|para as|pras) ${NUM}(?:(?::| ?h ?)(\\d{2})| ?h\\b| horas?| e (meia|${Object.keys(WORDS).join('|')}|\\d{1,2}))?(?: da (manha|tarde|noite))?\\b`));
@@ -36,7 +39,7 @@ export function timeOf(t) {
 
 const MORNING = 9; // "me lembra dia 25", sem hora
 
-function when(t, now) {
+export function when(t, now) {
   if (/\bmeia hora\b/.test(t) && !/\be meia hora\b/.test(t)) return now + 30 * 6e4;
   const rel = t.match(new RegExp(`\\b(?:em|daqui a?|de|por|daqui) ${NUM} (segundo|minuto|hora|dia)s?( e meia)?\\b`));
   if (rel) return now + num(rel[1]) * UNIT[rel[2]] + (rel[3] ? UNIT[rel[2]] / 2 : 0);
@@ -56,6 +59,7 @@ function at(now, hour, minute, guess) {
 
 /** @returns {{ acao: 'criar'|'listar'|'cancelar'|'quando', em?: number, texto?: string }|null} */
 export function reminderRequest(text, now = Date.now()) {
+  text = spokenHour(text);
   const t = normalize(text);
   const noun = /\b(lembretes?|timers?|temporizador|cronometro|alarmes?|despertador)\b/;
   if (noun.test(t) && /\b(cancel\w+|apag\w+|tir\w+|exclu\w+|remov\w+|deslig\w+)\b/.test(t)) return { acao: 'cancelar' };

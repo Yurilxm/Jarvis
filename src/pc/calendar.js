@@ -1,10 +1,12 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { dateOf, without } from './dates.js';
-import { connectCalendar, disconnectCalendar, hasCalendar, HOW_TO, tellAgenda } from './calendar-read.js';
-import { timeOf } from './reminders.js';
+import { connectCalendar, disconnectCalendar, hasCalendar, HOW_TO, readEvents, repeats, tellAgenda } from './calendar-read.js';
+import { spokenHour, timeOf } from './reminders.js';
+import { setSubject, subject } from './subject.js';
+import { soundKey } from '../workspace/mention.js';
 import { readVoiceConfig } from '../voice/config.js';
-import { rememberEvent } from './calendar-watch.js';
-import { saveEvent } from './calendar-write.js';
+import { forgetEvent, rememberEvent, setNotice, withOwn } from './calendar-watch.js';
+import { deleteEvent, saveEvent } from './calendar-write.js';
 import { openWeb } from './web.js';
 
 /**
@@ -12,8 +14,13 @@ import { openWeb } from './web.js';
  * no navegador da pessoa, pergunta e, com o "sim", aperta Salvar.
  */
 const PLACE = /\b(calendario|agenda)\b/;
-const CREATE = /\b(acrescent\w+|adicion\w+|coloc\w+|bot[ae]\w*|marc\w+|cri[ae]\w*|agend(a|ar|e)|po[er]\w*|anot\w+|inclu\w+|registr\w+)\b/;
+const CREATE = /\b(acrescent\w+|adicion\w+|coloc\w+|bot[ae]\w*|marc\w+|cri[ae]\w*|agend(a|ar|e)|po[er]\w*|anot\w+|inclu\w+|registr\w+|escrev\w+)\b/;
 const EVENT = /\b(reuniao|consulta|compromisso|evento|encontro|entrevista|aniversario|prova|dentista|medico|viagem)\b/;
+const ERASES = /\b(apag|exclu|delet|cancel|remov|desmarc|elimin|tir[ae])\w*/;
+const HINT = /\b(compromissos?|eventos?|consulta|reuniao|encontro|entrevista|aniversario|viagem|dentista|medico|prova)\b/;
+/** Não ajuda a achar o compromisso. */
+const EMPTY = /^(\w{1,2}|quero|queria|voce|que|para|pra|por|favor|meu|minha|uma|esse|essa|isso|dela|dele|ela|ele|esta|este|tenho|tem|agenda|calendario|google|compromissos?|eventos?|amanha|hoje|dia|feira|jarvis|pode|consegue|entao|agora|tudo|bem|sim|nao|mim|la|ali|esta|lembrete|marcad\w+|apag\w*|exclu\w*|delet\w*|cancel\w*|remov\w*|desmarc\w*|elimin\w*|tir[ae]\w*)$/;
+let waiting = null;
 const HOME = 'https://calendar.google.com/calendar/r';
 const SETTINGS = 'https://calendar.google.com/calendar/r/settings';
 
@@ -44,11 +51,56 @@ function askRequest(t, now) {
   return { acao: 'ler', de: when.getTime(), ate: later(when, 1), quando };
 }
 
+const names = (day, t) => t.replace(day?.trecho ?? /$^/, ' ').split(' ').filter((w) => w && !EMPTY.test(w));
+
+/** "Apaga a consulta de amanhã", "me avisa às 6 da manhã": mexe em um que já existe. */
+function changeRequest(t, now) {
+  const about = subject(now)?.nome === 'agenda';
+  const day = dateOf(t, now);
+  const span = day ? { de: day.data.getTime(), ate: later(day.data, 1) } : {};
+  if (/\b(lembretes?|alarmes?|timers?|tarefas?|mensagem|notion|branch|arquivos?|pastas?)\b/.test(t)) return null;
+  if (ERASES.test(t) && (PLACE.test(t) || HINT.test(t) || about)) {
+    const palavras = names(day, t);
+    // Sem falar da agenda, só o que combina com o assunto: "apaga ela"
+    if (!PLACE.test(t) && !HINT.test(t) && (palavras.length || !/\b(apag|exclu|delet|remov|tir[ae])\w*/.test(t))) return null; // só "cancela" é desistir
+    return { acao: 'apagar', palavras, ...span };
+  }
+  const before = t.match(/\b(\d{1,3}|um|uma|dois|duas|cinco|dez|quinze|vinte|trinta|meia) ?(minutos?|horas?)( e meia)? antes\b/);
+  const hour = timeOf(t);
+  if (/\b(avis\w*|lembr\w*)\b/.test(t) && (before || hour) && (about || PLACE.test(t) || HINT.test(t)) && !/\b(de|que|pra|para) (eu )?(?!vir\b)\w{2,}(ar|er|ir)\b/.test(t.replace(/\b(eu )?tenho que \w+/g, ''))) {
+    const minutes = before && (before[1] === 'meia' ? 30 : Number({ um: 1, uma: 1, dois: 2, duas: 2, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30 }[before[1]] ?? before[1]) * (before[2].startsWith('hora') ? 60 : 1) + (before[3] ? 30 : 0));
+    return { acao: 'avisar', palavras: names(day, t).filter((w) => HINT.test(w)), ...span, ...(before ? { antes: minutes } : { hora: hour.hora, minuto: hour.minuto }) };
+  }
+  return null;
+}
+
+/** "Às três da tarde", "não, dia 26", enquanto a pergunta está aberta. @returns {object|null} o pedido corrigido */
+export function calendarCorrection(text, pedido, now = Date.now()) {
+  const t = normalize(stripWakeWord(spokenHour(text)));
+  if (pedido.acao !== 'agendar' || t.split(' ').length > 8 || ERASES.test(t)) return null;
+  const day = dateOf(t, now)?.data;
+  const hour = timeOf(t);
+  if (!day && !hour) return null;
+  const d = new Date(pedido.inicio);
+  if (day) d.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+  if (hour) d.setHours(hour.hora, hour.minuto);
+  return { ...pedido, inicio: d.getTime(), diaTodo: pedido.diaTodo && !hour };
+}
+
 /** @returns {{ acao: 'ler'|'ligar'|'desligar'|'agendar'|'agendar-falta'|'agenda', titulo?: string, inicio?: number, diaTodo?: boolean }|null} */
 export function calendarRequest(text, now = Date.now()) {
-  const said = stripWakeWord(String(text));
+  const said = stripWakeWord(spokenHour(text));
   const t = normalize(said);
+  if (waiting && now - waiting.at < 6e4) {
+    const { pedido, opcoes } = waiting;
+    waiting = null;
+    const order = t.match(/^(?:e |o |a )*(primeir|segund|terceir|quart|ultim)[oa]\b/)?.[1];
+    const picked = order ? opcoes.at({ primeir: 0, segund: 1, terceir: 2, quart: 3, ultim: -1 }[order]) : t.split(' ').length <= 8 ? matching(opcoes, names(null, t), true)[0] : null;
+    if (picked) return { ...pedido, evento: picked };
+  }
   if (/\bnao (quero|precisa|marca|agenda|coloca)\b/.test(t) || /\b(projetos?|codigo|jira|celular|telefone|emails?|app|aplicativo|maia|telefonica)\b/.test(t)) return null;
+  const change = changeRequest(t, now);
+  if (change) return change;
   // "Agenda uma reunião", "marca uma consulta": o verbo já diz onde
   const schedules = /^(?:\w+ ){0,5}(agend(a|ar|e)|marc(a|ar|que)) (um|uma|o|a|minha|meu) /.test(t) && EVENT.test(t);
   const verb = t.replace(/\b(n?[oa]|minha|sua|meu|seu|para a) (google )?agenda\b/g, ' ');
@@ -65,12 +117,14 @@ export function calendarRequest(text, now = Date.now()) {
     .replace(/(?:^|\s)(?:l[áa] |ali |a[íi] )?(?:(?:n|d)?[oa]|para [oa]|pr[oa]|em)?\s*(?:meu |minha |seu |sua )?(?:calend[áa]rio|google agenda)(?: do google)?/giu, ' ')
     .replace(/(?:^|\s)(?:l[áa] |ali |a[íi] )?(?:n[oa]|para a|pra)\s+(?:minha |sua )?agenda(?: do google)?/giu, ' ')
     .replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
-  title = title.match(/(?<!\p{L})(?:acrescent|adicion|coloc|bot|marc|cri|agend|p[õo]e|anot|inclu|registr)\p{L}*\s+(.*)$/iu)?.[1] ?? title;
+  title = title.match(/(?<!\p{L})(?:acrescent|adicion|coloc|bot|marc|cri|agend|p[õo]e|anot|inclu|registr|escrev)\p{L}*\s+(.*)$/iu)?.[1] ?? title;
   for (let before = ''; before !== title;) {
     before = title;
-    title = title.replace(/^[\s,:;.-]+/, '').replace(/^(?:um|uma|o|a|os|as|l[áa]|a[íi]|pra mim|para mim|lembrete|evento|compromisso|anota[çc][ãa]o|que|de|do|da|para|pra|[ée]|vai ser|ser[áa]|dizendo|chamad[oa]|com o nome)(?=[\s,:]|$)\s*/iu, '')
+    title = title.replace(/^[\s,:;.-]+/, '').replace(/[\s,:;.-]+$/, '').replace(/^dia \d{1,2}(?=[\s,])/iu, '').replace(/^(?:um|uma|o|a|os|as|l[áa]|a[íi]|pra mim|para mim|lembrete|evento|compromisso|anota[çc][ãa]o|que|de|do|da|para|pra|[ée]|vai ser|ser[áa]|dizendo|chamad[oa]|com o nome)(?=[\s,:]|$)\s*/iu, '')
       .replace(/[\s,;:]+(?:para mim|pra mim|por favor|a[íi]|l[áa]|que|[ée]|em|no|na|dia|para|pra)$/iu, '').trim();
   }
+  // "Eu tenho que ir em uma consulta" → "Consulta"
+  title = title.replace(/^(?:eu )?(?:tenho|preciso|vou)(?: que| de)?(?: ir)?(?: (?:em|n[oa]|[àa]o?|para))?(?: (?:uma?|o|a))?\s+(?=\p{L}{3})/iu, '');
   title = title.replace(/^./, (c) => c.toUpperCase()).slice(0, 120);
   if (!day || title.length < 2) return { acao: 'agendar-falta', ...(title.length > 1 ? { titulo: title } : {}) };
   const inicio = new Date(day.data);
@@ -93,14 +147,65 @@ export function eventUrl({ titulo, inicio, diaTodo }) {
 /** No navegador em que a conta do Google está aberta. */
 const openAgenda = (url) => { const { navegadorAgenda } = readVoiceConfig(); return openWeb(url, navegadorAgenda ? { navegador: navegadorAgenda } : {}); };
 
+const heard = (s) => normalize(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2).map((w) => soundKey(w) || w);
+function matching(list, palavras, strict = false) {
+  const want = heard(palavras.join(' '));
+  if (!want.length) return strict ? [] : list;
+  const scored = list.map((e) => { const have = heard(e.titulo); return { e, s: want.filter((w) => have.includes(w)).length / want.length }; }).filter(({ s }) => s >= 0.5);
+  const best = Math.max(0, ...scored.map(({ s }) => s));
+  return scored.filter(({ s }) => s === best).map(({ e }) => e);
+}
+const dated = (e) => `${new Date(e.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${e.diaTodo ? '' : `, às ${two(new Date(e.inicio).getHours())}:${two(new Date(e.inicio).getMinutes())}`}`;
+const EDIT_PROBLEM = {
+  'nao-achou': 'Abri o dia na agenda, mas não achei esse compromisso lá. Não apaguei nada.',
+  repetido: 'Há mais de um compromisso igual nesse dia. Para não errar, apague o certo na página que abri.',
+  'sem-botao': 'Abri o compromisso, mas ele não tem a opção de excluir. Pode ser um convite ou uma agenda de outra pessoa.',
+  'nao-apagou': 'Cliquei em excluir, mas ele ainda aparece. Veja na página se o Google está perguntando algo.',
+  foco: 'Outra janela ficou na frente do navegador, então parei. Peça de novo sem mexer no computador.',
+};
 const PROBLEM = {
   'sem-conta': 'Nenhum navegador deste computador está com a sua conta do Google aberta. Entre nela uma vez e peça de novo.',
   'sem-navegador': 'Não achei um navegador em que eu consiga salvar.',
   'nao-abriu': 'A página da agenda demorou demais. Não salvei nada. Tente de novo.',
 };
 /** @returns {Promise<string|{ pergunta: string }>} a resposta */
-export async function runCalendar(r, { confirmed = false, linked = hasCalendar, save = saveEvent, remember = rememberEvent, open = openAgenda, connect = connectCalendar, tell = tellAgenda } = {}) {
+export async function runCalendar(r, { confirmed = false, linked = hasCalendar, save = saveEvent, remember = rememberEvent, events = readEvents, erase = deleteEvent, now = Date.now(), open = openAgenda, connect = connectCalendar, tell = tellAgenda } = {}) {
   if (r.acao === 'ler') return tell(r);
+  if (r.acao === 'apagar' || r.acao === 'avisar') {
+    let e = r.evento;
+    if (!e) {
+      const talked = subject(now)?.nome === 'agenda' ? subject(now).dados : null;
+      if (!r.palavras.length && talked && !r.de) e = talked;
+      else {
+        const [de, ate] = [r.de ?? midnight(now).getTime(), r.ate ?? now + 90 * DAY];
+        const list = withOwn((await events(de, ate)) ?? [], de, ate, now).sort((a, b) => a.inicio - b.inicio);
+        // Se nada combina com as palavras mas o dia só tem um, é dele que se fala: a pergunta confirma
+        const found = matching(list, r.palavras);
+        const hits = !found.length && r.de && list.length === 1 ? list : found;
+        if (!hits.length) return linked() ? `Não achei esse compromisso na sua agenda${r.de ? ' nesse dia' : ' nos próximos três meses'}.` : HOW_TO;
+        if (hits.length > 1) {
+          waiting = { at: now, pedido: r, opcoes: hits.slice(0, 4) };
+          return `Achei ${hits.length}: ${hits.slice(0, 4).map((x) => `${x.titulo}, ${dated(x)}`).join('; ')}. Qual deles?`;
+        }
+        [e] = hits;
+      }
+    }
+    setSubject('agenda', e, now);
+    if (r.acao === 'avisar') {
+      const at = r.antes ? e.inicio - r.antes * 6e4 : new Date(e.inicio).setHours(r.hora, r.minuto);
+      const hour = `às ${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
+      if (at <= now) return `Esse horário já passou. O compromisso é ${dated(e)}.`;
+      setNotice(e, at);
+      return `Certo, aviso ${new Date(at).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}, ${hour}: ${e.titulo}.`;
+    }
+    if (repeats(e)) { await open(HOME); return `${e.titulo} se repete em vários dias. Abri a agenda para você escolher se apaga só um ou todos.`; }
+    if (!confirmed) return { pergunta: `Apago “${e.titulo}”, ${dated(e)}, da sua agenda?`, pedido: { ...r, evento: { titulo: e.titulo, inicio: e.inicio, diaTodo: e.diaTodo } } };
+    const estado = await erase(e);
+    if (estado !== 'ok') return EDIT_PROBLEM[estado] ?? 'Não consegui apagar pela página da agenda. Ela está aberta: apague por lá.';
+    forgetEvent(e);
+    setSubject('agenda', undefined, now);
+    return `Apaguei da sua agenda: ${e.titulo}. Se quiser de volta, ele fica 30 dias na lixeira do Google Agenda.`;
+  }
   if (r.acao === 'desligar') return disconnectCalendar() ? 'Pronto, não leio mais a sua agenda e apaguei o endereço deste computador.' : 'Eu já não estava lendo a sua agenda.';
   if (r.acao === 'ligar') {
     if (await connect()) return 'Agenda ligada. Pergunte, por exemplo: o que eu tenho amanhã?';
@@ -112,10 +217,11 @@ export async function runCalendar(r, { confirmed = false, linked = hasCalendar, 
   if (r.acao === 'agenda') return (await open(HOME)) ? 'Abri o seu Google Agenda.' : 'Não consegui abrir o navegador.';
   const d = new Date(r.inicio);
   const when = `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${r.diaTodo ? '' : `, às ${two(d.getHours())}:${two(d.getMinutes())}`}`;
-  if (!confirmed) return { pergunta: `Coloco ${r.titulo} na sua agenda, ${when}?` };
+  if (!confirmed) return { pergunta: `Coloco ${r.titulo} na sua agenda, ${when}${r.diaTodo ? ', sem horário' : ''}?` };
   const { estado } = await save(eventUrl(r), r.titulo);
   if (estado === 'ok') {
     remember(r);
+    setSubject('agenda', { titulo: r.titulo, inicio: r.inicio, diaTodo: r.diaTodo }, now);
     return `Salvei na sua agenda: ${r.titulo}, ${when}. ${r.diaTodo ? 'Aviso você nesse dia, às 8 horas.' : 'Aviso você 30 e 5 minutos antes.'}`;
   }
   return PROBLEM[estado] ?? 'Preenchi o compromisso, mas não consegui salvar sozinho. A página está aberta: clique em Salvar.';

@@ -188,6 +188,10 @@ async function main() {
     const { runCheckup } = await import('./commands/checkup.js');
     await runCheckup(process.argv[2] === 'checkup' ? process.argv.slice(3) : []);
   }
+  else if (command === 'auditoria') {
+    const { runAuditoria } = await import('./commands/auditoria.js');
+    await runAuditoria(process.argv[2] === 'auditoria' ? process.argv.slice(3) : []);
+  }
   else if (command === 'projeto') {
     const { runProjeto } = await import('./commands/projeto.js');
     await runProjeto(process.argv[2] === 'projeto' ? process.argv.slice(3) : []);
@@ -432,6 +436,7 @@ function showHelpText() {
       ['jarvis email regras', 'Cria e confere suas regras de classificação'],
       ['jarvis email quarentena', 'Simula tirar o lixo antigo da entrada (--confirmar move, --desfazer devolve)'],
       ['jarvis email watch', 'Avisa quando chega e-mail importante'],
+      ['jarvis auditoria [projeto] [--corrigir]', 'Testa tudo: saúde do Jarvis, frases que falharam, testes e segurança'],
       ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
       ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
