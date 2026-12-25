@@ -16,7 +16,7 @@ import { createTask, taskHome } from '../src/notion/client.js';
 import { notionRequest, runNotion } from '../src/notion/requests.js';
 import { listDevices } from '../src/phone/adb.js';
 import { phoneRequest } from '../src/phone/requests.js';
-import { connectAdb, sendTv } from '../src/tv/control.js';
+import { connectAdb, musicVolume, sendTv } from '../src/tv/control.js';
 import { discover, parseNeighbors } from '../src/tv/discover.js';
 import { runTv, tvRequest } from '../src/tv/requests.js';
 import { isHomeIp, listTvs, saveTv } from '../src/tv/store.js';
@@ -246,4 +246,31 @@ describe('o que falha aparece', () => {
     expect(closestCommand('agnda')).toBe('agenda');
     expect(closestCommand('xyzxyz')).toBeNull();
   });
+});
+
+describe('volume da TV Box', () => {
+  const dump = (n) => `- STREAM_SYSTEM:\n   Max: 7\n   Current: 400 (hdmi): 3\n   Devices: hdmi\n- STREAM_MUSIC:\n   Muted: false\n   Max: 15\n   Current: 2 (speaker): 11, 400 (hdmi): ${n}, 40000000 (default): 11\n   Devices: hdmi\n- STREAM_ALARM:\n   Max: 7`;
+  const box = (sdk) => { let n = 6; return jest.fn(async (a) => { if (a[0] === 'devices') return '192.168.0.9:5555\tdevice\n'; if (a.includes('getprop')) return `${sdk}\n`; if (a.includes('service')) n = Number(a[a.indexOf('service') + 7]); return a.includes('dumpsys') ? dump(n) : ''; }); };
+  const tv = { ip: '192.168.0.9', tipo: 'adb' };
+  const calls = (run, what) => run.mock.calls.map(([a]) => a.join(' ')).filter((c) => c.includes(what));
+  test('lê o volume do vídeo, no aparelho de som em uso', () => { expect(musicVolume(dump(6))).toEqual({ atual: 6, max: 15 }); expect(musicVolume('')).toBeNull(); });
+  test('muda o do vídeo, um pouco por vez, e aceita um número de 0 a 100', async () => {
+    const run = box(25);
+    expect(await sendTv(tv, { tecla: 'mais', vezes: 5 }, { run })).toBe('ok');
+    expect(await sendTv(tv, { valor: 40 }, { run })).toBe('ok');
+    expect(calls(run, 'service call audio').map((c) => c.match(/i32 3 i32 (\d+)/)[1])).toEqual(['8', '6']);
+    expect(calls(run, 'keyevent')).toEqual([]);
+  });
+  test('em outra versão do Android, usa as teclas', async () => {
+    const run = box(30);
+    expect(await sendTv(tv, { tecla: 'menos', vezes: 2 }, { run })).toBe('ok');
+    expect(calls(run, 'keyevent')).toHaveLength(1);
+    expect(await sendTv(tv, { valor: 40 }, { run })).toBe('sem-volume');
+    expect(calls(run, 'service call')).toEqual([]);
+  });
+  test('Netflix de celular na TV Box', async () => {
+    const run = jest.fn(async (a) => (a[0] === 'devices' ? '192.168.0.9:5555\tdevice\n' : a.includes('com.netflix.mediaclient') ? 'Events injected: 1' : 'No activities found'));
+    expect(await sendTv(tv, { app: 'netflix' }, { run })).toBe('ok');
+  });
+  test('"coloca o volume da TV em 40"', () => expect(tvRequest('coloca o volume da TV em 40')).toEqual({ acao: 'volume', valor: 40 }));
 });

@@ -23,6 +23,8 @@ export function tvRequest(text) {
   if (/\b(procur\w+|ach(a|ar|e)|encontr\w+|busc\w+|conect\w+|configur\w+|pare(ia|ar))\b/.test(t)) return { acao: 'procurar' };
   if (/\b(desligu?\w*|apag(a|ar|ue))\b/.test(t)) return key('desligar');
   if (/\b(volume|som)\b/.test(t) || /^(aument|abaix|diminu)\w* (a |o )?(tv|televisao)/.test(t)) {
+    const valor = Number(t.match(/\b(?:em|para|pra|no|a) (\d{1,3})\b/)?.[1] ?? NaN);
+    if (valor >= 0 && valor <= 100) return { acao: 'volume', valor };
     if (/\b(aument\w+|sob(e|ir)|mais)\b/.test(t)) return key('mais', 5);
     if (/\b(abaix\w+|diminu\w+|baix(a|ar|e)|menos)\b/.test(t)) return key('menos', 5);
     if (/\b(tir(a|ar|e)|mudo|cort(a|ar))\b/.test(t)) return key('mudo');
@@ -48,7 +50,7 @@ const STEPS = [
   '3. Volte, abra "Opções do desenvolvedor" e ligue "Depuração USB" e, se houver, "Depuração de rede".',
   '4. Diga ao Jarvis: procura a TV na rede.',
   '5. Na tela da TV, marque "Sempre permitir" e confirme.',
-  'Os sete toques não fizeram nada? O fabricante escondeu essa opção; sem ela o Jarvis não controla o aparelho.',
+  'Os sete toques não fizeram nada? O fabricante escondeu essa opção. Na Play Store da TV Box, o aplicativo Developer Tools pode abrir essa tela.',
   'É Roku? Pule para o passo 4. Samsung e LG ainda não funcionam.',
 ];
 const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
@@ -77,7 +79,10 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
   }
   if (!tv) return { fala: NONE };
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
-  const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : { tecla: r.tecla, vezes: r.vezes });
+  const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes });
+  if (estado === 'sem-volume') return { fala: 'Nessa TV só consigo aumentar e abaixar o volume, sem escolher o número.' };
+  if (estado === 'ok' && r.acao === 'volume') return { fala: `Volume da TV em ${r.valor}.` };
+  if (estado === 'ok' && r.tecla === 'desligar' && tv.tipo === 'adb') return { fala: 'Desliguei a TV Box. Para ligar de novo, talvez precise do controle: dormindo, muitas saem da rede.' };
   if (estado === 'ok') return { fala: r.acao === 'abrir' ? `Abri ${name(r.app)} na TV.` : SAID[r.tecla] };
   if (estado === 'permitir') return { fala: ALLOW };
   if (estado === 'sem-app') return { fala: `Não achei ${name(r.app)} nessa TV.` };

@@ -112,7 +112,7 @@ Com o Tailscale ligado nos dois e o painel aberto, rode `jarvis celular enviar` 
 Em **Ver a tela**, toque em **TV**. Funciona com TV Box Android que aceite depuração pela rede:
 
 1. Na TV Box, abra Configurações, Sobre, e aperte OK sete vezes em **Número da versão**.
-   Se nada acontecer, o fabricante escondeu essa opção. Algumas caixas abrem a mesma tela por um aplicativo de atalhos de configurações; sem ela, o Jarvis não controla a TV Box.
+   Se nada acontecer, o fabricante escondeu essa opção. Em uma HTV H6+, o aplicativo **Developer Tools**, da Play Store, abriu a tela; sem ela, o Jarvis não controla a TV Box.
 2. Volte, entre em **Opções do desenvolvedor** e ligue **Depuração USB** (e **Depuração de rede**, se houver).
 3. Diga ao Jarvis: "procura a TV na rede". Na TV, marque **Sempre permitir** e confirme.
 
