@@ -13,7 +13,8 @@ import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { printBanner, printBox, info, success, warn, dim, blank, chalk } from '../ui.js';
 
 const ANDROID = fileURLToPath(new URL('../../android/', import.meta.url));
-const APK = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+const SEND_MS = 45000;
+export const APK = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 const DEFAULT_PORT = 4747;
 const port = () => readPanelLink()?.port ?? DEFAULT_PORT;
 const USAGE = 'Use: jarvis celular [instalar|enviar|parear|cabo|sem-cabo|tailscale|lista|remover <nome>]';
@@ -80,14 +81,22 @@ async function send(argv) {
   let phones;
   try {
     const { Peer } = JSON.parse(spawnSync(exe, ['status', '--json'], { encoding: 'utf-8', windowsHide: true, timeout: 10000 }).stdout);
-    phones = Object.values(Peer ?? {}).filter((p) => p.OS === 'android').map((p) => p.HostName);
+    phones = Object.values(Peer ?? {}).filter((p) => p.OS === 'android').map((p) => ({ nome: p.HostName, alvo: p.TailscaleIPs?.[0] ?? String(p.DNSName).split('.')[0] })); // o nome do aparelho pode ter espaço
   } catch { throw new Error('O Tailscale não respondeu. Abra o programa e tente de novo.'); }
   if (phones.length !== 1) throw new Error(phones.length ? 'Há mais de um Android no seu Tailscale. Envie o arquivo pelo próprio Tailscale.' : 'Não achei um celular Android no seu Tailscale.');
   if (argv.includes('--gerar') || !fs.existsSync(APK)) await build();
-  info(`Enviando para ${phones[0]}...`);
-  const sent = spawnSync(exe, ['file', 'cp', APK, `${phones[0]}:`], { encoding: 'utf-8', windowsHide: true, timeout: 120000 });
-  if (sent.status !== 0) throw new Error(`O Tailscale não conseguiu enviar: ${String(sent.stderr || 'sem resposta').trim().slice(0, 200)}. Abra o Tailscale no celular e tente de novo.`);
-  success('Enviado. No celular, toque no aviso do Tailscale e depois em Instalar. O Android pode pedir para permitir a instalação uma vez.');
+  const { celularHost } = readVoiceConfig();
+  if (celularHost) {
+    info('No celular, abra o Chrome neste endereço e toque em Baixar (o painel precisa estar aberto no computador):');
+    info(`https://${celularHost}/aplicativo`);
+  }
+  // Pelo Tailscale: no Android só chega se a pasta de recebimento estiver escolhida
+  info(`Também vou tentar enviar para ${phones[0].nome} pelo Tailscale, por até 45 segundos...`);
+  spawnSync(exe, ['ping', '--c', '5', '--timeout', '5s', phones[0].alvo], { windowsHide: true, timeout: 30000 }); // acorda a ligação
+  const sent = spawnSync(exe, ['file', 'cp', APK, `${phones[0].alvo}:`], { encoding: 'utf-8', windowsHide: true, timeout: SEND_MS });
+  if (sent.status === 0) success('Enviado. No celular, toque no aviso do Tailscale e depois em Instalar. O Android pode pedir para permitir a instalação uma vez.');
+  else if (celularHost) info('O celular não recebeu pelo Tailscale. Use o endereço acima.');
+  else throw new Error('O celular não recebeu. Ligue o acesso sem cabo com: jarvis celular tailscale. Depois rode este comando de novo.');
 }
 
 /** Fora de casa ou sem cabo: a rede privada da pessoa. O painel continua só em 127.0.0.1. */

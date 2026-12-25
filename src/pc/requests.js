@@ -4,7 +4,7 @@ import { volumeRequest } from './volume.js';
 /** "Abre o Chrome", "aumenta o volume", "bloqueia o PC": o que fazer no computador. */
 
 const SITES = {
-  youtube: 'https://www.youtube.com', gmail: 'https://mail.google.com', google: 'https://www.google.com', github: 'https://github.com', netflix: 'https://www.netflix.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com',
+  youtube: 'https://www.youtube.com', notion: 'https://www.notion.so', gmail: 'https://mail.google.com', google: 'https://www.google.com', github: 'https://github.com', netflix: 'https://www.netflix.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com',
   twitch: 'https://www.twitch.tv', twitter: 'https://x.com', linkedin: 'https://www.linkedin.com', chatgpt: 'https://chatgpt.com', yahoo: 'https://mail.yahoo.com', drive: 'https://drive.google.com', 'google drive': 'https://drive.google.com', 'whatsapp web': 'https://web.whatsapp.com',
 };
 const COMPUTER = '(?:o |a |meu |esse |este |do |da )*(?:computador|pc|maquina|windows|tela do (?:computador|pc))';
@@ -33,6 +33,8 @@ export function pcRequest(text) {
   const plain = normalize(stripWakeWord(text));
   if (lastOpened() && WRONG_PLACE.test(plain) && /^(nao|era|eu|quero|queria)\b/.test(plain)) return pcRequest(`abre ${lastOpened()}`);
   const t = stripHead(normalize(stripPoliteness(stripWakeWord(text)) || text));
+  // "Verifica para mim e abre ele": o último programa citado
+  if (lastOpened() && /(^|\be )abr\w+ (ele|ela|isso)( (pra|para) mim| ai| la| agora)?$/.test(t)) return pcRequest(`abre ${lastOpened()}`);
   if (/\bnao\b/.test(t)) return null;
 
   if (/\b(musica|video|faixa)\b/.test(t) && t.split(' ').length <= 6) {
@@ -46,6 +48,7 @@ export function pcRequest(text) {
   if (new RegExp(`^(reinicia\\w*) ${COMPUTER}`).test(t)) return { acao: 'reiniciar' };
   if (/^(minimiza\w* (tudo|as janelas|todas)|mostra\w* a area de trabalho)/.test(t)) return { acao: 'minimizar' };
 
+  if (/^((da|de|aperta|faz|usa|manda) )?(um |o )?alt ?(mais )?f ?(4|quatro)\b/.test(t) || /^(fech\w+|encerr\w+) (ess[ae]|est[ae]|a) (janela|programa|tela|aplicativo|jogo)( (aberta|aberto|que (esta|ta) (aberta|aberto|na frente)|da frente|atual))?$/.test(clean(t))) return { acao: 'fechar-frente' };
   const m = t.match(/^(abre|abrir|abra|abri|inicia|iniciar|executa|executar|joga|jogar|entra|entrar|fecha|fechar|feche|encerra|encerrar)\s+(?:(?:n[oa]|em)\s+)?(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas)\s+)*(.+)$/);
   if (!m) return null;
   const closing = /^(fech|encerr)/.test(m[1]);

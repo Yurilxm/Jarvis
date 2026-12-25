@@ -672,8 +672,11 @@ Por voz, no painel ou pelo celular:
 - **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
 - **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
-- **Calendário:** "coloca no calendário dentista dia 3 às 15h" abre o Google Agenda preenchido, e você clica em Salvar. O Jarvis ainda não lê os compromissos.
-- **Print no WhatsApp:** "manda o print no WhatsApp" copia a imagem e abre o aplicativo. Você cola com Ctrl+V e envia.
+- **Agenda:** "coloca dentista na agenda dia 3 às 15h" pergunta e salva no Google Agenda, no navegador em que a sua conta está aberta. O painel avisa 30 e 5 minutos antes e quando aparece um compromisso novo.
+- **Notion:** "liga o meu Notion" abre a página do token (uma vez só). Depois: "quais são minhas tarefas no Notion", "coloca comprar café no Notion", "marca comprar café como concluída no Notion", "apaga comprar café do Notion" (vai para a lixeira do Notion).
+- **Mexer na janela aberta:** "clica em Entrar", "clica no primeiro vídeo", "escreve react no campo de pesquisa", "aperta enter", "rola para baixo", "fecha essa janela". Botão que envia, apaga ou compra pergunta antes.
+- **Corrigir a pesquisa:** "apaga o primeiro Martim e coloca React" refaz a última pesquisa.
+- **Print no WhatsApp:** "tira um print e manda pra Ana no WhatsApp", ou "tira um print do painel e manda pra mim mesmo". Pergunta e envia.
 - **Mensagem e ligação:** "manda OK pro Felipe no WhatsApp", "liga para a Ana no Discord", "abre a conversa com o Felipe". Ele procura a pessoa no programa pelo som do nome ("Felipe" também acha Fellipe), diz o nome completo e o texto, e só envia ou liga depois do seu "sim". Se houver mais de um, pergunta qual. Não mexa no mouse nesse instante: se outra janela entrar na frente, ele para. Ele não lê suas mensagens, mas abrir a conversa a marca como lida.
 - **Trocar a conta do Discord:** "desloga do Discord" abre as configurações, e você clica em Sair. Senha é sempre com você.
 - **Aceitar um acesso:** "aceita o login do Discord" acha o e-mail e abre o botão de confirmar no navegador, depois do seu "sim". Só vale com remetente confirmado e link do mesmo site. Serve para outros serviços.

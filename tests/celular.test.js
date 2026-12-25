@@ -93,9 +93,14 @@ test('código vale uma vez, vence e trava depois de cinco erros', async () => {
 test('sem parear só se vê a tela do código', async () => {
   expect((await call('GET', '/celular')).status).toBe(200);
   for (const route of ['/', '/app.js', '/api/tela', '/api/eventos', '/api/cartao/email']) expect((await call('GET', route)).status).toBe(403);
-  for (const route of ['/api/falar', '/api/ouvir', '/api/confirmar']) expect((await call('POST', route, { body: {} })).status).toBe(403);
+  for (const route of ['/api/falar', '/api/ouvir', '/api/confirmar', '/api/toque']) expect((await call('POST', route, { body: {} })).status).toBe(403);
   expect((await call('POST', '/celular/parear', { body: { codigo: await code() }, origin: 'https://site.com' })).status).toBe(403);
   expect((await call('POST', '/interno/parear', { body: {}, origin: null, token: 'x' })).status).toBe(403);
+});
+
+test('aplicativo: baixa sem parear, mas só pelo endereço da pessoa', async () => {
+  expect((await call('GET', '/aplicativo', { host: 'outro.rede.ts.net' })).status).toBe(403);
+  expect((await call('GET', '/aplicativo')).status).toBe(404);
 });
 
 test('pela rede privada: só o endereço da pessoa, com HTTPS, e nada do que é interno', async () => {

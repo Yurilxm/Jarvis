@@ -84,3 +84,10 @@ describe('check — parseSecretlintOutput', () => {
     expect(JSON.stringify(out)).not.toContain('segredo-bruto');
   });
 });
+
+test('os testes nunca usam a pasta de dados da pessoa', async () => {
+  const { dataPath } = await import('../src/config/paths.js');
+  const os = await import('node:os');
+  expect(dataPath('agenda.json').startsWith(os.homedir() + '/.jarvis-dev')).toBe(false);
+  expect(process.env.JARVIS_DEV_DIR).toMatch(/jarvis-/);
+});

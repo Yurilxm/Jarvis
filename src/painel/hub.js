@@ -171,6 +171,7 @@ export class PanelHub extends EventEmitter {
         onOutput: (command, lines) => this.addOutput(command, lines),
         ...(this.toPhone ? { toPhone: this.toPhone } : {}),
         fromPhone,
+        ...(waiting ? { pending: waiting.match } : {}),
         fromKeyboard: !fromPhone, // o cursor está no próprio painel
         ...(confirmed ? { confirmed } : {}),
         ...(mailRequest ? { mailRequest } : {}),

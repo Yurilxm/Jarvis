@@ -388,7 +388,7 @@ export class VoiceSession {
       }
 
       this.interrupted = false;
-      const result = await this._execute(heard.text, confirmed);
+      const result = await this._execute(heard.text, confirmed, waiting?.match);
       if (!this.running) break;
       // "Antes, vê se já consertaram": respondeu e a pergunta anterior continua valendo
       if (waiting && result.aside && !this.interrupted) {
@@ -546,10 +546,10 @@ export class VoiceSession {
     }
   }
 
-  async _execute(text, confirmed) {
+  async _execute(text, confirmed, pending) {
     try {
       return await this._step("processando", "", (signal) =>
-        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o), ...(confirmed ? { confirmed } : {}) }));
+        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o), ...(confirmed ? { confirmed } : {}), ...(pending ? { pending } : {}) }));
     } catch (err) {
       this.deps.log(`Erro ao executar: ${err.message}`);
       await this.say("Aconteceu um erro ao executar o comando.");

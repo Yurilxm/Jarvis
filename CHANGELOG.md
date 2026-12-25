@@ -10,6 +10,13 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- Google Agenda: o Jarvis salva o compromisso sozinho, depois do "sim", e avisa antes e quando há um novo.
+- Notion: ler, criar, concluir, reabrir e apagar tarefas por voz.
+- "Clica em…", "escreve… no campo…", "aperta enter", "rola para baixo": mexe na janela aberta.
+- Celular: tela do computador quase ao vivo, com botão de falar, resposta embaixo e toque que vale como mouse.
+- Celular: o aplicativo pode ser baixado do próprio computador em `/aplicativo`, sem cabo.
+- Discord: acha a pessoa na lista, liga, envia e sai da conta, com confirmação.
+- WhatsApp e Discord: enviar print da tela ou só do painel, com confirmação.
 - Voz natural offline com 10 opções (`jarvis voz --voz-natural`), no computador e no celular.
 - WhatsApp e Discord: mandar mensagem, ligar e abrir conversa, sempre com confirmação.
 - "Aceita o login do Discord": abre o link de confirmação do e-mail, se for mesmo do site.
@@ -23,6 +30,11 @@
 - Voz: ler o volume, somar ou tirar um valor exato, preencher o Google Agenda, lembrete com data ("dia 25", "sexta") e print pronto para colar no WhatsApp.
 
 ### Corrigido
+- Fechar jogos como o Valorant, e avisar quando a janela continua aberta.
+- Dividir a tela movia a janela errada quando o painel estava aberto.
+- Corrigir o nome no meio da pergunta ("é com dois L") fazia o Jarvis esquecer o pedido.
+- `jarvis celular enviar` falhava quando o nome do celular tinha espaço.
+- Testes: nenhum usa mais a pasta de dados da pessoa.
 - Voz: fechar o painel desligava o microfone. Agora a escuta continua, e volta sozinha se cair.
 - Voz: era preciso falar alto para ser ouvido. O som baixo agora é ampliado.
 - Voz: "jardim" no meio de uma conversa chamava o Jarvis.

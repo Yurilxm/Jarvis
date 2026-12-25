@@ -1,6 +1,14 @@
 /**
  * Setup global dos testes — evita process.exit do env.js / github client.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Sempre uma pasta só do teste, mesmo que ele esqueça: os dados da pessoa ficam em ~/.jarvis-dev
+process.env.JARVIS_DEV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-teste-'));
+const pasta = process.env.JARVIS_DEV_DIR;
+process.once('exit', () => fs.rmSync(pasta, { recursive: true, force: true }));
 process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'test-gemini-key-for-jest';
 process.env.GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 process.env.GITHUB_TOKEN = process.env.GITHUB_TOKEN || 'gho_test_token_for_jest_123456789012';

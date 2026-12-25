@@ -118,13 +118,20 @@ test('print para o WhatsApp: copia o último, abre e diz que o envio é da pesso
 describe('calendário', () => {
   const HOJE = new Date(2026, 11, 24, 17).getTime();
   const pedido = (t) => agenda.calendarRequest(t, HOJE);
-  test('abre a página preenchida; quem salva é a pessoa', async () => {
-    const open = jest.fn(async () => true);
-    const fala = await agenda.runCalendar(pedido('Você consegue acessar o meu calendário e me falar e acrescentar lá no calendário um lembrete que no dia 25 é Natal?'), { open });
-    const url = new URL(open.mock.calls[0][0]);
+  test('pergunta, salva e só diz que salvou quando salvou', async () => {
+    const r = pedido('Você consegue acessar o meu calendário e me falar e acrescentar lá no calendário um lembrete que no dia 25 é Natal?');
+    const save = jest.fn(async () => ({ estado: 'ok' }));
+    const remember = jest.fn();
+    expect(await agenda.runCalendar(r, { save, remember })).toEqual({ pergunta: expect.stringMatching(/^Coloco Natal na sua agenda, .*25 de dezembro\?$/) });
+    expect(save).not.toHaveBeenCalled();
+    expect(await agenda.runCalendar(r, { save, remember, confirmed: true })).toMatch(/^Salvei na sua agenda: Natal/);
+    const url = new URL(save.mock.calls[0][0]);
     expect(url.host).toBe('calendar.google.com');
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ text: 'Natal', dates: '20261225/20261226' });
-    expect(fala).toMatch(/25 de dezembro.*clicar em Salvar/);
+    remember.mockClear();
+    expect(await agenda.runCalendar(r, { save: async () => ({ estado: 'sem-conta' }), remember, confirmed: true })).toMatch(/Nenhum navegador/);
+    expect(remember).not.toHaveBeenCalled();
+    expect(await agenda.runCalendar({ acao: 'ligar' }, { connect: async () => false, linked: () => true, open: jest.fn() })).toMatch(/já está ligada/);
   });
   test.each([
     ['coloca no calendário reunião com o Caio amanhã às 15 horas', 'Reunião com o Caio', '25/12/2026 15'],

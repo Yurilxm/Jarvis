@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editDistance, normalize } from '../voice/intentMatcher.js';
+import { WINDOW_LIST } from './window-list.js';
 import { soundKey } from '../workspace/mention.js';
 
 /**
@@ -124,13 +125,21 @@ export function findFolder(said, projects = [], home = os.homedir()) {
 }
 export const openFolder = (folder, { run = start } = {}) => run('explorer.exe', [folder.caminho]);
 
-/** Fecha as janelas de um programa como no X. Quem tem algo a salvar pergunta. */
-export const closeApp = async (name, { run = powershell } = {}) => (name.trim().length < 3 || TOO_BROAD.test(normalize(name)) ? 0 : Number(await run(`
-$q=$env:JARVIS_ALVO; $n=0;
-Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'explorer' } | ForEach-Object {
-  $d=''; try { $d=$_.MainModule.FileVersionInfo.FileDescription } catch {};
-  if ($_.ProcessName -eq $q -or $d -eq $q -or (" $d " -like "* $q *") -or $_.MainWindowTitle -eq $q -or ($_.MainWindowTitle -like "*- $q")) { if ($_.CloseMainWindow()) { $n++ } }
-}; $n`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') })));
+/** Fecha como no X; se a janela ficar, tenta Alt+F4. Quem tem algo a salvar pergunta. */
+const CLOSE = `
+$n=0; foreach ($w in $alvos) { if ([JarvisLista.L]::Close($w.h)) { $n++ } }
+if ($alvos.Count) { for ($i=0; $i -lt 10 -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300 } }
+foreach ($w in $alvos) { if ([JarvisLista.L]::Open($w.h) -and [JarvisLista.L]::IsWindowEnabled($w.h)) { if ([JarvisLista.L]::AltF4($w.h)) { $n++; Start-Sleep -Milliseconds 1200 } } }
+$f=@($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; ConvertTo-Json -Compress @{ achou=$alvos.Count; ficou=$f }`;
+const closed = (out) => { const { achou, ficou } = JSON.parse(out); return !achou ? 0 : ficou ? 'aberto' : achou; };
+
+/** @returns {Promise<number|'aberto'>} quantas janelas fechou, 0 se não achou, 'aberto' se alguma continua */
+export const closeApp = async (name, { run = powershell } = {}) => (name.trim().length < 3 || TOO_BROAD.test(normalize(name)) ? 0
+  : closed(await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { $_.p -ne 'explorer' -and (Casa $_ $env:JARVIS_ALVO) });${CLOSE}`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') }, 30000)));
+
+/** A janela que a pessoa está usando, sem contar o painel. @returns {Promise<{ h: string, nome: string }|null>} */
+export const frontWindow = async ({ run = powershell } = {}) => JSON.parse(await run(`${WINDOW_LIST}$w=Frente; if ($w) { $nome=$w.d; if ($w.p -eq 'ApplicationFrameHost') { $nome=$w.t }; if (!$nome) { $nome=$w.p }; ConvertTo-Json -Compress @{ h="$($w.h)"; nome=$nome } } else { 'null' }`));
+export const closeWindow = async (h, { run = powershell } = {}) => closed(await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { "$($_.h)" -eq $env:JARVIS_ALVO });${CLOSE}`, { JARVIS_ALVO: String(h) }, 30000));
 
 const KEY = (code) => `$k=Add-Type -PassThru -Name K -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b,byte s,uint f,UIntPtr e);'; $k::keybd_event(${code},0,1,[UIntPtr]::Zero); $k::keybd_event(${code},0,3,[UIntPtr]::Zero)`;
 const MEDIA = { proxima: 0xb0, anterior: 0xb1, tocar: 0xb3 };

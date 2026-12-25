@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { baseDomain, findAccessLink } from '../src/email/access-link.js';
-import { chatRequest, forgetChat, runChat, similarNames } from '../src/pc/chat.js';
+import { chatCorrection, chatRequest, forgetChat, runChat, similarNames } from '../src/pc/chat.js';
+import { handleText } from '../src/voice/handlers.js';
 import { driveChat } from '../src/pc/chat-window.js';
 
 beforeEach(forgetChat);
@@ -47,7 +48,39 @@ describe('WhatsApp e Discord', () => {
       expect(fala).not.toMatch(/^Enviei/);
     }
     expect((await go(chatRequest('liga pra Maria'), async () => ({ estado: 'ok', nomes: [] }))).fala).toMatch(/^Não achei Maria/);
-    expect((await go(chatRequest('desloga do Discord'), async () => ({ estado: 'ok' }))).fala).toMatch(/clique em Sair/);
+    expect((await go(chatRequest('desloga do Discord'), jest.fn())).pergunta).toMatch(/^Saio da conta/);
+    expect((await go({ acao: 'sair', app: 'discord' }, async () => ({ estado: 'ok' }), { confirmed: true })).fala).toMatch(/^Saí da conta/);
+  });
+
+  test('sem dizer para quem, pergunta; "norte zx" acha nortezx no outro aplicativo', async () => {
+    const r = chatRequest('abrir o meu discord e mandar um oi pro... pro... pra uma pessoa');
+    expect((await go(r, jest.fn())).fala).toMatch(/^Para quem, no Discord/);
+    expect(chatRequest('é o nortezx')).toMatchObject({ app: 'discord', nome: 'nortezx', texto: 'oi' });
+    const drive = jest.fn(async (app) => ({ estado: 'ok', nomes: app === 'discord' ? ['nortezx', 'mateus'] : ['Ana'] }));
+    forgetChat();
+    expect((await go(chatRequest("está vendo esse 'norte zx'? mande um 'oi' para ele"), drive)).pergunta).toBe('Envio para nortezx, no Discord: “oi”?');
+  });
+
+  test('corrigir o nome não perde a pergunta', async () => {
+    const pedido = { acao: 'ligar', app: 'whatsapp', nome: 'Fellipe', certo: true };
+    expect(chatCorrection("É Filipe com dois L's", pedido)).toEqual({ pedido, mesmo: true });
+    expect(chatCorrection('não, é a Ana', pedido)).toEqual({ pedido: { ...pedido, nome: 'Ana', certo: false } });
+    expect(chatCorrection('sim', pedido)).toBeNull();
+    const asked = { local: { tipo: 'conversa', pedido }, pergunta: 'Ligo?' };
+    expect(await handleText("É Filipe com dois L's", { pending: asked })).toEqual({ action: 'confirm', question: 'Ligo?', match: asked });
+  });
+
+  test('imagem: pergunta antes de tirar, e sem imagem não envia', async () => {
+    const drive = jest.fn(async () => ({ estado: 'ok', nomes: ['Felipe'] }));
+    const capture = jest.fn(async () => 'C:/a.jpg');
+    const r = await go(chatRequest('tira um print da interface do jarvis e manda para o Felipe no WhatsApp'), drive, { capture });
+    expect(r.pergunta).toMatch(/imagem do painel.*para Felipe no WhatsApp/);
+    expect(capture).not.toHaveBeenCalled();
+    await go(r.pedido, drive, { capture, confirmed: true });
+    expect(drive).toHaveBeenLastCalledWith('whatsapp', expect.objectContaining({ op: 'imagem', nome: 'Felipe', imagem: 'C:/a.jpg' }));
+    drive.mockClear();
+    expect((await go(r.pedido, drive, { capture: async () => null, confirmed: true })).fala).toMatch(/Não consegui/);
+    expect(drive).not.toHaveBeenCalled();
   });
 
   test('nome e texto vão ao PowerShell só por variável de ambiente', async () => {

@@ -2,11 +2,14 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { dateOf, without } from './dates.js';
 import { connectCalendar, disconnectCalendar, hasCalendar, HOW_TO, tellAgenda } from './calendar-read.js';
 import { timeOf } from './reminders.js';
+import { readVoiceConfig } from '../voice/config.js';
+import { rememberEvent } from './calendar-watch.js';
+import { saveEvent } from './calendar-write.js';
 import { openWeb } from './web.js';
 
 /**
- * Compromissos no Google Agenda. O Jarvis não tem a senha: ele abre a página
- * já preenchida e quem salva é a pessoa.
+ * Compromissos no Google Agenda. O Jarvis não tem a senha: ele preenche a página
+ * no navegador da pessoa, pergunta e, com o "sim", aperta Salvar.
  */
 const PLACE = /\b(calendario|agenda)\b/;
 const CREATE = /\b(acrescent\w+|adicion\w+|coloc\w+|bot[ae]\w*|marc\w+|cri[ae]\w*|agend(a|ar|e)|po[er]\w*|anot\w+|inclu\w+|registr\w+)\b/;
@@ -87,12 +90,21 @@ export function eventUrl({ titulo, inicio, diaTodo }) {
   return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: titulo, dates })}`;
 }
 
-/** @returns {Promise<string>} a resposta */
-export async function runCalendar(r, { open = openWeb, connect = connectCalendar, tell = tellAgenda } = {}) {
+/** No navegador em que a conta do Google está aberta. */
+const openAgenda = (url) => { const { navegadorAgenda } = readVoiceConfig(); return openWeb(url, navegadorAgenda ? { navegador: navegadorAgenda } : {}); };
+
+const PROBLEM = {
+  'sem-conta': 'Nenhum navegador deste computador está com a sua conta do Google aberta. Entre nela uma vez e peça de novo.',
+  'sem-navegador': 'Não achei um navegador em que eu consiga salvar.',
+  'nao-abriu': 'A página da agenda demorou demais. Não salvei nada. Tente de novo.',
+};
+/** @returns {Promise<string|{ pergunta: string }>} a resposta */
+export async function runCalendar(r, { confirmed = false, linked = hasCalendar, save = saveEvent, remember = rememberEvent, open = openAgenda, connect = connectCalendar, tell = tellAgenda } = {}) {
   if (r.acao === 'ler') return tell(r);
   if (r.acao === 'desligar') return disconnectCalendar() ? 'Pronto, não leio mais a sua agenda e apaguei o endereço deste computador.' : 'Eu já não estava lendo a sua agenda.';
   if (r.acao === 'ligar') {
     if (await connect()) return 'Agenda ligada. Pergunte, por exemplo: o que eu tenho amanhã?';
+    if (linked()) return 'A sua agenda já está ligada, não precisa de código. Pergunte: o que eu tenho amanhã? Ou diga: coloca reunião na agenda amanhã às 15 horas.';
     await open(SETTINGS);
     return `Abri as configurações do Google Agenda. ${HOW_TO}`;
   }
@@ -100,5 +112,11 @@ export async function runCalendar(r, { open = openWeb, connect = connectCalendar
   if (r.acao === 'agenda') return (await open(HOME)) ? 'Abri o seu Google Agenda.' : 'Não consegui abrir o navegador.';
   const d = new Date(r.inicio);
   const when = `${d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}${r.diaTodo ? '' : `, às ${two(d.getHours())}:${two(d.getMinutes())}`}`;
-  return (await open(eventUrl(r))) ? `Abri o Google Agenda com ${r.titulo}, ${when}, já preenchido. Falta só você clicar em Salvar.` : 'Não consegui abrir o navegador.';
+  if (!confirmed) return { pergunta: `Coloco ${r.titulo} na sua agenda, ${when}?` };
+  const { estado } = await save(eventUrl(r), r.titulo);
+  if (estado === 'ok') {
+    remember(r);
+    return `Salvei na sua agenda: ${r.titulo}, ${when}. ${r.diaTodo ? 'Aviso você nesse dia, às 8 horas.' : 'Aviso você 30 e 5 minutos antes.'}`;
+  }
+  return PROBLEM[estado] ?? 'Preenchi o compromisso, mas não consegui salvar sozinho. A página está aberta: clique em Salvar.';
 }

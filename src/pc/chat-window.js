@@ -87,6 +87,23 @@ public static class C {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   public static void Aware() { SetProcessDPIAware(); }
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid g, [MarshalAs(UnmanagedType.IDispatch)] out object o);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+  /** Programas feitos com Chromium só mostram botões e campos depois que alguém pergunta por eles. */
+  public static void Wake() { Wake(15); }
+  public static void Wake(int times) {
+    for (int n = 0; n < times; n++) {
+      object o; IntPtr r; var g = new Guid("618736e0-3c3d-11cf-810c-00aa00389b71");
+      AccessibleObjectFromWindow(win, 0xFFFFFFFC, ref g, out o); SendMessageTimeout(win, 0x3D, IntPtr.Zero, new IntPtr(1), 2, 500, out r);
+      try { if (All(0).Count > 8) return; } catch { } Thread.Sleep(400);
+    }
+  }
+  public static void Use(IntPtr h) { win = h; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public static RECT Bounds() { RECT r; GetWindowRect(win, out r); return r; }
+  public static void Alt(ushort vk) { Send(K(0x12, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x12, 0, 2)); }
+  /** Rola no meio da janela e devolve o mouse. */
+  public static void Wheel(int d) { if (!Ours()) throw new Exception("foco"); var b = Bounds(); POINT old; GetCursorPos(out old); SetCursorPos((b.l + b.r) / 2, (b.t + b.b) / 2); mouse_event(0x800, 0, 0, unchecked((uint)d), IntPtr.Zero); Thread.Sleep(80); SetCursorPos(old.x, old.y); }
   /** Só clica se o ponto for mesmo desta janela; devolve o mouse para onde estava. */
   public static bool Click(Item i) {
     var p = new POINT { x = (i.r.l + i.r.r) / 2, y = (i.r.t + i.r.b) / 2 };
@@ -126,7 +143,11 @@ function Sair($estado,$mais) { $r=@{ estado=$estado }; if ($mais) { $r+=$mais };
 function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -replace '[^a-z0-9]+',' ').Trim() }
 `;
 
-const WHATSAPP = `${CODE}
+/** Cola a imagem pedida; quem chama já conferiu a conversa. */
+const PASTE = `
+function Cola($campo) { Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img=[Drawing.Image]::FromFile($o.imagem); [Windows.Forms.Clipboard]::SetDataObject($img,$true); $img.Dispose(); $c::Focus($campo); Start-Sleep -Milliseconds 200; $c::Ctrl(0x56) }`;
+
+const WHATSAPP = `${CODE}${PASTE}
 try {
 if (!$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass')) {
   $app=Get-StartApps | Where-Object { $_.AppID -like '5319275A.WhatsAppDesktop_*' } | Select-Object -First 1; if (!$app) { Sair 'sem-programa' }
@@ -144,7 +165,7 @@ if ($o.op -eq 'buscar') {
   Limpa; Sair 'ok' @{ nomes=@($nomes | Select-Object -Unique -First 80) }
 }
 if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300;
-$alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }); if (!$alvo) { Limpa; Sair 'sumiu' }
+$alvo=@(); for ($i=0; $i -lt 6 -and $alvo.Count -ne 1; $i++) { if ($i) { Start-Sleep -Milliseconds 400 }; $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }) }; if (!$alvo) { Limpa; Sair 'sumiu' }
 if ($alvo.Count -gt 1) { Limpa; Sair 'repetido' }
 $alvo=$alvo[0];
 function Campo { $c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -ge $busca.r.r } | Sort-Object { -$_.r.t } | Select-Object -First 1 }
@@ -160,8 +181,11 @@ foreach ($jeito in 0,1) {
 if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
 Limpa
 if ($o.op -eq 'abrir') { Sair 'ok' }
+if ($o.op -eq 'imagem') { if ($c::Value($campo)) { Sair 'rascunho' }; Cola $campo
+  $b=$null; for ($i=0; $i -lt 16 -and !$b; $i++) { Start-Sleep -Milliseconds 300; $b=$c::All(0) | Where-Object { $_.nome -match '^(Enviar|Send)( \\d.*)?$' -and $_.r.l -gt $busca.r.r } | Select-Object -Last 1 }; if (!$b) { Sair 'nao-colou' }
+  if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
 if ($o.op -eq 'enviar') { if ($c::Value($campo)) { Sair 'rascunho' }
-  if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { Sair 'ok' }
+  if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { $c::Ctrl(0x41); $c::Key(0x2E); Sair 'ok' }
   $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and $c::Value($f) -ne $o.texto) { Sair 'ok' } }; Sair 'nao-confirmou' }
 if ($o.op -eq 'ligar') {
   $tipo= if ($o.video) { 'v[ií]deo|video' } else { 'voz|voice|[áa]udio' }; $esq=$campo.r.l - 160;
@@ -174,8 +198,7 @@ if ($o.op -eq 'ligar') {
 }
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
-/** O Discord não mostra os botões, mas o título da janela diz com quem é a conversa. */
-const DISCORD = `${CODE}
+const DISCORD = `${CODE}${PASTE}
 try {
 if (!$c::Find('Discord','Chrome_WidgetWin_1')) {
   $app=Get-StartApps | Where-Object { $_.AppID -like 'com.squirrel.Discord*' } | Select-Object -First 1; if (!$app) { Sair 'sem-programa' }
@@ -183,23 +206,41 @@ if (!$c::Find('Discord','Chrome_WidgetWin_1')) {
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
 if (!$c::Front()) { Sair 'foco' }
-if ($o.op -eq 'ajustes') { $c::Key(0x1B); $c::Ctrl(0xBC); Sair 'ok' }
-if ($o.op -eq 'buscar' -or $o.op -eq 'abrir') {
-  $c::Ctrl(0x4B); Start-Sleep -Milliseconds 500; $c::Ctrl(0x41); $c::Type('@' + $o.nome); Start-Sleep -Milliseconds 1200; $c::Key(0x0D); Start-Sleep -Milliseconds 900;
+$c::Wake(); $qualquer=-99999;
+if ($o.op -eq 'sair') {
+  $b=$c::First(0,'^(Configura..es de usu.rio|User Settings)$',$qualquer); if (!$b) { Sair 'sem-login' }; [void]$c::Press($b);
+  $s=$c::Wait(5,'^(Sair|Log Out)$',$qualquer,6000); if (!$s) { $c::Key(0x1B); Sair 'sem-botao' }; [void]$c::Press($s);
+  $s=$c::Wait(0,'^(Sair|Log Out)$',$qualquer,4000); if (!$s) { $c::Key(0x1B); Sair 'sem-botao' }
+  if ($o.ensaio) { $c::Key(0x1B); Start-Sleep -Milliseconds 500; $c::Key(0x1B); Sair 'ok' }
+  [void]$c::Press($s); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500; if (!$c::First(0,'^(Configura..es de usu.rio|User Settings)$',$qualquer)) { Sair 'ok' } }; Sair 'nao-saiu'
 }
-$t=($c::Title() -replace '^\\(\\d+\\) ','') -replace ' - Discord$','';
-$t=$t -replace '^[•\\s]+','';
-if ($o.op -eq 'buscar' -or $o.op -eq 'abrir') { if ($t -notmatch '^@') { $c::Key(0x1B); Sair 'nao-achou' }; Sair 'ok' @{ nomes=@($t.Substring(1)) } }
-if ($t -cne ('@' + $o.nome)) { Sair 'outra-conversa' }
-if ($o.op -eq 'enviar') { $c::Key(0x1B); $c::Ctrl(0x41); $c::Type($o.texto); Start-Sleep -Milliseconds 250; if (!$o.ensaio) { $c::Key(0x0D) }; Sair 'ok' }
-if ($o.op -eq 'ligar') { if ($o.ensaio) { Sair 'ok' }; $c::Ctrl(0xDE); Sair 'ok' }
+function Lista { $c::First(8,'^(Mensagens diretas|Direct Messages)$',$qualquer) }
+if (!(Lista)) { Start-Process 'discord://-/channels/@me'; for ($i=0; $i -lt 12 -and !(Lista); $i++) { Start-Sleep -Milliseconds 400 }; if (!(Lista)) { Sair 'sem-login' }; [void]$c::Front() }
+function Dms { $l=Lista; $links=$c::All(5); foreach ($i in $c::All(7)) { if ($i.r.l -ge $l.r.l -and $i.r.r -le ($l.r.r+4) -and $i.nome -notmatch '^(Amigos|Friends|Nitro|Loja|Shop|Miss.es|Quests|Solicita..es de mensage.*|Message Requests)$') { foreach ($k in $links) { if ($k.r.t -ge $i.r.t -and $k.r.b -le $i.r.b -and $k.r.l -ge $i.r.l -and $k.r.r -le $i.r.r) { [pscustomobject]@{ nome=$i.nome; link=$k }; break } } } } }
+if ($o.op -eq 'buscar') { $t=($c::Title() -replace '^[(\\d) •]+','') -replace ' - Discord$',''; Sair 'ok' @{ nomes=@(Dms | ForEach-Object { $_.nome } | Select-Object -Unique -First 80); aberta=$t.TrimStart('@') } }
+$alvo=@(Dms | Where-Object { $_.nome -ceq $o.nome }); if (!$alvo) { Sair 'sumiu' }; if ($alvo.Count -gt 1) { Sair 'repetido' }
+function Certo { $c::All(4) | Where-Object { $_.nome -match '^(Conversar|Message|Mensagem)' -and ($_.nome.EndsWith(' @' + $o.nome) -or $_.nome.EndsWith(' ' + $o.nome)) } | Select-Object -First 1 }
+[void]$c::Press($alvo[0].link); $campo=$null; for ($i=0; $i -lt 14 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
+if (!$campo) { Sair 'outra-conversa' }
+if ($o.op -eq 'abrir') { Sair 'ok' }
+if ($o.op -eq 'ligar') {
+  $b=$c::Wait(0,$(if ($o.video) { '^(Iniciar chamada de v.deo|Start Video Call)' } else { '^(Iniciar chamada de voz|Start Voice Call)' }),$qualquer,3000); if (!$b) { Sair 'sem-botao' }
+  if ($o.ensaio) { Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' }
+}
+if ($c::Value($campo)) { Sair 'rascunho' }
+if ($o.op -eq 'imagem') { Cola $campo; Start-Sleep -Milliseconds 1500; if (!(Certo)) { Sair 'outra-conversa' }
+  if ($o.ensaio) { $x=$c::First(0,'^(Remover anexo|Remove Attachment)',$qualquer); if ($x) { [void]$c::Press($x); Sair 'ok' }; Sair 'nao-colou' }
+  $c::Key(0x0D); Sair 'ok' }
+if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }
+if ($o.ensaio) { $c::Ctrl(0x41); $c::Key(0x2E); Sair 'ok' }
+$c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and $c::Value($f) -ne $o.texto) { Sair 'ok' } }; Sair 'nao-confirmou'
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'abrir'|'enviar'|'ligar'|'ajustes', nome?: string, termos?: string[], texto?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'abrir'|'enviar'|'ligar'|'imagem'|'sair', nome?: string, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
- * @returns {Promise<{ estado: string, nomes?: string[] }>}
+ * @returns {Promise<{ estado: string, nomes?: string[], aberta?: string }>}
  */
 export async function driveChat(app, order, { run = powershell } = {}) {
   const out = await run(app === 'discord' ? DISCORD : WHATSAPP, { JARVIS_CONVERSA: JSON.stringify(order) }, 60000);

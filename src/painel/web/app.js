@@ -266,6 +266,7 @@
     const m = JSON.parse(e.data);
     if ((falouAqui || m.aviso) && m.de === 'jarvis' && !itens.has(m.id) && noCelular) falarResposta(m);
     mostrarMensagem(m);
+    if (m.de === 'jarvis') aoVivo?.mostrar(m);
     if (m.de === 'jarvis') conferirIA();
   });
   eventos.addEventListener('mostrar', (e) => {
@@ -443,22 +444,50 @@
     contar();
   };
 
+  // Ver a tela e falar ao mesmo tempo: a última resposta fica embaixo da imagem
+  let aoVivo = null;
   $('tela').onclick = () => {
     const aviso = el('p', { classe: 'nota', texto: 'Carregando…' });
     const imagem = el('img', { classe: 'tela', alt: 'Tela do computador' });
-    imagem.onclick = () => imagem.classList.toggle('grande');
-    abrirGaveta('Tela do computador', aviso, el('div', { classe: 'moldura' }, imagem));
+    const respostas = el('ol', { classe: 'ao-vivo', ariaLabel: 'Última resposta do Jarvis' });
+    respostas.setAttribute('aria-live', 'polite');
+    const falar = el('button', { type: 'button', texto: 'Falar', onclick: () => $('falar').click() });
+    const texto = el('input', { type: 'text', maxLength: 500, placeholder: 'Clica em Entrar', autocomplete: 'off', ariaLabel: 'Escreva um pedido' });
+    const escrever = el('form', { classe: 'escrever' }, texto, el('button', { type: 'submit', classe: 'contorno', texto: 'Enviar' }));
+    escrever.onsubmit = (e) => { e.preventDefault(); if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; }, (err) => { aviso.textContent = err.message; }); };
+    let tocando = false;
+    let grande = false;
+    const dica = () => (tocando ? 'Toque na imagem para clicar no computador.' : 'Toque na imagem para ampliar. Fale, por exemplo: clica em Entrar.');
+    const mouse = el('button', { type: 'button', classe: 'contorno', texto: 'Usar como mouse', ariaPressed: 'false' });
+    mouse.onclick = () => { tocando = !tocando; mouse.setAttribute('aria-pressed', String(tocando)); aviso.textContent = dica(); };
+    const toque = (corpo) => pedir('/api/toque', corpo).then(() => { aviso.textContent = dica(); }, (err) => { aviso.textContent = err.message; });
+    const ampliar = el('button', { type: 'button', classe: 'contorno', texto: 'Ampliar' });
+    ampliar.onclick = () => { grande = !grande; imagem.classList.toggle('grande', grande); ampliar.textContent = grande ? 'Reduzir' : 'Ampliar'; };
+    const rolar = (nome, quanto) => el('button', { type: 'button', classe: 'contorno', texto: nome, onclick: () => toque({ x: 0.5, y: 0.5, rolar: quanto }) });
+    imagem.onclick = (e) => {
+      if (!tocando) { ampliar.click(); return; }
+      const r = imagem.getBoundingClientRect();
+      aviso.textContent = 'Clicando…';
+      toque({ x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) });
+    };
+    const barra = el('div', { classe: 'controles' }, falar, mouse, ampliar, rolar('Subir', 600), rolar('Descer', -600));
+    abrirGaveta('Tela do computador', aviso, el('div', { classe: 'moldura' }, imagem), respostas, barra, escrever);
+    aoVivo = { mostrar: (m) => respostas.replaceChildren(montar(m)), botao: falar };
     const atualizar = async () => {
-      if (!imagem.isConnected) { URL.revokeObjectURL(imagem.src); return; }
+      if (!imagem.isConnected || !gaveta.open) { if (aoVivo?.botao === falar) aoVivo = null; URL.revokeObjectURL(imagem.src); return; }
+      falar.textContent = $('falar').textContent;
+      falar.disabled = $('falar').disabled;
+      let espera = 350;
       try {
-        const res = await fetch('/api/tela');
+        const res = await fetch(`/api/tela${grande ? '?grande=1' : ''}`);
         if (!res.ok) throw new Error((await res.json()).erro);
         const antiga = imagem.src;
         imagem.src = URL.createObjectURL(await res.blob());
         URL.revokeObjectURL(antiga);
-        aviso.textContent = 'Atualiza sozinha. Toque na imagem para ampliar. É só para ver.';
-      } catch (err) { aviso.textContent = err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message; }
-      setTimeout(atualizar, 1500);
+        if (aviso.textContent === 'Carregando…' || aviso.classList.contains('erro')) aviso.textContent = dica();
+        aviso.classList.remove('erro');
+      } catch (err) { aviso.classList.add('erro'); aviso.textContent = err instanceof TypeError ? 'Perdi o contato com o computador. Tentando de novo…' : err.message; espera = 2000; }
+      setTimeout(atualizar, espera);
     };
     atualizar();
   };

@@ -23,7 +23,7 @@ import { pcRequest } from "../pc/requests.js";
 import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
-import { chatRequest } from "../pc/chat.js";
+import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineRequest, routineSteps } from "./routines.js";
 import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
@@ -322,7 +322,7 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
   if (argv[0] === "__local__") {
     try {
-      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, onOutput: opts.onOutput, fromKeyboard: opts.fromKeyboard, deps: opts.local });
+      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), fromAI: Boolean(opts.fromAI), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, onOutput: opts.onOutput, fromKeyboard: opts.fromKeyboard, deps: opts.local });
       if (match.local.tipo === "projeto-novo") projectsCache.at = 0;
       return { ...result, intent, ...(result.match ? { match: { ...result.match, intent } } : {}) };
     } catch (err) {
@@ -549,6 +549,10 @@ export async function handleText(text, opts = {}) {
     const result = await executeIntent(accepted, { ...opts, confirmed: accepted });
     return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA }) : result;
   }
+  // "É Fellipe com dois L": corrige a pergunta em aberto em vez de virar outro assunto
+  const fixed = opts.pending?.local?.tipo === "conversa" ? chatCorrection(text, opts.pending.local.pedido) : null;
+  if (fixed?.mesmo) return { action: "confirm", question: opts.pending.pergunta, match: opts.pending };
+  if (fixed) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: fixed.pedido } }, opts);
   // No ditado, o que se fala é texto: não é comando nem vai para a IA
   if (dictating() && !opts.fromKeyboard) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };

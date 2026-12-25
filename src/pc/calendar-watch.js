@@ -1,0 +1,80 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dataPath } from '../config/paths.js';
+import { calendarUids, hasCalendar, readEvents } from './calendar-read.js';
+
+/**
+ * Avisa dos compromissos: 30 e 5 minutos antes, os do dia inteiro às 8h, e
+ * quando aparece um novo na agenda. O arquivo guarda só resumos (hash) do que
+ * já foi avisado e os compromissos que o próprio Jarvis criou há pouco, porque
+ * o Google demora a colocá-los no endereço de leitura.
+ */
+const file = () => dataPath('agenda-avisos.json');
+const MIN = 6e4;
+const DAY = 864e5;
+const BEFORE = [30, 5];
+const MORNING = 8;
+
+const read = () => { try { const s = JSON.parse(fs.readFileSync(file(), 'utf-8')); return { criados: [], avisados: {}, ...s }; } catch { return { criados: [], avisados: {} }; } };
+const save = (s) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(s), { encoding: 'utf-8', mode: 0o600 }); };
+const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+const same = (a, b) => a.titulo === b.titulo && a.inicio === b.inicio;
+
+/** O Jarvis acabou de salvar este. */
+export function rememberEvent({ titulo, inicio, diaTodo }, now = Date.now()) {
+  const s = read();
+  save({ ...s, criados: [...s.criados, { titulo, inicio, diaTodo, em: now }] });
+}
+
+/** Os da agenda mais os recém-criados que ela ainda não mostra. */
+export function withOwn(list, from, to, now = Date.now()) {
+  const linked = hasCalendar();
+  const own = read().criados.filter((c) => c.inicio >= from && c.inicio < to && (!linked || now - c.em < DAY) && !list.some((e) => same(e, c)));
+  return [...list, ...own.map((c) => ({ titulo: c.titulo, inicio: c.inicio, fim: c.inicio + (c.diaTodo ? DAY : 36e5), diaTodo: c.diaTodo, local: '' }))];
+}
+
+const hour = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const day = (ms, now) => (new Date(ms).toDateString() === new Date(now).toDateString() ? 'hoje' : new Date(ms).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }));
+
+/** @returns {Promise<{ titulo: string, texto: string }[]>} o que avisar agora */
+export async function dueEvents({ now = Date.now(), events = (a, b) => readEvents(a, b, { maxAge: 10 * MIN }), uids = calendarUids } = {}) {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const s = read();
+  if (!hasCalendar() && !s.criados.length) return [];
+  const list = withOwn((await events(midnight, now + 90 * DAY)) ?? [], midnight, now + 90 * DAY, now);
+  const out = [];
+  const done = { ...s.avisados };
+  for (const e of list) {
+    const left = e.inicio - now;
+    const key = (mark) => hash(`${e.titulo}|${e.inicio}|${mark}`);
+    if (e.diaTodo) {
+      if (e.inicio <= now && e.inicio >= midnight && new Date(now).getHours() >= MORNING && !done[key('dia')]) { done[key('dia')] = e.inicio; out.push({ titulo: 'Agenda de hoje', texto: `${e.titulo}.` }); }
+      continue;
+    }
+    if (left <= -MIN) continue;
+    const mark = BEFORE.filter((m) => left <= m * MIN).at(-1);
+    if (!mark || done[key(mark)]) continue;
+    for (const m of BEFORE) if (left <= m * MIN) done[key(m)] = e.inicio;
+    const minutes = Math.max(0, Math.round(left / MIN));
+    out.push({ titulo: 'Compromisso', texto: `${e.titulo}, ${minutes ? `em ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}` : 'agora'}, às ${hour(e.inicio)}${e.local ? `, em ${e.local}` : ''}.` });
+  }
+  // Novos na agenda: a primeira leitura só anota os que já existem
+  const now_ = (await uids()) ?? null;
+  let vistos = s.vistos;
+  if (now_) {
+    if (vistos) {
+      const known = new Set(vistos);
+      for (const e of list) {
+        if (e.uid && e.inicio > now && !known.has(hash(e.uid)) && !s.criados.some((c) => same(c, e))) {
+          known.add(hash(e.uid)); // um que se repete avisa uma vez
+          out.push({ titulo: 'Novo na sua agenda', texto: `${e.titulo}, ${day(e.inicio, now)}${e.diaTodo ? '' : `, às ${hour(e.inicio)}`}.` });
+        }
+      }
+    }
+    vistos = now_.map(hash);
+  }
+  const next = { criados: s.criados.filter((c) => c.inicio > now - DAY), avisados: Object.fromEntries(Object.entries(done).filter(([, at]) => at > now - 2 * DAY)), ...(vistos ? { vistos } : {}) };
+  if (JSON.stringify(next) !== JSON.stringify(s)) save(next);
+  return out;
+}

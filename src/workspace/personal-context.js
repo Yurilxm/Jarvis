@@ -130,6 +130,7 @@ export async function runContextRequest(r, { open, clipboard = readClipboard, co
     }
     let text;
     try { text = String(await clipboard()).trim(); } catch { return `Não há texto copiado. ${TELL}`; }
+    if (/^(jarvis|npm|node|npx)\s[^\n]*$/i.test(text)) return `O que está copiado é um comando, não o texto. ${TELL}`;
     if (text.length < MIN_TEXT) return `Não há um texto copiado para guardar. ${TELL}`;
     if (Buffer.byteLength(text) > MAX_FILE) return 'O texto copiado é grande demais para a base (máximo de 200 KB).';
     // O texto lido agora é o que será guardado, mesmo que a pessoa copie outra coisa antes do "sim"

@@ -77,7 +77,7 @@ export function eventsBetween(ics, from, to) {
     const inicio = start.toJSDate().getTime();
     const fim = Math.max(end?.toJSDate().getTime() ?? inicio, inicio + 1);
     if (inicio >= to || fim <= from || event.component.getFirstPropertyValue('status') === 'CANCELLED') return;
-    out.push({ titulo: String(event.summary || 'Compromisso sem título').replace(/\s+/g, ' ').slice(0, 120), inicio, fim, diaTodo: start.isDate, local: String(event.location || '').replace(/\s+/g, ' ').slice(0, 80) });
+    out.push({ uid: String(event.uid ?? ''), titulo: String(event.summary || 'Compromisso sem título').replace(/\s+/g, ' ').slice(0, 120), inicio, fim, diaTodo: start.isDate, local: String(event.location || '').replace(/\s+/g, ' ').slice(0, 80) });
   };
   for (const event of masters) {
     try {
@@ -97,10 +97,13 @@ export function eventsBetween(ics, from, to) {
   return out.sort((a, b) => Number(b.diaTodo) - Number(a.diaTodo) || a.inicio - b.inicio);
 }
 
-export async function readEvents(from, to, { get = fetch, now = Date.now } = {}) {
+/** Identificadores de todos os compromissos, para perceber os novos. Usa a cópia que readEvents baixou. */
+export const calendarUids = async () => (cache && cache.url === calendarLink() ? [...new Set([...cache.text.replace(/\r?\n[ \t]/g, '').matchAll(/^UID:(.+)$/gm)].map((m) => m[1].trim()))] : null);
+
+export async function readEvents(from, to, { get = fetch, now = Date.now, maxAge = TTL_MS } = {}) {
   const url = calendarLink();
   if (!url) return null;
-  if (!cache || cache.url !== url || now() - cache.at > TTL_MS) cache = { url, at: now(), text: await download(url, get) };
+  if (!cache || cache.url !== url || now() - cache.at > maxAge) cache = { url, at: now(), text: await download(url, get) };
   return eventsBetween(cache.text, from, to);
 }
 
@@ -110,8 +113,10 @@ export const HOW_TO = 'Para eu ler a sua agenda, falta ligar uma vez só. No Goo
 
 /** @param {{ de: number, ate: number, quando: string, proximo?: boolean }} r @returns {Promise<string>} */
 export async function tellAgenda(r, { events = readEvents, reminders = listReminders, now = Date.now() } = {}) {
-  const list = await events(r.de, r.ate);
-  if (!list) return HOW_TO;
+  const found = await events(r.de, r.ate);
+  if (!found) return HOW_TO;
+  const { withOwn } = await import('./calendar-watch.js');
+  const list = withOwn(found, r.de, r.ate, now).sort((a, b) => Number(b.diaTodo) - Number(a.diaTodo) || a.inicio - b.inicio);
   const several = r.ate - r.de > 26 * 36e5;
   const day = (ms) => (several ? `${new Date(ms).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}, ` : '');
   if (r.proximo) {

@@ -266,6 +266,13 @@ form .erro:not(:empty) { margin-top: 6px; }
 .moldura { overflow: auto; }
 .tela { display: block; width: 100%; }
 .tela.grande { width: 300%; }
+.controles { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.controles button { flex: 1 1 40%; min-height: 48px; }
+.controles button:first-child { flex-basis: 100%; }
+.controles [aria-pressed="true"] { border-color: var(--sinal); color: var(--sinal); }
+.ao-vivo { margin: 12px 0 0; padding: 0; list-style: none; }
+.escrever { display: flex; gap: 8px; padding: 0; }
+.escrever input { flex: 1; min-width: 0; min-height: 48px; padding: 0 12px; border: 1px solid #4d6675; border-radius: 3px; background: var(--caixa); color: var(--tinta); font: inherit; }
 .celular .barra h1 { white-space: nowrap; }
 .celular .barra { gap: 8px 12px; }
 .celular .barra button { padding: 0 12px; }

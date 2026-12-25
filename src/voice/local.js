@@ -1,3 +1,4 @@
+import { notionRequest, runNotion } from '../notion/requests.js';
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
@@ -7,6 +8,7 @@ import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
 import { pcRequest } from '../pc/requests.js';
 import { reminderRequest, runReminder } from '../pc/reminders.js';
+import { runScreen, screenRequest } from '../pc/screen-control.js';
 import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
 import { webRequest } from '../pc/web.js';
@@ -33,11 +35,13 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
     ?? make('base', contextRequest(said), 'Sua base de contexto')
     ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
     ?? make('rotina', routineRequest(said), 'Suas rotinas')
+    ?? make('notion', notionRequest(said), 'Tarefas no Notion')
     ?? make('agenda', calendarRequest(said), 'Google Agenda')
     ?? make('lembrete', reminderRequest(said), 'Lembrete')
     ?? make('celular', phoneRequest(said, { fromPhone }), 'Faz algo no celular')
     ?? make('testes', ciRequest(said, { project: project ?? findAnywhere(stripWakeWord(said), projects), failure: topic?.falha }), 'Situação dos testes no GitHub')
     ?? make('disco', diskRequest(said), 'Mostra o que mais ocupa o disco')
+    ?? make('tela', screenRequest(said), 'Mexe na janela que está na frente')
     ?? make('janelas', windowsRequest(said), 'Organiza as janelas')
     ?? (project ? null : make('sistema', systemRequest(said), 'Informações e ajustes do computador'))
     ?? (project ? null : make('arquivo', fileRequest(said), 'Procura um arquivo'));
@@ -46,8 +50,8 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
 const INFO = new Set(['info', 'listar', 'ler']);
 
 /** @returns {Promise<{ action: string, aside?: boolean, question?: string, match?: object }>} `aside`: só consultou, uma pergunta em aberto continua valendo */
-export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
-  const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], local: { tipo, pedido: novo, descricao }, description: descricao } });
+export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
+  const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'rotina') {
     const { fala, pergunta } = runRoutineRequest(pedido, { confirmed, known: (s) => isKnown(s) });
     if (pergunta) return ask(pergunta);
@@ -56,6 +60,17 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'notion') {
+    let r;
+    try { r = await runNotion(pedido, { confirmed, ...deps.notion }); } catch (err) { r = { fala: err.message }; }
+    if (r.pergunta) return ask(r.pergunta, r.pedido);
+    await speak(r.fala, { maxChars: 900 });
+  } else if (tipo === 'tela') {
+    // A IA pode ter entendido errado: clique e tecla sugeridos por ela sempre perguntam
+    if (fromAI && !confirmed && pedido.acao !== 'rolar' && pedido.acao !== 'qual') return ask(pedido.alvo ? `${pedido.acao === 'preencher' ? 'Escrevo no campo' : 'Clico em'} “${pedido.alvo}”?` : 'Faço isso na janela aberta?');
+    const { fala, pergunta, pedido: novo } = await runScreen(pedido, { confirmed, ...deps.tela });
+    if (pergunta) return ask(pergunta, novo);
+    await speak(fala);
   } else if (tipo === 'ditado') {
     const { fala } = await runDictation(pedido, { fromKeyboard, ...deps.ditado });
     if (fala) await speak(fala);
@@ -70,7 +85,11 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     const { fala, pergunta, pedido: novo } = tipo === 'sistema' ? await runSystem(pedido, { confirmed, ...deps.sistema }) : await runNewProject(pedido, { confirmed, openWindow, ...deps.projeto });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
-  } else if (tipo === 'agenda') await speak(await runCalendar(pedido, deps.agenda), { maxChars: 1200 });
+  } else if (tipo === 'agenda') {
+    const answer = await runCalendar(pedido, { confirmed, ...deps.agenda });
+    if (answer.pergunta) return ask(answer.pergunta);
+    await speak(answer, { maxChars: 1200 });
+  }
   else if (tipo === 'base') {
     const result = await runContextRequest(pedido, { open: openFolder, confirmed, ...deps.base });
     if (result.pergunta) return ask(result.pergunta, result.pedido);

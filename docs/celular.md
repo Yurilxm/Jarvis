@@ -76,3 +76,13 @@ Controlar o mouse e ligar o computador de fora de casa.
 ## PhoneBox
 
 `jarvis celular ligar | desligar | testar` mantém o envio opcional de contagens ao [PhoneBox](https://github.com/ersinkoc/phonebox), sem assunto nem remetente. Com o aplicativo próprio, ele não é necessário.
+
+## Usar o computador pela tela
+
+Toque em **Ver a tela**. A imagem se atualiza sozinha e o botão **Falar** fica junto: diga "clica em Entrar" ou "escreve oi no campo Pesquisar" e acompanhe. A resposta e as perguntas aparecem embaixo da imagem.
+
+**Usar como mouse** faz o toque na imagem clicar naquele ponto, sem perguntar. Com ele desligado, o toque só amplia.
+
+## Instalar ou atualizar sem cabo
+
+Com o Tailscale ligado nos dois e o painel aberto, rode `jarvis celular enviar` no computador. Ele mostra um endereço que termina em `/aplicativo`: abra no Chrome do celular, baixe e toque em Instalar.

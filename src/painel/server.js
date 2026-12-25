@@ -104,7 +104,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, screen = null, saveText = null, voices = null, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, screen = null, tap = null, saveText = null, voices = null, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -211,6 +211,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     const cookies = Object.fromEntries((req.headers.cookie ?? '').split(/;\s*/).map((c) => c.split(/=(.*)/s).slice(0, 2)));
     const owner = local && sameToken(cookies[COOKIE], accessToken);
     const phone = owner ? null : findPhone(cookies[PHONE_COOKIE]);
+    // O aplicativo, para instalar sem cabo. Vale antes de parear: não tem segredo, e só a rede da pessoa chega aqui
+    if (req.method === 'GET' && url.pathname === '/aplicativo') {
+      const apk = appFile();
+      if (!apk) throw new HttpError(404, 'O aplicativo ainda não foi gerado. No computador, rode: jarvis celular enviar --gerar');
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="jarvis.apk"', 'Content-Length': apk.length });
+      return res.end(apk);
+    }
     if (!owner && !phone) {
       if (req.method === 'POST' && url.pathname === '/celular/parear') {
         if (origin !== self) throw new HttpError(403, 'Origem não permitida.');
@@ -236,7 +243,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/tela' && phone && screen) {
         let image;
-        try { image = await screen(); } catch { throw new HttpError(502, 'Não consegui ver a tela. O computador pode estar bloqueado.'); }
+        try { image = await screen(url.searchParams.get('grande') === '1' ? 1920 : 1280); } catch { throw new HttpError(502, 'Não consegui ver a tela. O computador pode estar bloqueado.'); }
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg' });
         return res.end(image);
       }
@@ -332,6 +339,14 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (url.pathname === '/api/celular-resposta') {
         if (!phone) throw new HttpError(403, 'Só o celular responde aqui.');
         waiting.get(body.id)?.(String(body.texto ?? '').slice(0, 200));
+        return json(res, 200, { ok: true });
+      }
+      // Toque da pessoa na imagem da tela: vale como o mouse dela, por isso só do celular pareado
+      if (url.pathname === '/api/toque' && tap) {
+        if (!phone) throw new HttpError(403, 'Só o celular usa isso.');
+        let ok;
+        try { ok = await tap(body); } catch { throw new HttpError(502, 'Não consegui clicar. O computador pode estar bloqueado.'); }
+        if (!ok) throw new HttpError(400, 'Toque inválido.');
         return json(res, 200, { ok: true });
       }
       if (url.pathname === '/api/confirmar') {

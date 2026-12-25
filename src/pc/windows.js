@@ -1,6 +1,7 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { findApp, listApps, powershell } from './apps.js';
 import { stripHead } from './requests.js';
+import { WINDOW_LIST } from './window-list.js';
 
 /** Organiza janelas: "Chrome na esquerda, VS Code na direita". Nunca fecha nada. */
 const PLACE = [
@@ -9,13 +10,13 @@ const PLACE = [
   [/^(?:em |na )?tela (?:cheia|inteira|toda)$/, 'cheia'], [/^(?:n?o |para o |pro )?(?:outro|segundo) monitor$|^(?:n?a |para a |pra )?(?:outra|segunda) tela$/, 'outro'],
 ];
 const POS = '(?:(?:la |ali |ai )?(?:(?:n[ao]|para [ao]|pr[ao]|a|em) )?(?:lado (?:da |de )?|metade (?:da |de )?|parte de )?(?:esquerd[ao]|direit[ao]|cima|baixo)|embaixo|(?:em |na )?tela (?:cheia|inteira|toda)|(?:n?o |para o |pro )(?:outro|segundo) monitor|(?:n?a |para a |pra )(?:outra|segunda) tela)';
-const ONE = new RegExp(`^(?:(?:coloc\\w+|bot[ae]\\w*|deix\\w+|p[oe]e?|ponha|jog[ae]\\w*|mand[ae]\\w*|mov[ae]\\w*|arrast\\w+|abr\\w+|organiz\\w+)\\s+)?(?:(?:a janela d[eoa]|o|a|os|as|janela d[eoa]|minha?s?|meu)\\s+)*(.+?)\\s+(${POS})$`);
+const ONE = new RegExp(`^(?:(?:colo[cq]\\w+|bot[ae]\\w*|deix\\w+|p[oe]e?|ponha|jog\\w+|mand[ae]\\w*|mov[ae]\\w*|arrast\\w+|abr\\w+|organiz\\w+)\\s+)?(?:(?:a janela d[eoa]|o|a|os|as|janela d[eoa]|minha?s?|meu)\\s+)*(.+?)\\s+(${POS})$`);
 const place = (s) => PLACE.find(([re]) => re.test(s.replace(/^(la|ali|ai) /, '')))?.[1] ?? (/esquerd/.test(s) ? 'esquerda' : /direit/.test(s) ? 'direita' : /cima/.test(s) ? 'cima' : /baixo/.test(s) ? 'baixo' : null);
 const NOT_WINDOW = /\b(volume|som|musica|emails?|branch|commit|celular|telefone|projeto|brilho|texto|botao|menu|css|codigo|carro|rua|vira|politica|partido|mao|foto|imagem|barra de tarefas)\b/;
 
 /** @returns {{ acao: 'organizar', janelas: { alvo: string, lugar: string }[] }|null} */
 export function windowsRequest(text) {
-  const t = stripHead(normalize(stripWakeWord(text)).replace(/[.!?]+$/, '')).replace(/\s*\b(por favor|pra mim|para mim|agora)$/, '');
+  const t = stripHead(normalize(stripWakeWord(text)).replace(/[.!?]+$/, '')).replace(/^que (voce )?/, '').replace(/\s*\b(por favor|pra mim|para mim|agora)$/, '');
   if (NOT_WINDOW.test(t) || /\bnao\b/.test(t)) return null;
   const alone = t.match(/^(maximiz\w+|minimiz\w+|restaur\w+)\s+(?:(?:a janela d[eoa]|o|a|meu|minha)\s+)*(.+)$/);
   if (alone && !/^(tudo|todas?|as janelas|janelas|tela)/.test(alone[2])) return { acao: 'organizar', janelas: [{ alvo: alone[2], lugar: alone[1].startsWith('max') ? 'cheia' : alone[1].startsWith('min') ? 'minimizada' : 'normal' }] };
@@ -43,16 +44,19 @@ public static class J {
     ShowWindow(h, 9); R o, v; GetWindowRect(h, out o);
     if (DwmGetWindowAttribute(h, 9, out v, 16) != 0) v = o;
     int l = v.l - o.l, c = v.t - o.t, r = o.r - v.r, b = o.b - v.b;
-    return SetWindowPos(h, IntPtr.Zero, x - l, y - c, w + l + r, t + c + b, 0x0040);
+    SetWindowPos(h, IntPtr.Zero, x - l, y - c, w + l + r, t + c + b, 0x0040); System.Threading.Thread.Sleep(250);
+    // Programa com largura mínima passa do meio, mas foi para o lugar certo
+    GetWindowRect(h, out o); return Math.Abs(o.l - (x - l)) <= 40 && Math.Abs(o.t - (y - c)) <= 40;
   }
 } }
 '@;
 [void][JarvisJanela.J]::SetProcessDPIAware();
-$all=@(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { $d=''; try { $d=$_.MainModule.FileVersionInfo.FileDescription } catch {}; @{ h=$_.MainWindowHandle; p=$_.ProcessName; d=$d; t=$_.MainWindowTitle } });
-$out=@();
+${WINDOW_LIST}
+$out=@(); $usadas=@();
 foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
   $w=$null;
-  foreach ($n in $j.nomes) { $w=$all | Where-Object { $_.p -eq $n -or $_.d -eq $n } | Select-Object -First 1; if (!$w) { $w=$all | Where-Object { (" $($_.d) ").ToLower().Contains(" $n ".ToLower()) -or $_.t.ToLower().EndsWith("- $n".ToLower()) -or $_.t -eq $n } | Select-Object -First 1 }; if ($w) { break } }
+  foreach ($n in $j.nomes) { $w=$janelas | Where-Object { $usadas -notcontains $_.h -and (Casa $_ $n) } | Select-Object -First 1; if ($w) { break } }
+  if ($w) { $usadas+=$w.h }
   if (!$w) { $out+=$false; continue }
   $h=[IntPtr]$w.h; $s=[Windows.Forms.Screen]::FromHandle($h); $a=$s.WorkingArea; $mw=[int]($a.Width/2); $mh=[int]($a.Height/2);
   switch ($j.lugar) {
@@ -61,7 +65,7 @@ foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
     'cheia' { [void][JarvisJanela.J]::ShowWindow($h,3); $ok=$true } 'minimizada' { [void][JarvisJanela.J]::ShowWindow($h,6); $ok=$true } 'normal' { [void][JarvisJanela.J]::ShowWindow($h,9); $ok=$true }
     'outro' { $o=[Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $s.DeviceName } | Select-Object -First 1; if ($o) { $b=$o.WorkingArea; $ok=[JarvisJanela.J]::Put($h,$b.X,$b.Y,$b.Width,$b.Height) } else { $ok='um' } }
   }
-  $out+=$ok
+  if ($ok -eq $false) { $ok='preso' }; $out+=$ok
 }
 ConvertTo-Json -Compress -InputObject @($out)`;
 
@@ -82,6 +86,7 @@ export async function runWindows({ janelas }, { run = powershell, apps = listApp
   return [
     ok.length ? `Pronto: ${ok.join(' e ')}.` : '',
     missing.length ? `${missing.join(' e ')} não ${missing.length > 1 ? 'estão abertos' : 'está aberto'}. Peça para abrir e depois para organizar.` : '',
+    done.includes('preso') ? 'Uma das janelas não aceitou mudar de lugar.' : '',
     done.includes('um') ? 'Só encontrei um monitor ligado.' : '',
   ].filter(Boolean).join(' ');
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { soundKey } from '../workspace/mention.js';
 import { openUrl } from '../voice/open-url.js';
 
 /**
@@ -84,8 +85,30 @@ function clean(text) {
 
 const SAME = /\b(ess[ae]|est[ae]|mesm[ao]|[uú]ltima|a) (mesma )?(pesquisa|busca)\b/i;
 
+const swapWord = (term, old, now, last) => {
+  const want = normalize(old).split(' ').filter((w) => w.length > 1).map((w) => soundKey(w) || w);
+  const words = term.split(' ');
+  const hits = words.map((_, i) => i).filter((i) => want.length && want.every((w, k) => near(soundKey(normalize(words[i + k] ?? '')) || normalize(words[i + k] ?? ''), w)));
+  if (!hits.length) return null;
+  words.splice(last ? hits.at(-1) : hits[0], want.length, now);
+  return words.join(' ');
+};
+/** O Whisper troca "Martim" por "Martin": a última letra não conta. */
+const near = (a, b) => a === b || (a.length > 3 && b.length > 3 && a.slice(0, -1) === b.slice(0, -1));
+/** "Apaga o primeiro Martim e coloca React", "troca Martim por React". @returns {string|null} */
+function fixTerm(said, term) {
+  const end = '[\\s,.!?]*(?:(?:no lugar(?: dele)?|para mim|pra mim|por favor|a[ií]|l[aá])[\\s,.!?]*)*$';
+  const m = said.match(re(`${B}(?:apag|tir|remov|delet)\\p{L}*\\s+(?:a[ií] )?(.+?)[\\s,.]+e?\\s*(?:coloc|escrev|bot|p[oõ]e|digit)\\p{L}*\\s+(?:o nome |a palavra |o |a )?(.+?)${end}`)) ?? said.match(re(`${B}troc\\p{L}*\\s+(.+?)\\s+por\\s+(.+?)${end}`));
+  if (!m || m[2].split(' ').length > 6) return null;
+  if (/^(tudo|a pesquisa|o texto)$/i.test(m[1].trim())) return m[2];
+  const old = m[1].replace(re(`${B}(?:[oa] )?(?:primeir[oa]|[uú]ltim[oa]|segund[oa]|nome|palavra)${E}`, 'giu'), ' ').replace(/[,.]/g, ' ').replace(re(`^\\s*(?:[oa]|d[oea])\\s+`), ' ').replace(/\s+/g, ' ').trim();
+  return swapWord(term, old, m[2], /[uú]ltim/i.test(m[1]));
+}
+
 /** "Essa mesma pesquisa, só que com React na frente". @returns {string|null} o termo novo */
 export function refineTerm(said, term) {
+  const fixed = fixTerm(said, term);
+  if (fixed) return fixed;
   if (!SAME.test(said) && !/\bpesquis\p{L}+ (de novo|outra vez)\b/iu.test(said)) return null;
   const t = said.replace(/[.!?]+$/, '').replace(re(`\\s+(?:para mim|pra mim|por favor|agora)$`), '');
   const swap = t.match(re(`${B}(?:com|troca\\p{L}*|p[oõ]e|coloca\\p{L}*) (?:o |a |por )?(.+?) (?:em vez d[eoa]|no lugar d[eoa]) (.+)$`)) ?? (([, a, b] = t.match(re(`${B}troca\\p{L}* (?:o |a )?(.+?) por (.+)$`)) ?? []) => (a ? [, b, a] : null))();

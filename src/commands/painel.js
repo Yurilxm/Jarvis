@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimDailyCheckup, runChecks, summarizeCheckup } from '../checkup.js';
@@ -24,9 +25,12 @@ import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launc
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { hear, stopHearing } from '../painel/hear.js';
-import { screenshot } from '../pc/apps.js';
+import { createScreenFeed } from '../pc/screen-feed.js';
+import { tapScreen } from '../pc/screen-control.js';
 import { createKeepAwake } from '../pc/awake.js';
 import { wakeInfo } from '../pc/network.js';
+import { APK } from './celular.js';
+import { dueEvents } from '../pc/calendar-watch.js';
 import { dueReminders } from '../pc/reminders.js';
 import { speakTextControllable } from '../voice/sound.js';
 import { linkCable } from '../phone/adb.js';
@@ -39,6 +43,7 @@ const DEFAULT_PORT = 4747;
 const ROUTINE_MS = 60 * 1000;
 const CABLE_MS = 15 * 1000;
 const REMINDER_MS = 3 * 1000;
+const AGENDA_MS = 60 * 1000;
 const MAIL_MS = 2 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
@@ -169,7 +174,9 @@ export async function runPainel(args) {
       choose: (id) => updateVoiceConfig({ ttsEngine: 'natural', vozNatural: id }),
       sound: async (text, voice) => (neuralInstalled() ? neuralVoice({ idleMs: 10 * 60000 }).sound(prepareForSpeech(text, 1200), voice ?? voiceOf(readVoiceConfig())) : null),
     },
-    screen: process.platform === 'win32' ? () => screenshot() : null,
+    screen: process.platform === 'win32' ? createScreenFeed() : null,
+    appFile: () => { try { return fs.readFileSync(APK); } catch { return null; } },
+    tap: process.platform === 'win32' ? tapScreen : null,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);
@@ -201,14 +208,17 @@ export async function runPainel(args) {
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
+  const tellNow = (titulo, texto, inteiro = texto) => {
+    hub.add('jarvis', inteiro, { aviso: true });
+    hub.notice(titulo, texto);
+    notify('Jarvis', inteiro).catch(() => {});
+    Promise.resolve(speakTextControllable(inteiro)).catch(() => {});
+  };
   const reminders = setInterval(() => {
-    for (const text of dueReminders()) {
-      hub.add('jarvis', text, { aviso: true });
-      hub.notice(text.startsWith('Lembrete: ') ? 'Lembrete' : 'Jarvis', text.replace(/^Lembrete: /, ''));
-      notify('Jarvis', text).catch(() => {});
-      Promise.resolve(speakTextControllable(text)).catch(() => {});
-    }
+    for (const text of dueReminders()) tellNow(text.startsWith('Lembrete: ') ? 'Lembrete' : 'Jarvis', text.replace(/^Lembrete: /, ''), text);
   }, REMINDER_MS);
+  // Compromissos da agenda. Sem internet, tenta de novo no próximo minuto
+  const agenda = setInterval(() => dueEvents().then((list) => list.forEach((e) => tellNow(e.titulo, e.texto, `${e.titulo}: ${e.texto}`)), () => {}), AGENDA_MS);
   if (values.voz || (!values['sem-voz'] && readVoiceConfig().escuta !== false)) voice.command('ligar');
 
   success('Painel do Jarvis no ar.');
@@ -232,6 +242,7 @@ export async function runPainel(args) {
   clearInterval(routine);
   clearInterval(cableTimer);
   clearInterval(reminders);
+  clearInterval(agenda);
   clearInterval(mailTimer);
   awake.stop();
   stopHearing();

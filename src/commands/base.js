@@ -22,7 +22,9 @@ export async function runBase(args) {
     if (!rest.length) throw new Error('Diga o arquivo: jarvis base adicionar <arquivo.md>');
     for (const file of rest) { const { nome, trocado } = addContext(file); success(`${trocado ? 'Atualizado' : 'Adicionado'}: ${nome}`); }
   } else if (action === 'colar') {
-    const { nome, trocado } = addText(await pasted(), rest.join(' ') || undefined);
+    const text = await pasted();
+    if (/^\s*(jarvis|npm|node|npx)\s[^\n]*$/i.test(text)) throw new Error('O que está copiado é um comando, não o texto. Copie o texto com Control C e rode de novo.');
+    const { nome, trocado } = addText(text, rest.join(' ') || undefined);
     success(`${trocado ? 'Atualizado' : 'Guardado'}: ${nome}`);
     if (trocado) dim(`  O anterior ficou em ${nome}.anterior`);
   } else if (action === 'anotar') {
