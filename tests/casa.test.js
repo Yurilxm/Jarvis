@@ -154,10 +154,10 @@ describe('mensagens agendadas', () => {
   const talk = async (frase, extra = {}) => runChat(chatRequest(frase, NOW), { windows: true, now: () => NOW, drive: jest.fn(), ...extra });
 
   test('cancela só a da pessoa; sem nome e com várias, pergunta qual', async () => {
-    add('Ana'); add('Monique');
+    add('Ana'); add('Marisa');
     expect((await talk('cancela a mensagem agendada')).fala).toMatch(/São 2/);
     expect(listScheduled()).toHaveLength(2);
-    expect((await talk('cancela a mensagem agendada para a Monique')).fala).toBe('Cancelei a mensagem agendada para Monique.');
+    expect((await talk('cancela a mensagem agendada para a Marisa')).fala).toBe('Cancelei a mensagem agendada para Marisa.');
     expect(listScheduled().map((m) => m.nome)).toEqual(['Ana']);
     add('Bia');
     expect((await talk('cancela todas as mensagens agendadas')).fala).toMatch(/Cancelei as 2/);

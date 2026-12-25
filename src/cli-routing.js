@@ -20,7 +20,8 @@ export const ALIASES = {
   a: 'analyze',
   w: 'scan',
   tr: 'transcrever',
-  ctx: 'contexto'
+  ctx: 'contexto',
+  projetos: 'workspace'
 };
 
 /** Quem errou uma letra: "stauts" → status. @returns {string|null} */

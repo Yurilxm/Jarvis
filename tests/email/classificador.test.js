@@ -54,6 +54,28 @@ describe('classificação automática', () => {
   });
 });
 
+describe('casos reais que estavam no lugar errado', () => {
+  test.each([
+    ['no-reply@accounts.google.com', 'Sua Conta do Google foi recuperada'], ['no-reply@accounts.google.com', 'Your Google Account is being deleted'],
+    ['no-reply@cc.yahoo.com', 'Método de verificação em duas etapas alterado para sua conta Yahoo'], ['no-reply@cc.yahoo.com', 'Chave de acesso removida de sua  conta Yahoo'],
+    ['noreply@github.com', '[GitHub] A new SSH authentication public key was added to your account'], ['noreply@github.com', '[GitHub] An email address was added to your account.'],
+    ['noreply@discord.com', 'A senha do Discord foi alterada'], ['noreply@discord.com', 'Verificar o acesso do Discord de uma nova localização'], ['noreply@steampowered.com', 'Novo início de sessão no Steam'],
+    ['noreply@battle.net', 'Conta Battle.net - Aviso de mudança de senha'], ['x@mkt.pagbank.com.br', 'Yuri, sua habilitação de segurança foi concluída com sucesso'],
+    ['x@supabase.com', "Your Supabase Project X has been paused.".replace('X', "Ana's Project")], ['x@render.com', 'Your free Render database expires soon: loja-db'],
+    ['x@po.atlassian.net', '[AÇÃO NECESSÁRIA] Sua assinatura de Jira vai ser desativada em breve'], ['x@ciee.org.br', 'Portal CIEE - Preenchimento obrigatório do relatório'],
+  ])('importante: %s, %s', (from, subject) => expect(classify(mail(from, subject)).category).toBe('importante'));
+  test('conta que será excluída é importante mesmo com descadastro', () => expect(classify(mail('x@mail.shopee.com.br', 'Sua conta Shopee será excluída', bulk)).category).toBe('importante'));
+  test('rematrícula em massa não vai para o lixo; com desconto, vai', () => {
+    expect(classify(mail('x@uva.br', 'Yuri, sua rematrícula para 2027 começa agora!', bulk)).category).toBe('normal');
+    expect(classify(mail('x@uva.br', 'Última chance: garanta 20% de desconto na rematrícula', bulk)).category).toBe('lixo');
+  });
+  test('folheto sobre fatura não é cobrança, e desconto sem descadastro é propaganda', () => {
+    expect(classify(mail('noreply@provedor.com.br', 'SAIBA TUDO sobre a Fatura')).category).not.toBe('importante');
+    expect(classify(mail('a@faculdade.br', 'FACULDADE COM DESCONTOS QUE VOCÊ NUNCA VIU')).category).toBe('lixo');
+    expect(classify(mail('hello@mail.anime.com', 'Receba um desconto de 30% por um ano!')).category).toBe('lixo');
+  });
+});
+
 describe('regras da pessoa', () => {
   const rules = { importante: { remetentes: ['chefe@empresa.com'], assuntos: ['Rematrícula'] }, normal: { remetentes: ['loja.com'] }, lixo: { remetentes: ['empresa.com'] } };
 

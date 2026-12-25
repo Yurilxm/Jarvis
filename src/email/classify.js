@@ -20,17 +20,23 @@ const SECURITY = new RegExp([
   'nov[oa] (login|acesso|dispositivo)', '(unrecognized|unknown) (device|login)', 'signed in to your', 'new (login|sign-?in|device)', 'tentativa de (login|acesso)', 'atividade (suspeita|incomum)', 'unusual activity',
   'access token', 'api key', 'chave de api', 'secret (detected|exposed|leaked)', 'exposed', 'incidents? (detected|found)', 'vulnerabilit',
   'verifi(que|car) (seu|o) e-?mail', 'verify your (email|account)', 'dados da sua conta', 'files were .{0,20}deleted',
+  // mudanças na conta: quem não as fez precisa saber
+  'duas etapas', 'two-factor', 'chave de acesso (gerada|removida|adicionada|criada)', 'habilitacao de seguranca', 'mudanca de senha', 'senha .{0,30}foi (alterada|redefinida|trocada)',
+  'endereco de e-?mail (foi )?(adicionad|alterad|removid)', 'email address was (added|removed|changed)', 'public key was added', 'application has been added', 'informacoes de conta foram alteradas', 'mudancas nas suas configuracoes',
+  'nov[oa] (inicio de sessao|localizacao)', 'dispositivo autorizado', 'entrada na (sua )?conta', 'seu codigo \\d{4,}',
+  'conta .{0,40}(foi recuperada|sera (excluida|encerrada|apagada)|foi (excluida|encerrada|bloqueada))', 'account is (being deleted|no longer recoverable)', 'sign in to your .{0,20}account',
 ].join('|'));
 
 const MONEY = new RegExp([
   '\\bfatura', '\\bboleto', '\\bvenc(e|imento|ida)\\b', 'comprovante', 'nota fiscal', '\\bnf-?e\\b', 'cobranca', 'invoice', '\\breceipt', 'recibo',
   'pagamento .{0,60}\\b(recebido|aprovado|recusado|confirmado|pendente|nao)', 'seu cartao .{0,25}(chegou|a caminho|entregue|bloqueado)', 'payment (failed|received|due)', 'pix (recebido|enviado)', 'transferencia (recebida|enviada)',
   'assinatura .{0,40}(cancelad|suspens|expir|renovad)', 'subscription .{0,40}(cancel|expir|renew|end)', 'estorno', 'reembolso', 'refund',
+  'subscription .{0,20}deactivated', 'assinatura .{0,40}desativad', 'recurring billing', 'payment details to keep', 'informe de rendimentos', 'project has been paused', 'database (has expired|expires soon)',
 ].join('|'));
 
 const LIFE = new RegExp([
   'entrevista', 'interview', 'processo seletivo', 'proposta de (emprego|estagio|trabalho)', '\\bcontrato\\b', 'matricula', '\\bprova\\b', 'consulta (medica|marcada|confirmada)',
-  'intimacao', 'imposto', 'convite para (a )?reuniao', 'prazo (final|termina|encerra)',
+  'intimacao', 'imposto', 'convite para (a )?reuniao', 'prazo (final|termina|encerra)', 'preenchimento obrigatorio',
 ].join('|'));
 
 const PROMO = new RegExp([
@@ -40,7 +46,11 @@ const PROMO = new RegExp([
 ].join('|'));
 
 /** Basta o assunto, mesmo sem descadastro nem remetente de campanha. */
-const OBVIOUS_PROMO = /\d+ ?% ?(off|de desconto)|em promocao|\bcupom|frete gratis|black friday/;
+const OBVIOUS_PROMO = /\d+ ?% ?(off|de desconto|de bolsa|\+ desconto)|desconto (de \d|liberado|extra)|descontos que|em promocao|\bcupom|frete gratis|black friday/;
+/** Fala de fatura ou pagamento para ensinar, não para cobrar. */
+const LESSON = /\bsaiba tudo\b|\bdicas (para|de)\b/;
+/** Vem em massa, mas a pessoa pode precisar: nunca é lixo. */
+const STUDY = /\brematricula|calendario academico|atividades complementares/;
 const BROKEN_RUN = /\b(run|build|deploy(ment)?|pipeline|workflow) failed\b|falh(a|ou) (no|na|o|a)? ?(deploy|build|pipeline)/;
 
 /** Subdomínio ou domínio próprio de campanha: "mkt.loja.com", "email-loja.com.br". */
@@ -92,12 +102,13 @@ export function classify(message, rules = DEFAULT_RULES) {
   const promo = PROMO.test(subject);
   const campaign = MARKETING_HOST.test(host);
   if (SECURITY.test(subject) && !promo) return { category: 'importante', reason: 'segurança da conta' };
-  if (MONEY.test(subject) && !promo && !(massive && campaign)) return { category: 'importante', reason: 'pagamento ou assinatura' };
+  if (MONEY.test(subject) && !promo && !LESSON.test(subject) && !(massive && campaign)) return { category: 'importante', reason: 'pagamento ou assinatura' };
   if (LIFE.test(subject) && !promo && !massive) return { category: 'importante', reason: 'compromisso ou prazo' };
   if (PERSONAL_HOST.test(host) && !massive && !ROBOT.test(user)) return { category: 'importante', reason: 'pessoa' };
 
   if (WORK_HOST.test(host) && BROKEN_RUN.test(subject)) return { category: 'importante', reason: 'automação falhou' };
   if (WORK_HOST.test(host) && !promo) return { category: 'normal', reason: 'ferramenta de trabalho' };
+  if (massive && !promo && STUDY.test(subject)) return { category: 'normal', reason: 'vida acadêmica' };
   if (massive) return { category: 'lixo', reason: promo ? 'promoção' : 'envio em massa' };
   if (promo && (campaign || ROBOT.test(user))) return { category: 'lixo', reason: 'promoção' };
   if (OBVIOUS_PROMO.test(subject) && !PERSONAL_HOST.test(host)) return { category: 'lixo', reason: 'promoção' };

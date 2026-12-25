@@ -20,7 +20,7 @@ describe('cli routing', () => {
 
   it('cobre todos os aliases documentados', () => {
     expect(Object.keys(ALIASES).sort()).toEqual(
-      ['a', 'b', 'c', 'ctx', 'd', 'h', 'i', 'j', 'm', 'p', 'r', 's', 't', 'tr', 'u', 'w'].sort()
+      ['a', 'b', 'c', 'ctx', 'd', 'h', 'i', 'j', 'm', 'p', 'projetos', 'r', 's', 't', 'tr', 'u', 'w'].sort()
     );
   });
 
