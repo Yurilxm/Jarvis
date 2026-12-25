@@ -20,6 +20,7 @@ import { phoneAction, phoneRequest } from '../phone/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
 import { gameRequest, runGame } from '../pc/games.js';
+import { countRequest, runCount } from '../workspace/count.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
@@ -48,6 +49,7 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
     ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
+    ?? make('contagem', countRequest(said), 'Conta os projetos da pasta')
     ?? make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
     ?? make('base', contextRequest(said), 'Sua base de contexto')
     ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
@@ -81,7 +83,8 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
-  } else if (tipo === 'chatgpt') {
+  } else if (tipo === 'contagem') await speak(runCount(pedido, deps.contagem), { maxChars: 700 });
+  else if (tipo === 'chatgpt') {
     if (!confirmed) await speak('Vou olhar suas conversas do ChatGPT.', { bargeIn: false });
     const { fala, pergunta, pedido: novo } = await runChatGpt(pedido, { confirmed, ...deps.chatgpt });
     if (pergunta) return ask(pergunta, novo);

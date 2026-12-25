@@ -7,9 +7,12 @@ import { dateOf, without } from './dates.js';
 
 /** Lembretes e timers. Quem avisa é o painel, que fica ligado em segundo plano. */
 const file = () => dataPath('lembretes.json');
-const WORDS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, quinze: 15, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60 };
+const WORDS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60 };
 const NUM = `(\\d{1,3}|${Object.keys(WORDS).join('|')})`;
 const num = (s) => WORDS[s] ?? Number(s);
+/** Minutos falados: "onze", "vinte e cinco", "meia". */
+export const MINUTE = `(?:(?:vinte|trinta|quarenta|cinquenta) e (?:um|dois|tr[eê]s|quatro|cinco|seis|sete|oito|nove)|meia|\\d{1,2}|${Object.keys(WORDS).filter((w) => WORDS[w] < 60).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}\\d])`;
+const minutes = (s) => (s === 'meia' ? 30 : s.split(' e ').reduce((n, w) => n + num(w), 0));
 const UNIT = { segundo: 1e3, minuto: 6e4, hora: 36e5, dia: 864e5 };
 const MAX_MS = 366 * 864e5;
 
@@ -29,8 +32,11 @@ export const spokenHour = (said) => String(said).replace(/(?<!\p{L})(?:(?:de|uma
 /** "Às 15h30", "às nove da manhã". @returns {{ hora: number, minuto: number, vago: boolean }|null} */
 export function timeOf(t) {
   const clock = t.match(new RegExp(`\\b(?:as|a|para as|pras) ${NUM}(?:(?::| ?h ?)(\\d{2})| ?h\\b| horas?| e (meia|${Object.keys(WORDS).join('|')}|\\d{1,2}))?(?: da (manha|tarde|noite))?\\b`));
-  if (!clock && /\bmeia[- ]noite\b/.test(t)) return { hora: 0, minuto: 0, vago: false };
-  if (!clock) return /\bmeio[- ]dia\b/.test(t) ? { hora: 12, minuto: 0, vago: false } : null;
+  if (!clock) {
+    const named = t.match(new RegExp(`\\b(meia[- ]noite|meio[- ]dia)\\b(?: e (${MINUTE}))?`, 'u'));
+    const minuto = named?.[2] ? minutes(named[2]) : 0;
+    return named && minuto < 60 ? { hora: named[1].startsWith('meia') ? 0 : 12, minuto, vago: false } : null;
+  }
   let hora = num(clock[1]);
   const minuto = clock[2] ? Number(clock[2]) : clock[3] === 'meia' ? 30 : clock[3] ? num(clock[3]) : 0;
   if (hora > 23 || minuto > 59) return null;

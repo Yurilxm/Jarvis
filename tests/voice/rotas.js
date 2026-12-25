@@ -5,6 +5,9 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // reais, 25/12 de madrugada
+  ['contagem', 'Na minha pasta de projetos, quantos projetos tem no total e quantos deles tem Readme?'],
+  ['conversa:whatsapp:enviar', 'Manda uma mensagem lá no meu WhatsApp para Marisa, meia-noite e onze, desejando feliz natal e fala essa é uma mensagem do Jarvis.'],
   // reais, 24/12 perto da meia-noite
   ['chatgpt:apagar', 'Abre lá o meu chat GPT e tem duas conversas que é multiplicação 9x9 e multiplicação 7x8. Eu quero que você exclua essas duas.', 'exclui a conversa capital da França do ChatGPT'],
   ['email-lixeira', 'Eu quero que você exclua o último e-mail do Notion Team. Um novo dispositivo fez login na sua conta. Pode excluir.'],

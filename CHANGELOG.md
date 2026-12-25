@@ -10,6 +10,10 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- "Quantos projetos eu tenho e quantos têm README?" responde com números, em vez de abrir um README.
+- WhatsApp: contato com status novo não é mais confundido com os recados da busca ("há mais de uma conversa").
+- "Meia-noite e onze" e "desejando feliz natal e fala…" são entendidos. "Não, pode apagar" vale como sim quando dá para desfazer.
+- A auditoria mostra os pedidos que falharam na última semana, com o motivo, e não lista mais o que já foi resolvido.
 - "Exclui do ChatGPT a conversa tal": pergunta dizendo os títulos e apaga em segundo plano.
 - "Sim" ou "não" falado responde à pergunta aberta no painel, e a pergunta da lixeirinha aparece no meio da tela.
 - "Para quem?" aceita "Eu é o meu contato" e "pra Ana", guarda a hora pedida e não toma "Caramba!" por nome.

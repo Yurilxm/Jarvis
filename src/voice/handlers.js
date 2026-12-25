@@ -483,7 +483,7 @@ const PUT_HERE = /\b(colo[cq]\w+|bota\w*|poe|ponha|mostr\w+|abr\w+|exib\w+|manda
  */
 function aboutReadme(text, project, now) {
   const t = normalize(text);
-  if (WRITES_DOCS.test(t)) return false;
+  if (WRITES_DOCS.test(t) || /\b(quant[oa]s?|quais)\b/.test(t)) return false; // pergunta sobre os projetos, não pede o arquivo
   if (/\breadme\b/.test(t) || (project && /\bregime\b/.test(t))) return true;
   return topic.readme && now - topic.at < TOPIC_MS && tokenize(t).length <= 20 && PUT_HERE.test(t) && /\b(ele|isso|aqui|tela|chat|conversa|terminal|painel|inteiro|completo)\b/.test(t);
 }
@@ -575,7 +575,7 @@ async function route(text, opts) {
   }
   // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada
   const chat = opts.fromAI ? null : chatRequest(text);
-  if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: chat, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
+  if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: { ...chat, dito: text }, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
   if (!opts.single) {
     const routine = routineRequest(text);
     const planned = routine?.acao === "rodar" && routineSteps(routine.nome);

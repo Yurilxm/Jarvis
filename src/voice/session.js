@@ -43,6 +43,9 @@ const AWAITS = /\?\s*(?:Diga[^?]*)?$|\bDiga (?:só )?o nome[^?]*$/;
  * @returns {boolean|null}
  */
 export function parseConfirmation(text, question = "") {
+  // "Não, pode apagar. Pode excluir": o "não" responde a outra coisa. Só com a vírgula, com o verbo da pergunta e se der para desfazer
+  const turned = question && !/não dá para desfazer/i.test(question) && String(text).match(/^\s*n[ãa]o\s*[,.]\s*(pode\s+.+)$/iu)?.[1];
+  if (turned && /^pode (apagar|excluir|mandar|enviar|fazer|jogar|salvar|marcar)\b/.test(normalize(turned)) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|depois)\b/.test(normalize(turned))) return true;
   const t = normalize(text);
   if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && /\b(mas|porem|antes|depois|outr[oa]|talvez|acho)\b/.test(t)) return null;
   if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|porem|antes|depois|outr[oa]|errado|talvez|acho|parar|desist\w*)\b|\b(para|pare)$/.test(t)) {

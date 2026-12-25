@@ -715,6 +715,7 @@ Por voz, no painel ou pelo celular:
 | "Mostra o README do Nick site" | Coloca o arquivo inteiro na conversa. "Lê o README" fala o resumo |
 | "Deixa eu ler", "não precisa falar" | Para de falar e espera você chamar |
 | "Revisa o projeto inteiro" | `jarvis review projeto` |
+| "Quantos projetos eu tenho e quantos têm README?" | Conta na sua pasta e diz quais não têm |
 | "Como está o projeto Veto?" | Branch, alterações e último commit |
 
 Os nomes dos projetos da pasta entram na dica do Whisper e são corrigidos pelo som (`Nixite` vira `Nick_site`). Um nome que não existe não roda no projeto atual.

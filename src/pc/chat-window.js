@@ -200,11 +200,15 @@ public static class C {
     }
     return false;
   }
+  static int win0() { return Bounds().l; }
   /** Título de cada linha da lista: a célula com o começo do texto da linha, sem o horário no fim. */
   public static List<Item> Chats() {
     var all = All(29); var list = new List<Item>();
+    // Abaixo do título "Mensagens" são recados encontrados pela busca, com o nome da conversa repetido
+    int end = int.MaxValue; foreach (var h in All(20)) if (Regex.IsMatch(h.nome, "^(Mensagens|Messages)$") && h.r.l < 200 + win0() && h.r.t < end) end = h.r.t;
     foreach (var i in all) foreach (var j in all) {
-      if (i == j || !j.nome.StartsWith(i.nome) || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t)) continue;
+      // O título é a célula do alto da linha. Antes dele pode vir "Ver status", o tempo de uma foto…
+      if (i == j || j.r.t >= end || j.nome.IndexOf(i.nome) < 0 || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t) || (i.r.t - j.r.t) > 0.35 * (j.r.b - j.r.t) || (i.r.r - i.r.l) < 0.4 * (j.r.r - j.r.l)) continue;
       var name = Regex.Replace(i.nome, " (\\\\d{1,2}:\\\\d{2}|\\\\d{1,2}/\\\\d{1,2}/\\\\d{2,4}|[Oo]ntem|[Hh]oje|[Aa]gora|(segunda|ter\u00e7a|quarta|quinta|sexta)-feira|s\u00e1bado|domingo)$", "");
       name = Regex.Replace(name, "^\\\\d+ (mensage(m|ns) n.o lidas?|unread messages?) ", ""); // aviso de não lidas vem antes do nome
       if (name.Length <= 80) list.Add(new Item { e = j.e, nome = name, r = i.r }); break;

@@ -3,7 +3,8 @@ import { soundKey } from '../workspace/mention.js';
 import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
 import { nickOf, rememberNick } from './contacts.js';
-import { spokenHour, when } from './reminders.js';
+import { noteFailure } from '../voice/failures.js';
+import { MINUTE, spokenHour, when } from './reminders.js';
 import { cancelScheduled, listScheduled, schedule } from './scheduled-messages.js';
 
 /**
@@ -12,7 +13,7 @@ import { cancelScheduled, listScheduled, schedule } from './scheduled-messages.j
  */
 const NAMES = { whatsapp: 'WhatsApp', discord: 'Discord' };
 const APP = /(?<!\p{L})(?:whats\s?app|whats|wpp|zap(?:\s?zap)?|discord)(?!\p{L})/iu;
-const END = "(?=\\s+(?:e|é|n[oa]|pel[oa]|lá|aí|a[ií]|agora|amanh[ãa]|hoje|dia|depois|daqui|escrev\\p{L}*|escrit\\p{L}*|diz\\p{L}*|falando|fala|que|com|mand\\p{L}*|envi\\p{L}*|coloc\\p{L}*|bot\\p{L}*|às|à|exatamente|meia[- ]noite|meio[- ]dia|por|pra|para|pro|aqui|de (?:voz|v[ií]deo))(?!\\p{L})|\\s*[,.:;!?]|\\s*$)";
+const END = "(?=\\s+(?:e|é|n[oa]|pel[oa]|lá|aí|a[ií]|agora|amanh[ãa]|hoje|dia|depois|daqui|escrev\\p{L}*|escrit\\p{L}*|diz\\p{L}*|falando|desej\\p{L}*|fala|que|com|mand\\p{L}*|envi\\p{L}*|coloc\\p{L}*|bot\\p{L}*|às|à|exatamente|meia[- ]noite|meio[- ]dia|por|pra|para|pro|aqui|de (?:voz|v[ií]deo))(?!\\p{L})|\\s*[,.:;!?]|\\s*$)";
 const WHO = `(?:o |a |meu |minha )?([\\p{L}](?:[\\p{L}\\d_'-]|\\.(?=\\p{L}))*(?:\\s+(?!(?:e|n[oa]|pel[oa])\\s|(?:amanh[ãa]|hoje|dia|depois|exatamente|meia|às|à)(?!\\p{L}))[\\p{L}\\d](?:[\\p{L}\\d_'-]|\\.(?=\\p{L}))*){0,3}?)${END}`;
 const TO = '(?:para|pra|pro|ao|à)';
 const re = (s) => new RegExp(`(?<!\\p{L})${s}`, 'iu');
@@ -28,7 +29,7 @@ const PERSON = [
 const NOT_PERSON = /^mim\b|^(mim|ele|ela|eles|voce|gente|todos|todo mundo|computador|pc|celular|telefone|lanterna|microfone|jarvis|whats ?app|zap|discord|lixeira|agente|ia|email|e mail|projeto|branch|main|painel|som|musica|tela|minha|meu|casa|luz|agenda|calendario|base)$/;
 const TEXT = [
   /["“”'‘]([^"“”]{1,1500})["“”'’]\s*(?:pr[ao]|para)?.{0,30}$/su,
-  re('(?:(?:que (?:est[áa]|esteja) )?escrit[oa]|escrevendo|dizendo|falando|perguntando|avisando|com (?:o texto|a mensagem|a frase))\\s*:?\\s+(?:assim:? |que |o seguinte:? )?(.+)$'),
+  re('(?:(?:que (?:est[áa]|esteja) )?escrit[oa]|escrevendo|dizendo|falando|desejando|perguntando|avisando|com (?:o texto|a mensagem|a frase))\\s*:?\\s+(?:assim:? |que |o seguinte:? )?(.+)$'),
   /:\s*(.+)$/su,
   re("(?:fala|diz|avisa|pergunta|escreve|manda|responde)\\p{L}*\\s+(?:para|pra|pro|ao|à|o|a)\\s+.{2,60}?\\s+que\\s+(.+)$"),
   /(?:^|[.!?,]\s+)(?:e\s+)?(?:fala|fale|diz|diga|escreve|escreva)(?:\s+(?:assim|s[óo]|l[áa]|isso))?[,:]?\s+(?!(?:com|para|pra|pro|que voc)\b)([^.]+(?:\.\s*[^.]+)*)\.?$/iu,
@@ -57,7 +58,7 @@ const FAMILY = /(?<!\p{L})(m[ãa]e|pai|irm[ãa]o?|v[óo]|av[óôo]|tia|tio|prim[
 const SAME_TEXT = /\b(que (eu )?(te )?(falei|disse|pedi|mandei)|essa mensagem|a mesma mensagem|aquela mensagem)\b/;
 const SCHEDULED = /\b(mensage(m|ns)|recados?)\b.*\b(agendad|programad)\w*|\b(agendad|programad)\w* .*\bmensage(m|ns)\b/;
 const PLAN = /\b(agend(a|ar|e|ando)|program(a|ar|e|ando))\b/;
-const TIME = /(?<!\p{L})(?:exatamente |bem )?(?:(?:[àa]s?|para as?|pras?) )?(?:meia[- ]noite|meio[- ]dia|\d{1,2}(?:h\d{0,2}|:\d{2}| horas?))(?: em ponto)?(?: da (?:manh[ãa]|tarde|noite))?(?!\p{L})/giu;
+const TIME = new RegExp(`(?<!\\p{L})(?:exatamente |bem )?(?:(?:[àa]s?|para as?|pras?) )?(?:(?:meia[- ]noite|meio[- ]dia)(?: e ${MINUTE})?|\\d{1,2}(?:h\\d{0,2}|:\\d{2}| horas?))(?: em ponto)?(?: da (?:manh[ãa]|tarde|noite))?(?!\\p{L})`, 'giu');
 const IMAGE = /\b(print|screenshot|captura de tela|foto da (minha )?tela|imagem d[oa] (tela|painel|jarvis))\b/;
 const picture = (t) => (PANEL_IMAGE.test(t.replace(/^jarvis /, '')) ? 'painel' : /\b(tir\w+|bat[ae]\w*|captur\w+|faz|fazer|agora)\b/.test(t) || !/\bultim[oa]\b/.test(t) ? 'tela' : 'ultimo');
 /** "Está vendo esse 'norte zx'?" */
@@ -136,10 +137,13 @@ export function chatRequest(text, now = Date.now()) {
     ?? (/\b(mand|envi)\w*/.test(t) ? tidy(said.split(new RegExp(`${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[.:,;]\\s+`, 'u'))[1] ?? '').replace(/^(?:(?:l[áa] )?(?:no|pelo) (?:whats\w*|zap|discord)|(?:mand|envi|fal|diz)\p{L}*(?: isso)?)$/iu, '') || undefined : undefined);
   if (joined && texto && said.slice(said.indexOf(joined[2])).startsWith(texto.slice(0, 5))) base.nome = joined[1];
   if (texto) {
+    // "Desejando feliz natal e fala essa é do Jarvis": são duas frases do mesmo recado
+    const parts = texto.split(/\s+e\s+(?:fala|diz|escreve|coloca)(?:\s+(?:que|assim))?[,:]?\s+(?!(?:com|para|pra|pro)\b)/iu);
+    const recado = parts.length > 1 ? parts.map((p) => p.replace(/^./u, (c) => c.toUpperCase())).join('. ') : texto;
     // A hora pode estar no próprio recado ("chego às 9"): só vale a que está fora dele
     const outside = normalize(spokenHour(said.replace(texto, ' ')));
     const em = PLAN.test(outside) || /\b(meia[- ]noite|meio[- ]dia|amanha|hoje as|mais tarde|dia \d+|as \d+|daqui a?|em \d+ (minutos?|horas?))\b/.test(outside) ? when(outside, now) : null;
-    return { acao: 'enviar', ...base, texto: texto.slice(0, 1500), ...(em > now ? { em } : {}) };
+    return { acao: 'enviar', ...base, texto: recado.slice(0, 1500), ...(em > now ? { em } : {}) };
   }
   if (!chat && !WRITES.test(t)) return null;
   return { acao: WRITES.test(t) ? 'enviar' : 'abrir', ...base };
@@ -217,7 +221,11 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   waiting = null;
   if (r.acao === 'desistir') return { fala: 'Tudo bem, não enviei nada.' };
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
-  const failed = (res) => ({ fala: (PROBLEM[res.estado] ?? ((a) => `Não consegui mexer no ${a} agora. Não enviei nada.`))(app, r.nome) });
+  const failed = (res) => {
+    const fala = (PROBLEM[res.estado] ?? ((a) => `Não consegui mexer no ${a} agora. Não enviei nada.`))(app, r.nome);
+    if (r.dito) noteFailure(r.dito, `não deu certo: ${fala}`); // aparece na auditoria
+    return { fala };
+  };
   if (r.acao === 'sair') {
     if (!confirmed) return { pergunta: 'Saio da conta do Discord que está aberta neste computador? Para entrar de novo, vai precisar do e-mail e da senha.', pedido: r };
     const res = await drive('discord', { op: 'sair' });

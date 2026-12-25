@@ -62,15 +62,17 @@ export async function checkSecrets({ cwd, exec = run }) {
 }
 
 /** Frases reais que falharam: as que hoje têm comando próprio contam como resolvidas. */
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export async function checkPhrases({ list = listFailures(), known } = {}) {
   known ??= (await import('./voice/local.js')).isKnown;
   const { chatRequest } = await import('./pc/chat.js');
-  const open = list.filter((f) => !known(f.frase) && !chatRequest(f.frase));
-  if (!list.length) return [item('ok', 'Nenhuma frase com problema anotada')];
+  // "Não deu certo" é o resultado, não o entendimento: vale por uma semana
+  const failed = list.filter((f) => /^(você|não deu certo)/.test(f.motivo) && Date.now() - f.em < WEEK_MS);
+  const open = list.filter((f) => !/^(você|não deu certo)/.test(f.motivo) && !known(f.frase) && !chatRequest(f.frase));
+  if (!open.length && !failed.length) return [item('ok', 'Nenhum pedido com problema')];
   return [
     ...(open.length ? [item('atencao', `${open.length} ${open.length === 1 ? 'frase que eu ainda não entendo' : 'frases que eu ainda não entendo'} sozinho`, open.slice(-12).map((f) => `“${f.frase}” (${f.motivo})`).join('\n'))] : []),
-    // Reclamou do resultado: entender a frase não prova que ela faz o certo
-    ...list.filter((f) => !open.includes(f)).slice(-8).map((f) => item(f.motivo.startsWith('você') ? 'atencao' : 'ok', f.motivo.startsWith('você') ? 'Você disse que esta não fez o certo' : 'Frase que já entendo', `“${f.frase}”`)),
+...failed.slice(-8).map((f) => item('atencao', f.motivo.startsWith('você') ? 'Você disse que este pedido não fez o certo' : 'Pedido que não deu certo', `“${f.frase}”${f.motivo.startsWith('você') ? '' : `\n${f.motivo.replace(/^não deu certo: /, '')}`}`)),
   ];
 }
 
@@ -102,7 +104,7 @@ export async function checkHealth({ parts } = {}) {
 export async function runAudit({ cwd, quick = false, checks = { checkHealth, checkPhrases, checkTests, checkDependencies, checkSecrets } }) {
   const own = path.resolve(cwd) === JARVIS;
   const plan = [
-    ...(own ? [['Saúde do Jarvis', checks.checkHealth], ['Frases que falharam', checks.checkPhrases]] : []),
+    ...(own ? [['Saúde do Jarvis', checks.checkHealth], ['Pedidos que falharam', checks.checkPhrases]] : []),
     ...(quick ? [] : [['Testes', checks.checkTests]]),
     ['Segurança', async (o) => (await Promise.all([checks.checkDependencies(o), checks.checkSecrets(o)])).flat()],
   ];
