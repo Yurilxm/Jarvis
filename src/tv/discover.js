@@ -23,6 +23,8 @@ const ABOUT = {
   video: 'aparelho de vídeo, talvez uma TV Box, com o controle pela rede desligado. Em TV Box Android, ligue a depuração pela rede nas opções do desenvolvedor.',
 };
 const RANK = Object.keys(ABOUT);
+/** Começo do endereço de rede → fabricante, quando ele só faz isso (registro público do IEEE). */
+const MAKERS = { '9c:00:d3': 'Shenzhen IK World, que faz TV Box Android' };
 
 /** @returns {{ ip: string, base: string }|null} a placa ligada na rede de casa */
 export function homeCard(interfaces = os.networkInterfaces()) {
@@ -86,8 +88,9 @@ export async function discover(deps = {}) {
   const all = await Promise.all(people.map(async ({ ip, mac }) => {
     const checks = await Promise.all(Object.keys(PORTS).map(async (p) => (await d.isOpen(ip, Number(p)) ? Number(p) : null)));
     const portas = checks.filter(Boolean);
-    const tipo = RANK.find((k) => portas.some((p) => PORTS[p] === k)) ?? null;
-    return { ip, mac, tipo, portas, sobre: tipo ? ABOUT[tipo] : `${names.get(ip) ? `${names.get(ip)}. ` : ''}não aceita controle pela rede` };
+    const maker = MAKERS[mac.slice(0, 8)];
+    const tipo = RANK.find((k) => portas.some((p) => PORTS[p] === k)) ?? (maker ? 'video' : null);
+    return { ip, mac, tipo, portas, sobre: tipo ? `${maker ? `fabricante ${maker}: ` : ''}${ABOUT[tipo]}` : `${names.get(ip) ? `${names.get(ip)}. ` : ''}não aceita controle pela rede` };
   }));
   return all.sort((a, b) => (a.tipo ? RANK.indexOf(a.tipo) : 99) - (b.tipo ? RANK.indexOf(b.tipo) : 99));
 }

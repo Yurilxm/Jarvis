@@ -245,6 +245,8 @@
   };
 
   let semContato = null;
+  let versaoPainel = null;
+  let aplicativo = null; // versão do aplicativo gerada no computador
   function ligarEventos() {
   const eventos = new EventSource('/api/eventos');
   eventos.addEventListener('inicio', (e) => {
@@ -252,6 +254,10 @@
     $('projeto').textContent = info.projeto;
     acoes = info.acoes ?? [];
     comandos = info.comandos ?? [];
+    // O painel voltou com código novo: a página também precisa ser a nova
+    if (versaoPainel && info.versao && info.versao !== versaoPainel) { location.reload(); return; }
+    versaoPainel = info.versao;
+    aplicativo = info.aplicativo ?? null;
     if (info.celular) modoCelular();
     if (info.rede) window.JarvisApp?.guardarRede?.(info.rede);
     clearTimeout(semContato);
@@ -283,8 +289,9 @@
     else abrirProjeto(nome);
   });
   // Entrou, saiu ou foi lido algum e-mail: o servidor já desconta os que acabaram de sair
-  eventos.addEventListener('emails', () => {
+  eventos.addEventListener('emails', (e) => {
     recarregar?.('email', true);
+    if (JSON.parse(e.data).hoje) recarregar?.('hoje');
   });
   // Pedido do computador: o aplicativo faz e conta o que aconteceu
   eventos.addEventListener('celular', (e) => {
@@ -382,7 +389,11 @@
     const linha = (titulo, detalhe, botao, feito, onclick) => el('li', {}, el('div', {}, el('strong', { texto: titulo }), el('span', { texto: detalhe })), el('button', { type: 'button', classe: 'contorno', texto: feito ? 'Ligado' : botao, ariaPressed: String(feito), onclick }));
     const ligados = app.avisosLigados();
     const longe = app.podeAbrirDeLonge?.() ?? true;
+    const versao = app.versao?.() ?? 0;
+    const novo = aplicativo && versao && aplicativo.codigo > versao;
     return [el('h3', { texto: 'Este celular' }), el('ul', { classe: 'ajustes' },
+      linha('Jarvis do computador', 'Troca o painel pela versão mais nova, sem precisar ir até o computador.', 'Atualizar', false, () => { gaveta.close(); atualizarJarvis(); }),
+      ...(app.atualizar ? [linha('Aplicativo', novo ? `Há uma versão nova: ${aplicativo.nome}. O Android pede para confirmar.` : 'Está na versão atual.', novo ? 'Atualizar' : 'Em dia', false, () => { if (novo) app.atualizar(); })] : []),
       linha('Avisos com o Jarvis fechado', 'Lembretes, e-mails importantes e pedidos feitos no computador.', 'Ligar', ligados, () => { app.mudarAvisos(!ligados); setTimeout(abrirAjustes, 500); }),
       ...(app.configurar ? [
         linha('Abrir aplicativos de longe', 'Para “abre o WhatsApp no meu celular” funcionar com o Jarvis fechado. O Android chama isso de “aparecer sobre outros apps”.', 'Permitir', longe, () => app.configurar('abrir')),
@@ -582,6 +593,17 @@
   };
 
   const avisarVersao = () => { $('versao').hidden = false; };
+  async function atualizarJarvis() {
+    $('atualizar').disabled = true;
+    try {
+      const { atualizando } = await pedir('/api/atualizar', {});
+      $('versao-texto').textContent = atualizando ? 'Atualizando. Volto em alguns segundos…' : 'O Jarvis já está na versão atual.';
+      $('versao').hidden = false;
+      // A página nova vem sozinha; se não vier, o botão volta
+      setTimeout(() => { $('atualizar').disabled = false; if (!atualizando) $('versao').hidden = true; }, atualizando ? 45000 : 4000);
+    } catch (err) { $('atualizar').disabled = false; mostrarErro(err); }
+  }
+  $('atualizar').onclick = atualizarJarvis;
 
   // ─── Relógio ──────────────────────────────────────────────────────────
 

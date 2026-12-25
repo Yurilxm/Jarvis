@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { startFcc, stopFcc, fccStatus } from '../ai/fcc.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
+import { noteClosed } from '../email/keep-open.js';
 import { diagnose, openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
 import { connectPhone } from '../phone/connect.js';
 import { handsOff } from '../utils/hands-off.js';
@@ -60,6 +61,7 @@ const ACTIONS = {
   'thunderbird-close': async (d) => {
     if (!d.mailRunning()) return 'O Thunderbird já estava fechado.';
     if (!(await d.closeMail())) throw new Error('O Thunderbird não fechou. Veja se ele está perguntando algo.');
+    noteClosed(); // senão o painel o abriria de novo
     return 'Fechei o Thunderbird.';
   },
   'ai-start': async (d) => ((await d.startAI()) === 'iniciado' ? 'Liguei o servidor de IA.' : 'O servidor de IA já está ligado.'),

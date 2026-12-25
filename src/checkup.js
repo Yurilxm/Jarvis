@@ -3,6 +3,8 @@ import { GITHUB_TOKEN } from './config/env.js';
 import { getProjectConfig } from './config/project.js';
 import { dataPath } from './config/paths.js';
 import { classifyAll } from './email/classify.js';
+import { CONTACT_MS } from './email/extension-status.js';
+import { extensionSeenAt } from './email/quarantine.js';
 import { safeText } from './email/report.js';
 import { loadRules } from './email/rules.js';
 import { findInbox, readUnread } from './email/thunderbird.js';
@@ -30,7 +32,8 @@ async function checkEmail(now) {
   const important = classifyAll(recent, loadRules()).items.filter((m) => m.category === 'importante');
   const out = important.slice(0, 5).map((m) => item('atencao', safeText(m.subject, 90) || '(sem assunto)', `E-mail de ${safeText(m.fromName || m.from, 30)} · ${m.reason}`));
   if (important.length === 0) out.push(item('ok', 'Nenhum e-mail importante novo', 'Nas últimas 24 horas'));
-  if (now - updatedAt.getTime() > STALE_MAIL_MS) out.push(item('atencao', 'E-mail desatualizado', 'Abra o Thunderbird para sincronizar'));
+  // Com a extensão respondendo, o Thunderbird está aberto: a caixa só está quieta
+  if (now - updatedAt.getTime() > STALE_MAIL_MS && now - (extensionSeenAt() ?? 0) > CONTACT_MS) out.push(item('atencao', 'E-mail desatualizado', 'O Thunderbird está fechado. Com o painel aberto, eu o abro sozinho em segundo plano'));
   return out;
 }
 

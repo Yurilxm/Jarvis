@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { powershell } from '../pc/apps.js';
+import { PANEL_TITLE } from '../pc/window-list.js';
 import { handsOff } from '../utils/hands-off.js';
 import { dataPath } from '../config/paths.js';
 import { openUrl } from '../voice/open-url.js';
 import { CLI_PATH } from '../voice/terminal-output.js';
 import { readVoiceActivity } from '../voice/state.js';
-import { readPanelLink } from './link.js';
+import { closePanelWindow, panelWindows, readPanelLink } from './link.js';
 import { codeStamp } from './version.js';
 
 const START_WAIT_MS = 20000;
@@ -53,16 +55,35 @@ const BROWSERS = [
   ['ProgramFiles', 'Google/Chrome/Application/chrome.exe'], ['LOCALAPPDATA', 'Google/Chrome/Application/chrome.exe'],
 ];
 
-/** Abre como aplicativo, sem abas nem barra de endereço; sem Edge ou Chrome, no navegador padrão. */
-export function openAppWindow(url, { env = process.env, exists = fs.existsSync, run = spawn, fallback = openUrl } = {}) {
+/** O navegador já aberto ignora o pedido de abrir maximizado e repete o último tamanho: ajusta depois. */
+export async function fillScreen({ run = powershell, windows = process.platform === 'win32' } = {}) {
+  if (!windows) return false;
+  return /ok/.test(await run(`Add-Type -Namespace Jarvis -Name Janela -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'; for ($i=0; $i -lt 40; $i++) { $h=[Jarvis.Janela]::FindWindow([NullString]::Value,$env:JARVIS_TITULO); if ($h -ne [IntPtr]::Zero) { [void][Jarvis.Janela]::ShowWindow($h,3); 'ok'; exit }; Start-Sleep -Milliseconds 200 }`, { JARVIS_TITULO: PANEL_TITLE }, 15000).catch(() => ''));
+}
+
+/** Abre como aplicativo, na tela inteira, sem abas nem barra de endereço; sem Edge ou Chrome, no navegador padrão. */
+export function openAppWindow(url, { env = process.env, exists = fs.existsSync, run = spawn, fallback = openUrl, fill = fillScreen } = {}) {
   const browser = BROWSERS.filter(([base]) => env[base]).map(([base, file]) => path.join(env[base], file)).find((f) => exists(f));
   if (!browser) return fallback(url);
   if (run === spawn && handsOff()) return Promise.resolve(false);
   return new Promise((resolve) => {
-    const child = run(browser, [`--app=${url}`, '--window-size=1440,900'], { detached: true, stdio: 'ignore' });
+    const child = run(browser, [`--app=${url}`, '--start-maximized'], { detached: true, stdio: 'ignore' });
     child.once('error', () => resolve(fallback(url)));
-    child.once('spawn', () => { child.unref(); resolve(true); });
+    child.once('spawn', () => { child.unref(); fill().catch(() => {}).then(() => resolve(true)); });
   });
+}
+
+/**
+ * Troca o painel aberto pelo código atual. As janelas do computador que estavam
+ * abertas voltam; o celular se liga de novo sozinho.
+ */
+export async function updatePanel({ find = runningPanel, outdated = isOutdated, count = panelWindows, closeWindows = closePanelWindow, open = openPanel, openWindow = openAppWindow } = {}) {
+  const link = await find();
+  if (!link || !outdated(link)) return false;
+  const had = await count();
+  if (had) await closeWindows();
+  await open({ flags: ['--porta', String(link.port)], openWindow: had ? openWindow : async () => true });
+  return true;
 }
 
 /**

@@ -663,6 +663,10 @@ Se o Jarvis for atualizado com o painel aberto, um aviso aparece no topo. `jarvi
 
 Com `jarvis voz --instalar-startup`, o Jarvis ouve desde o login, sem janela. Diga "Jarvis" e peça: ele atende com a interface fechada. "Abre a interface" (ou "o onboard", "o painel") mostra a janela, e "abre tudo" traz também o Thunderbird e, se for a sua IA local, o `fcc-server`. Se preferir que só dizer "Jarvis" já abra tudo, use `"autoOpen": true` em `~/.jarvis-dev/voice.json`. Se a escuta cair, ela volta sozinha.
 
+Ao abrir, o painel ocupa a tela inteira (F11 esconde também a barra do Windows) e abre o Thunderbird em segundo plano, para os e-mails se atualizarem sozinhos; se ele fechar, volta em até 5 minutos. Dito "fecha o Thunderbird", ele fica fechado até o painel abrir de novo.
+
+Para interromper uma resposta, é só falar por cima. Vale também nas perguntas: se você cortar logo no começo e disser "sim", o Jarvis repete a pergunta antes de fazer.
+
 O Thunderbird e o `fcc-server` rodam em segundo plano, sem janela; só o painel aparece. Para ver o Thunderbird, clique no ícone dele ou diga "abre o Thunderbird". Se você fechar essa janela, ele encerra e volta escondido no próximo "abre tudo".
 
 Para fechar, peça: "fecha o Thunderbird", "desliga o servidor de IA" ou "fecha o painel" (a escuta continua). O Thunderbird é fechado como no X, sem forçar.

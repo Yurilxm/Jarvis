@@ -96,6 +96,13 @@ Com **Usar como mouse** ligado, o gesto vale no computador, sem perguntar:
 
 Janelas abertas como administrador não aceitam toque nem teclado de fora: é uma proteção do Windows.
 
+## Atualizar pelo próprio celular
+
+Em **Ajustes**, no aplicativo:
+
+- **Jarvis do computador → Atualizar:** troca o painel pela versão mais nova, sem ir ao computador. A tela do celular volta sozinha em alguns segundos. Quando há versão nova, o botão **Atualizar agora** também aparece no alto.
+- **Aplicativo → Atualizar:** baixa do seu computador a versão nova do aplicativo. Na primeira vez o Android pede para permitir instalações do Jarvis; depois, só a confirmação. Vale da versão 1.6.0 em diante.
+
 ## Instalar ou atualizar sem cabo
 
 Com o Tailscale ligado nos dois e o painel aberto, rode `jarvis celular enviar` no computador. Ele mostra um endereço que termina em `/aplicativo`: abra no Chrome do celular, baixe e toque em Instalar.

@@ -15,6 +15,13 @@ import { printBanner, printBox, info, success, warn, dim, blank, chalk } from '.
 const ANDROID = fileURLToPath(new URL('../../android/', import.meta.url));
 const SEND_MS = 45000;
 export const APK = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+/** Versão do aplicativo gerado aqui, para o celular saber se está atrasado. @returns {{ codigo: number, nome: string }|null} */
+export function apkVersion(file = path.join(path.dirname(APK), 'output-metadata.json')) {
+  try {
+    const [{ versionCode, versionName }] = JSON.parse(fs.readFileSync(file, 'utf-8')).elements;
+    return Number.isInteger(versionCode) && fs.existsSync(APK) ? { codigo: versionCode, nome: String(versionName) } : null;
+  } catch { return null; }
+}
 const DEFAULT_PORT = 4747;
 const port = () => readPanelLink()?.port ?? DEFAULT_PORT;
 const USAGE = 'Use: jarvis celular [instalar|enviar|parear|cabo|sem-cabo|tailscale|lista|remover <nome>]';

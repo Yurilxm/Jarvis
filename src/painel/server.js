@@ -105,7 +105,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, screen = null, tap = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -400,6 +400,11 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
           throw new HttpError(502, err.message);
         }
         return json(res, 200, { ok: true });
+      }
+      // Troca o painel pelo código novo, também pelo celular: não recebe nada além do pedido
+      if (url.pathname === '/api/atualizar') {
+        if (hub.busy) throw new HttpError(409, 'Estou no meio de um pedido. Tente de novo quando terminar.');
+        return json(res, 202, { atualizando: update() });
       }
       if (url.pathname === '/api/encerrar') {
         if (phone) throw new HttpError(403, 'Só dá para encerrar no computador.');

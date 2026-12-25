@@ -58,6 +58,18 @@ export function boostQuiet(pcm) {
   return out;
 }
 
+/** Volume de cada 100 ms de um arquivo WAV PCM de 16 bits. @param {Buffer} wav @returns {number[]|null} null em outro formato */
+export function wavLevels(wav) {
+  const fmt = wav.indexOf('fmt ');
+  const data = wav.indexOf('data');
+  if (fmt < 0 || data < 0 || wav.length < data + 8 || wav.readUInt16LE(fmt + 8) !== 1 || wav.readUInt16LE(fmt + 22) !== 16) return null;
+  const step = Math.floor(wav.readUInt32LE(fmt + 12) / 10) * wav.readUInt16LE(fmt + 10) * 2;
+  if (!step) return null;
+  const levels = [];
+  for (let i = data + 8; i < wav.length; i += step) levels.push(rmsLevel(wav.subarray(i, i + step)));
+  return levels;
+}
+
 /**
  * Calcula o nível RMS de um buffer PCM 16-bit LE.
  * Útil para detectar silêncio durante a captura contínua.

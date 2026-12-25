@@ -1,5 +1,9 @@
 import { describe, test, expect, jest, afterEach } from '@jest/globals';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { wavLevels, writeWavFile } from '../../src/voice/wav.js';
 import { BargeInDetector, soundsLikeEcho } from '../../src/voice/barge-in.js';
 import { captureCommandPhrase } from '../../src/voice/capture.js';
 import { VoiceSession } from '../../src/voice/session.js';
@@ -35,6 +39,37 @@ describe('detector', () => {
     d.wasEcho();
     expect(d.threshold(0.02)).toBeGreaterThan(before);
   });
+});
+
+describe('sabendo o que está tocando', () => {
+  // Som original com sílabas e pausas; o microfone ouve tudo 300 ms depois, em 60% do volume
+  const levels = Array.from({ length: 90 }, (_, i) => (i % 9 > 6 ? 0.003 : 0.05 + 0.04 * Math.abs(Math.sin(i * 1.7))));
+  const mic = (i, voice = 0) => Math.hypot((levels[i - 3] ?? 0.002) * 0.6, voice);
+  const speak = (d, voiceAt = Infinity, voice = 0.055) => { d.begin(); for (let i = 0; i < levels.length; i++) if (d.push(mic(i, i >= voiceAt ? voice : 0), { noise: 0.01, playing: true, reference: { levels, at: i * 100 + 50 } })) return i; return -1; };
+  test('voz no mesmo volume da caixa corta; só o eco, não', () => {
+    const d = new BargeInDetector();
+    expect(speak(d)).toBe(-1);
+    expect(speak(d)).toBe(-1);
+    const at = speak(d, 40);
+    expect(at).toBeGreaterThanOrEqual(40);
+    expect(at).toBeLessThan(55);
+  });
+  test('um alarme falso não deixa surdo para sempre', () => {
+    const d = new BargeInDetector();
+    for (let i = 0; i < 8; i++) d.wasEcho();
+    for (let i = 0; i < 7; i++) speak(d);
+    expect(speak(d, 40)).toBeGreaterThanOrEqual(40);
+  });
+});
+
+test('volume de um WAV a cada 100 ms', () => {
+  const file = path.join(os.tmpdir(), `nivel-${process.pid}.wav`);
+  const pcm = Buffer.alloc(6400);
+  for (let i = 3200; i < 6400; i += 2) pcm.writeInt16LE(16384, i);
+  writeWavFile(file, pcm);
+  expect(wavLevels(fs.readFileSync(file)).map((v) => Math.round(v * 10))).toEqual([0, 5]);
+  fs.rmSync(file);
+  expect(wavLevels(Buffer.from('nada'))).toBeNull();
 });
 
 test('reconhece a própria fala', () => {
@@ -145,15 +180,20 @@ describe('sessão', () => {
     expect(handle.mock.calls.map((c) => c[0])).toEqual(['um', 'dois']);
   });
 
-  test('a pergunta "Posso fazer?" não é cortada por voz, só por "Jarvis, para"', async () => {
+  test('pergunta cortada no começo: o "sim" faz perguntar de novo, inteira', async () => {
     const handle = jest.fn(async (_t, { confirmed }) => (confirmed ? { action: 'done' } : { action: 'confirm', question: 'Posso fazer?', match: { intent: 'x' } }));
-    const ctx = setup({ phrases: ['commit', 'sim'], handle, config: { greetOnWake: false } });
+    const ctx = setup({ phrases: ['commit', 'sim', 'sim'], handle, config: { greetOnWake: false } });
     await ctx.wake();
     const question = await ctx.speech('Posso fazer?');
+    for (let i = 0; i < 9; i++) ctx.mic.emit('data', chunk(0.02));
+    for (let i = 0; i < 4; i++) ctx.mic.emit('data', chunk(0.3));
+    const again = await ctx.speech('Posso fazer?');
+    expect(question.cut).toBe(true);
+    expect(handle).toHaveBeenCalledTimes(1);
     ctx.talkOver();
     await tick(20);
-    expect(question.cut).toBe(false);
-    question.finish();
+    expect(again.cut).toBe(false);
+    again.finish();
     await ctx.over();
     expect(handle.mock.calls[1][1].confirmed).toEqual({ intent: 'x' });
   });

@@ -21,7 +21,9 @@ import { listWorkspace } from '../workspace/projects.js';
 import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { openTogether } from '../painel/together.js';
-import { closePanel, isOutdated, openPanel, runningPanel } from '../painel/launch.js';
+import { createMailKeeper } from '../email/keep-open.js';
+import { ensureContact } from '../email/extension-status.js';
+import { closePanel, isOutdated, openPanel, runningPanel, updatePanel } from '../painel/launch.js';
 import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { hear, stopHearing } from '../painel/hear.js';
@@ -29,7 +31,9 @@ import { createScreenFeed } from '../pc/screen-feed.js';
 import { createPointer } from '../pc/pointer.js';
 import { createKeepAwake } from '../pc/awake.js';
 import { wakeInfo } from '../pc/network.js';
-import { APK } from './celular.js';
+import { APK, apkVersion } from './celular.js';
+import { spawn } from 'node:child_process';
+import { CLI_PATH } from '../voice/terminal-output.js';
 import { dueEvents } from '../pc/calendar-watch.js';
 import { dueToken } from '../notion/client.js';
 import { sendDue } from '../pc/scheduled-messages.js';
@@ -47,6 +51,7 @@ const CABLE_MS = 15 * 1000;
 const NOTION_MS = 2000;
 const REMINDER_MS = 3 * 1000;
 const AGENDA_MS = 60 * 1000;
+const KEEP_MAIL_MS = 5 * 60 * 1000;
 const MAIL_MS = 2 * 1000;
 
 /** Os comandos rodam no último projeto usado, como na voz. */
@@ -113,14 +118,14 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz | --sem-voz] [--avisos] [--abrir] [--junto] [--encerrar]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz | --sem-voz] [--avisos] [--abrir] [--junto] [--atualizar] [--encerrar]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'sem-voz': { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'sem-voz': { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, atualizar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
@@ -132,6 +137,8 @@ export async function runPainel(args) {
     if (!(await closePanel(link))) throw new Error('O painel não fechou.');
     return success('Painel encerrado de vez. O celular só volta a funcionar com: jarvis painel --abrir');
   }
+
+  if (values.atualizar) return (await updatePanel()) ? success('Painel atualizado.') : info('O painel já é o atual, ou está fechado.');
 
   if (values.junto) {
     const opened = await openTogether();
@@ -171,7 +178,15 @@ export async function runPainel(args) {
     startAI: () => startFcc(),
     hub,
     voice,
-    info: panelInfo,
+    info: () => ({ ...panelInfo(), versao: stamp, aplicativo: apkVersion() }),
+    update: () => {
+      if (codeStamp() === stamp) return false;
+      const { JARVIS_VOZ, JARVIS_PAINEL, ...env } = process.env;
+      const child = spawn(process.execPath, [CLI_PATH, 'painel', '--atualizar'], { detached: true, windowsHide: true, stdio: 'ignore', env });
+      child.once('error', () => {});
+      child.unref();
+      return true;
+    },
     remoteHost: () => readVoiceConfig().celularHost ?? null,
     hear,
     onPhones: (count) => awake.phones(count),
@@ -210,16 +225,30 @@ export async function runPainel(args) {
   }
   const pulse = createMailPulse();
   const mailTimer = setInterval(() => { if (pulse()) hub.emit('emails', {}); }, MAIL_MS);
+  // O Thunderbird abre junto e em segundo plano: sem ele, os e-mails param no tempo
+  const keepMail = createMailKeeper();
+  const mail = () => {
+    try {
+      if (keepMail()) ensureContact().then(() => cards.hoje(true)).then(() => hub.emit('emails', { hoje: true }), () => {});
+    } catch { /* o cartão de e-mail já mostra o motivo */ }
+  };
+  mail();
+  const keepTimer = setInterval(mail, KEEP_MAIL_MS);
   const routine = startRoutine(hub, Boolean(values.avisos), cards);
   // Tirou e pôs o cabo: a ligação volta sozinha
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
+  // Aviso falado para na hora quando a pessoa começa a falar ou a escrever
+  let notice = null;
+  const hush = () => { notice?.cancel(); notice = null; };
+  voice.on('status', ({ voz }) => { if (voz === 'escutando' || voz === 'transcrevendo') hush(); });
+  hub.on('mensagem', (m) => { if (m.de === 'voce') hush(); });
   const tellNow = (titulo, texto, inteiro = texto) => {
     hub.add('jarvis', inteiro, { aviso: true });
     hub.notice(titulo, texto);
     notify('Jarvis', inteiro).catch(() => {});
-    Promise.resolve(speakTextControllable(inteiro)).catch(() => {});
+    notice = speakTextControllable(inteiro);
   };
   const reminders = setInterval(() => {
     for (const text of dueReminders()) tellNow(text.startsWith('Lembrete: ') ? 'Lembrete' : 'Jarvis', text.replace(/^Lembrete: /, ''), text);
@@ -259,6 +288,7 @@ export async function runPainel(args) {
   });
   info('Encerrando o painel...');
   clearInterval(routine);
+  clearInterval(keepTimer);
   clearInterval(cableTimer);
   clearInterval(reminders);
   clearInterval(agenda);

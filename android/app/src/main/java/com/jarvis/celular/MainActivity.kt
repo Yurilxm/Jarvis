@@ -358,6 +358,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun telaCheia(ligar: Boolean) = runOnUiThread { mudarTelaCheia(ligar) }
 
+        @JavascriptInterface
+        fun versao(): Int = Atualizacao.versao(this@MainActivity)
+
+        /** Baixa do próprio computador; quem confirma a instalação é a pessoa, na tela do Android. */
+        @JavascriptInterface
+        fun atualizar() = runOnUiThread { origem?.let { Atualizacao.buscar(this@MainActivity, it) } }
+
         /** A página está pronta: foi aberta para falar? */
         @JavascriptInterface
         fun abriuParaFalar(): Boolean = falarAoAbrir.also { falarAoAbrir = false }

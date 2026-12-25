@@ -222,6 +222,8 @@ const PROBLEM = {
   'sem-botao': (a, n) => (n ? `Abri a conversa com ${n}, mas não achei o botão de ligar. Chamada de vídeo só aparece com uma câmera ligada.` : 'Abri as configurações, mas não achei o botão Sair.'),
   'nao-saiu': () => 'Cliquei em Sair, mas a conta ainda aparece aberta. Dê uma olhada no Discord.',
   'sem-campo': (a, n) => `Não consegui abrir a conversa com ${n} no ${a}. Não enviei nada.`,
+  'nao-escreveu': (a, n) => `O ${a} não aceitou o texto em segundo plano, e não passei na frente do que você está fazendo. Não enviei nada. Se quiser, diga: abre a conversa com ${n}.`,
+  'tela-cheia': (a) => `Para mandar imagem, preciso abrir o ${a} na frente, e você está com algo em tela cheia. Peça de novo quando sair.`,
   'nao-colou': () => 'A imagem não entrou na conversa. Não enviei nada.',
 };
 
@@ -271,6 +273,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   if (!confirmed) {
     let { nome } = r;
+    let unico = false;
     if (!r.certo) {
       let res = await drive(r.app, { op: 'buscar', nome, termos: [nome] });
       if (res.estado !== 'ok') return failed(res);
@@ -306,8 +309,10 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
         return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles?` };
       }
       nome = best ?? names[0];
+      if (res.repetidos?.includes(nome)) return failed({ estado: 'repetido' });
+      unico = true;
     }
-    const pedido = { ...r, nome, certo: true };
+    const pedido = { ...r, nome, certo: true, ...(unico ? { unico } : {}) };
     if (r.acao === 'ligar') return { pergunta: `Faço uma chamada de ${r.video ? 'vídeo' : 'voz'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'imagem') return { pergunta: `Envio ${r.imagem === 'painel' ? 'a imagem do painel do Jarvis, com o que aparece nele,' : r.imagem === 'ultimo' ? 'o último print' : 'um print da tela inteira, como está agora,'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'enviar' && r.em) return { pergunta: `Agendo para ${moment(r.em)}, para ${nome} no ${app}: “${r.texto}”?`, pedido };
@@ -325,7 +330,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     if (!imagem) return { fala: r.imagem === 'painel' ? 'Não consegui tirar a imagem do painel. Peça: abre a interface, e tente de novo.' : 'Não consegui tirar o print.' };
   }
   recent = { at: now(), app: r.app, nome: r.nome };
-  const res = await drive(r.app, { op: r.acao, nome: r.nome, texto: r.texto, video: r.video, imagem });
+  const res = await drive(r.app, { op: r.acao, nome: r.nome, ...(r.unico ? { unico: true } : {}), texto: r.texto, video: r.video, imagem });
   if (res.estado !== 'ok') return failed(res);
   if (r.acao === 'abrir') return { fala: `Abri a conversa com ${r.nome} no ${app}.` };
   if (r.acao === 'enviar') return { fala: `Enviei para ${r.nome}.` };

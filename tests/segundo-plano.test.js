@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
-import { chatRequest } from '../src/pc/chat.js';
+import { chatRequest, runChat } from '../src/pc/chat.js';
 import { driveChat } from '../src/pc/chat-window.js';
 import { favoriteRequest, forgetFavorites, readFavorites, runFavorite } from '../src/pc/favorites.js';
 import { gameRequest, runGame } from '../src/pc/games.js';
@@ -33,11 +33,21 @@ describe('mensagem como a pessoa fala', () => {
   test('pergunta como agendar em vez de ir à IA', () => {
     expect(chatRequest('Jarvis, você consegue agendar uma mensagem pra mim?', EVE)).toMatchObject({ acao: 'como-agendar' });
   });
-  test('campo não aceitou as letras escondido: tenta à vista, uma vez', async () => {
+  test('campo não aceitou as letras: tenta de novo escondido, e nunca passa na frente', async () => {
     const orders = [];
-    const run = jest.fn(async (_s, env) => { const o = JSON.parse(env.JARVIS_CONVERSA); orders.push(Boolean(o.mostrar)); return JSON.stringify({ estado: o.mostrar ? 'ok' : 'nao-escreveu' }); });
-    expect((await driveChat('whatsapp', { op: 'enviar', nome: 'Eu', texto: 'oi' }, { run })).estado).toBe('ok');
-    expect(orders).toEqual([false, true]);
+    const run = jest.fn(async (_s, env) => { const o = JSON.parse(env.JARVIS_CONVERSA); orders.push(Boolean(o.mostrar)); return '{"estado":"nao-escreveu"}'; });
+    expect((await driveChat('whatsapp', { op: 'enviar', nome: 'Eu', texto: 'oi' }, { run })).estado).toBe('nao-escreveu');
+    expect(orders).toEqual([false, false]);
+    const { fala } = await runChat({ acao: 'enviar', app: 'whatsapp', nome: 'Eu', certo: true, texto: 'oi' }, { windows: true, confirmed: true, drive: async () => ({ estado: 'nao-escreveu' }) });
+    expect(fala).toMatch(/segundo plano.*Não enviei nada/);
+  });
+  test('a busca feita na pergunta vale para o envio; dois com o mesmo nome param antes', async () => {
+    const drive = jest.fn(async (_a, o) => (o.op === 'buscar' ? { estado: 'ok', nomes: ['Ana'], repetidos: [] } : { estado: 'ok' }));
+    const { pedido } = await runChat({ acao: 'enviar', app: 'whatsapp', nome: 'Ana', texto: 'oi' }, { windows: true, drive });
+    await runChat(pedido, { windows: true, drive, confirmed: true });
+    expect(drive.mock.calls.at(-1)[1]).toMatchObject({ op: 'enviar', nome: 'Ana', unico: true });
+    const two = await runChat({ acao: 'enviar', app: 'whatsapp', nome: 'Ana', texto: 'oi' }, { windows: true, drive: async () => ({ estado: 'ok', nomes: ['Ana'], repetidos: ['Ana'] }) });
+    expect(two.fala).toMatch(/mais de uma conversa/);
   });
   test("a letra vai por mensagem Unicode: a versão ANSI trocava emoji por \"=M\"", () => {
     expect(fs.readFileSync("src/pc/chat-window.js", "utf-8")).toMatch(/EntryPoint="PostMessageW"[^\n]*PostMessage\(/);

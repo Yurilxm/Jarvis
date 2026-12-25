@@ -6,6 +6,7 @@ import { findInPath } from './dependencies.js';
 import { readVoiceConfig } from './config.js';
 import { neuralInstalled, neuralVoice, speechParts, voiceOf } from './neural.js';
 import { checkPiperDependencies } from './piper/dependencies.js';
+import { wavLevels } from './wav.js';
 
 /**
  * Saída de áudio do Jarvis. Toda fala passa por speakTextControllable: gera o
@@ -152,6 +153,13 @@ function runChild(state, cmd, args, { timeoutMs, env, captureStderr = false } = 
   });
 }
 
+/** O som que vai sair, para o detector de interrupção separar o eco da voz da pessoa. */
+function playingNow(state, wav) {
+  state.levels = wavLevels(wav);
+  state.since = Date.now();
+  state.playing = true;
+}
+
 /** Voz natural: toca uma parte enquanto prepara a seguinte. */
 async function speakWithNeural(prepared, state, cfg) {
   const ffplay = getFfplay();
@@ -172,7 +180,7 @@ async function speakWithNeural(prepared, state, cfg) {
     const file = path.join(dir, `tts-${process.pid}-${Date.now()}-${i}.wav`);
     try {
       fs.writeFileSync(file, wav);
-      state.playing = true;
+      playingNow(state, wav);
       const played = await runChild(state, ffplay, ['-nodisp', '-autoexit', '-loglevel', 'quiet', file], { timeoutMs: PLAYBACK_TIMEOUT_MS });
       if (!played.ok) return played;
     } finally {
@@ -210,7 +218,7 @@ async function speakWithPiper(prepared, state, cfg) {
       return { ok: false, fallback: true };
     }
 
-    state.playing = true;
+    playingNow(state, fs.readFileSync(wavPath));
     return await runChild(state, ffplay, ['-nodisp', '-autoexit', '-loglevel', 'quiet', wavPath], {
       timeoutMs: PLAYBACK_TIMEOUT_MS,
     });
@@ -262,7 +270,7 @@ async function speakWithSapi(prepared, state, cfg, opts) {
  *
  * @param {string} text
  * @param {{ voice?: string, rate?: number, maxChars?: number }} [opts]
- * @returns {{ promise: Promise<boolean>, cancel: () => void, isCancelled: () => boolean, isPlaying: () => boolean }}
+ * @returns {{ promise: Promise<boolean>, cancel: () => void, isCancelled: () => boolean, isPlaying: () => boolean, reference: () => { levels: number[], at: number }|null }}
  *   `promise` resolve quando a fala termina (true) ou não acontece (false); nunca rejeita.
  */
 export function speakTextControllable(text, opts = {}) {
@@ -296,5 +304,5 @@ export function speakTextControllable(text, opts = {}) {
     return false;
   });
 
-  return { promise, cancel, isCancelled: () => state.cancelled, isPlaying: () => state.playing };
+  return { promise, cancel, isCancelled: () => state.cancelled, isPlaying: () => state.playing, reference: () => (state.levels ? { levels: state.levels, at: Date.now() - state.since } : null) };
 }

@@ -15,7 +15,8 @@ const DEFAULT_COMMAND_MAX_MS = 25000; // 12 s cortava perguntas no meio
 const MAX_EMPTY_TURNS = 3;
 const BARGE_PRE_ROLL = 8; // 800 ms: a interrupção só é percebida depois de começar
 const BARGE_MAX_WINDOWS = 100;
-const JUST_STOP = /^(para|pare|parar|chega|quieto|quieta|silencio|basta|espera|para ai|pode parar|ta bom|ok)$/;
+const JUST_STOP = /^((para|pare|parar|chega|quieto|quieta|silencio|basta|espera|para ai|para de falar|pode parar|pode parar de falar|ta|ta bom|ok|beleza|certo|entendi|ja entendi|ja li|ja vi|ja sei)( |$)){1,3}$/;
+const HEARD_ENOUGH_MS = 1500; // menos que isso, a pessoa não ouviu o que estaria aceitando
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -206,6 +207,7 @@ export class VoiceSession {
   /** Escuta quem fala por cima. O que for dito vira o começo do próximo turno. */
   _hearOver(speech, abort, eager) {
     const recent = [];
+    this.playedMs = 0;
     this.bargeIn.begin();
     this.hearing = createWindower(SAMPLE_RATE, (win) => {
       if (this.barge) {
@@ -215,8 +217,9 @@ export class VoiceSession {
       recent.push(win);
       if (recent.length > BARGE_PRE_ROLL) recent.shift();
       const playing = speech.isPlaying?.() ?? true;
+      if (playing) this.playedMs += 100;
       if (!playing && !eager) return;
-      if (!this.bargeIn.push(rmsLevel(win), { noise: this.noise.threshold(), playing })) return;
+      if (!this.bargeIn.push(rmsLevel(win), { noise: this.noise.threshold(), playing, reference: speech.reference?.() ?? null })) return;
       this.barge = [...recent];
       this.deps.log("Interrompido: ouvindo você.");
       abort();
@@ -385,6 +388,11 @@ export class VoiceSession {
       }
       if (pendingAction) {
         const answer = parseConfirmation(heard.text, this.question);
+        // Cortou a pergunta logo no começo: um "sim" ali pode ser para outra coisa
+        if (answer === true && this.cutEarly) {
+          pendingAction = await this._ask({ question: this.question, match: pendingAction }, { bargeIn: false });
+          continue;
+        }
         if (answer === true) confirmed = pendingAction;
         else waiting = { match: pendingAction, question: this.question };
         pendingAction = null; // sem um "sim" claro, a ação é esquecida
@@ -493,13 +501,17 @@ export class VoiceSession {
   }
 
   /**
-   * Pergunta antes de alterar algo. Falar por cima não corta: a pessoa precisa
-   * ouvir o que vai aceitar. "Jarvis, para" desiste da ação.
+   * Pergunta antes de alterar algo. Falar por cima corta, e a pergunta continua
+   * valendo; cortada logo no começo, um "sim" faz perguntar de novo, porque a
+   * pessoa precisa saber o que aceita. "Jarvis, para" desiste da ação.
    */
-  async _ask({ question, match }) {
+  async _ask({ question, match }, { bargeIn = true } = {}) {
     this.interrupted = false;
     this.question = question;
-    return (await this.say(question, { bargeIn: false })) || !this.interrupted ? match : null;
+    this.playedMs = 0;
+    const heard = await this.say(question, { bargeIn });
+    this.cutEarly = Boolean(this.barge) && this.playedMs < HEARD_ENOUGH_MS;
+    return heard || !this.interrupted ? match : null;
   }
 
   /**

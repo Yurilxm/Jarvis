@@ -37,12 +37,16 @@ agente claude codar coding programar codigo projeto aplicativo app site reposito
 apaga apagar apague exclui excluir exclua deleta deletar delete esvazia esvaziar joga jogar jogue tira tirar tire remove remover remova retira retirar arquiva arquivar limpa limpar limpe move mover mova manda mandar mande coloca colocar coloque bota botar poe`.split(/\s+/));
 const FAILURE_WORD = /^(erros?|falh\w*|quebr\w*|errado|workflow)$/;
 
+/** "Tá bom, já li, então apaga": resposta a quem acabou de ouvir um e-mail. */
+const DONE = /^(?:(?:ah|ta|ta bom|ta certo|ok|beleza|certo|entendi|pronto|para|(?:eu |voce )?ja (?:li|vi|ouvi|sei|entendi|fez|leu|falou)(?: (?:tudo|isso|ele))*(?: com o e ?mail)?|entao|ai|agora|e)\s+)*(?:pode |quero que (?:voce )?)?(?:apag|exclu|delet)\w+(?: (?:ele|isso|esse|esse e ?mail|o e ?mail))?(?: (?:entao|pra mim|para mim|por favor))?$/;
+
 /**
  * @param {string} text
  * @param {{ recent?: boolean, project?: { name: string } }} [ctx] - `recent`: um e-mail é o assunto da conversa
  * @returns {{ acao: 'achar'|'ler'|'quarentena'|'lixeira'|'desfazer'|'agente'|'estado'|'acesso', varios: boolean, atual: boolean, naQuarentena?: boolean, limite?: number, busca: object }|null}
  */
 export function mailRequest(text, { recent = false, project } = {}) {
+  if (recent && DONE.test(normalize(stripWakeWord(text)).replace(/[^a-z0-9]+/g, ' ').trim())) return { acao: 'lixeira', varios: false, atual: true, busca: { palavras: [], falha: false }, naQuarentena: false };
   const t = normalize(text);
   const about = MAIL.test(t);
   if (NOT.test(t) || extensionRequest(text)) return null;
