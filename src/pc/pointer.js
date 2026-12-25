@@ -29,6 +29,7 @@ public static class JarvisMao {
       case "arrastar": { double a = N(p[1]), b = N(p[2]), c = N(p[3]), d = N(p[4]); if (!Go(a, b)) return false; if (!Mouse(2, 0)) return false; Thread.Sleep(60);
         try { for (int i = 1; i <= 16; i++) { Go(a + (c - a) * i / 16, b + (d - b) * i / 16); Thread.Sleep(12); } Thread.Sleep(60); } finally { Mouse(4, 0); } return true; }
       case "tecla": { ushort v = ushort.Parse(p[1]); return Key(v, 0, 0) & Key(v, 0, 2); }
+      case "atalho": { ushort m = ushort.Parse(p[1]), v = ushort.Parse(p[2]); bool ok = Key(m, 0, 0); try { Thread.Sleep(15); ok &= Key(v, 0, 0); ok &= Key(v, 0, 2); Thread.Sleep(15); } finally { ok &= Key(m, 0, 2); } return ok; }
       case "texto": { bool ok = true; foreach (char c in Encoding.Unicode.GetString(Convert.FromBase64String(p[1]))) { ok &= Key(0, c, 4) & Key(0, c, 6); Thread.Sleep(3); } return ok; }
     }
     return false;
@@ -41,13 +42,16 @@ export const SCRIPT = LOOP;
 
 const open = () => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(LOOP, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
 
-const TECLAS = { enter: 13, apagar: 8, esc: 27, tab: 9, cima: 38, baixo: 40, esquerda: 37, direita: 39 };
+const TECLAS = { enter: 13, apagar: 8, esc: 27, tab: 9, cima: 38, baixo: 40, esquerda: 37, direita: 39, delete: 46 };
+/** Tecla segurada (Ctrl é 17, Shift é 16) e a outra. */
+const ATALHOS = { copiar: [17, 67], colar: [17, 86], recortar: [17, 88], tudo: [17, 65], desfazer: [17, 90], 'ctrl-enter': [17, 13], 'pular-linha': [16, 13] };
 const part = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
 const at = (...n) => n.map((x) => x.toFixed(5)).join(' ');
 
 /** Confere o pedido do celular e o traduz para uma linha. @returns {string|null} null se é inválido */
 export function pointerLine(p) {
   if (typeof p?.texto === 'string') return p.texto && p.texto.length <= 500 ? `texto ${Buffer.from(p.texto.replace(/[\u0000-\u001f\u007f]/g, ' '), 'utf16le').toString('base64')}` : null;
+  if (Object.hasOwn(ATALHOS, p?.tecla ?? '')) return `atalho ${ATALHOS[p.tecla].join(' ')}`;
   if (p?.tecla !== undefined) return Object.hasOwn(TECLAS, p.tecla) ? `tecla ${TECLAS[p.tecla]}` : null;
   if (!part(p?.x) || !part(p?.y)) return null;
   if (p.x2 !== undefined || p.y2 !== undefined) return part(p.x2) && part(p.y2) ? `arrastar ${at(p.x, p.y, p.x2, p.y2)}` : null;

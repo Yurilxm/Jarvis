@@ -47,7 +47,7 @@ const SURELY_ASKS = re(`^(?:${GREETING},\\s+)?(?:cad[êe]|que horas?|que dia|qua
 
 /** Maiúscula, vírgula do chamamento e ponto. Pontuação que já existe fica como está. */
 export function punctuate(text, { asks = false } = {}) {
-  const parts = String(text).trim().split(/(?<=[.!?…])\s+/u).filter(Boolean);
+  const parts = String(text).trim().replace(/^[ií] a[íi](?!\p{L})/iu, 'E aí').split(/(?<=[.!?…])\s+/u).filter(Boolean);
   return parts.map((part, i) => {
     let s = part.replace(re(`^(${GREETING})\\s+(?=\\p{L})(?!(?:pra|para|a|de|do|da|e|pro)${R})`), '$1, ');
     s = s.replace(re(`(?<!${L}${BEFORE_KIN})(?<=\\p{L})\\s+(${KIN})(?=[?.!…]*$)`), ', $1').replace(/,\s*,/g, ',');
@@ -58,6 +58,14 @@ export function punctuate(text, { asks = false } = {}) {
   }).join(' ');
 }
 
+/** "E aí, mano" sozinho e o assunto embaixo, como em uma conversa. */
+function apart(texto) {
+  const m = texto.match(re(`^(${GREETING}(?:,\\s+${KIN})?)([.!]?)\\s+(?=\\p{Lu})(.+)$`, 'isu'));
+  if (!m || !/[.!?]$/.test(m[1] + m[2])) return { texto };
+  const partes = [m[2] === '!' ? `${m[1]}!` : m[1], m[3]];
+  return { texto: partes.join(' '), partes };
+}
+
 /** @returns {{ texto: string, partes?: string[], duvida?: true }} `partes`: uma mensagem para cada */
 export function writeMessage(texto, { dito = '', nome = '', apelido } = {}) {
   const at = dito.toLowerCase().indexOf(texto.toLowerCase().slice(0, 40));
@@ -65,7 +73,7 @@ export function writeMessage(texto, { dito = '', nome = '', apelido } = {}) {
   if (LITERAL.test(dito)) return { texto };
   const asking = ASKING.test(before) && re(`^${QUESTION}${R}`).test(texto);
   const telling = !asking && TELLING.test(before);
-  if (!asking && !telling) return { texto: punctuate(texto) };
+  if (!asking && !telling) return apart(punctuate(texto));
 
   const pronoun = pronounOf(apelido ?? nome);
   const speaksOf = re(`${L}d?el[ea]${R}`).test(texto);

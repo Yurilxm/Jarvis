@@ -108,6 +108,8 @@ export function pcRequest(text) {
   if (/^(pasta|jogo|programa|aplicativo|app|site)$/.test(rest)) return { acao: 'qual', tipo: rest };
   if (!rest || rest.split(' ').length > 6 || (!kind && NOT_APP.test(rest))) return null;
   if (closing) return tipo === 'pasta' || tipo === 'site' ? null : { acao: 'fechar', alvo: rest, claro: Boolean(kind) };
+  // Quem abre é favorites.js: o login da pessoa está no Chrome
+  if (/^chat( ?gpt)?$/.test(rest)) return null;
   if (Object.hasOwn(SITES, rest) && (!tipo || tipo === 'site')) return { acao: 'abrir', tipo: 'site', alvo: rest, url: SITES[rest], ...(tipo ? { claro: true } : {}) };
   return { acao: 'abrir', alvo: rest, ...(tipo && tipo !== 'site' ? { tipo } : {}), claro: Boolean(kind) };
 }

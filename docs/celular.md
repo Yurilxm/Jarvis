@@ -92,7 +92,7 @@ Com **Usar como mouse** ligado, o gesto vale no computador, sem perguntar:
 | Deslizar | Rolar |
 | **Arrastar** e deslizar | Arrasta, uma vez |
 
-**Tela cheia** deita a imagem e esconde o resto; o botão Voltar do Android sai dela. **Ampliar** aproxima, e aí deslizar anda pela imagem. O campo de texto serve para **Pedir ao Jarvis** ou **Digitar no computador**, onde o cursor estiver. O que você digita ali não vai à conversa, a log nem à IA.
+**Tela cheia** deita a imagem e esconde o resto; o botão Voltar do Android sai dela. Afaste dois dedos para dar zoom onde quiser e deslize para andar até qualquer canto; **Ampliar** faz o mesmo com um toque. Na tela cheia, **Teclado** abre um campo no alto: escreva e toque em **Enviar** (digita e aperta Enter), ou use Copiar, Colar, Ctrl Enter e as outras teclas da fileira. O campo de texto serve para **Pedir ao Jarvis** ou **Digitar no computador**, onde o cursor estiver. O que você digita ali não vai à conversa, a log nem à IA.
 
 Janelas abertas como administrador não aceitam toque nem teclado de fora: é uma proteção do Windows.
 

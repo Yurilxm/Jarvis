@@ -75,7 +75,7 @@ describe('favoritos do Chrome', () => {
     ['abre a pasta estudo programação dos favoritos', { acao: 'pasta', pasta: 'Estudo programação' }],
     ['pergunta no ChatGPT quem descobriu o Brasil', { acao: 'perguntar', texto: 'quem descobriu o Brasil' }],
   ])('%s', (said, want) => expect(favoriteRequest(said, { read })).toMatchObject(want));
-  test.each(['abre a pasta Downloads', 'abre o ChatGPT', 'manda mensagem no WhatsApp pra Ana', 'pesquisa gatos no YouTube', 'vou ter que tomar outro banho'])('não é favorito: %s', (said) => expect(favoriteRequest(said, { read })).toBeNull());
+  test.each(['abre a pasta Downloads', 'abre o chat da Ana', 'manda mensagem no WhatsApp pra Ana', 'pesquisa gatos no YouTube', 'vou ter que tomar outro banho'])('não é favorito: %s', (said) => expect(favoriteRequest(said, { read })).toBeNull());
   test('lista a pasta e depois aceita só o nome', async () => {
     const r = await runFavorite({ acao: 'pasta', pasta: 'IA' }, { read });
     expect(r.fala).toMatch(/ChatGPT, Kimi\. Qual eu abro/);

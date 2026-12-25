@@ -103,9 +103,24 @@ export function chatRequest(text, now = Date.now()) {
   return { ...r, ...w };
 }
 
+/** O microfone ouve "Fala e aí, mano" como "Fala aí, aí, mano" ou "Fala I aí". */
+const greeted = (s) => s.replace(/(?<!\p{L})(fal[ae]|diz|diga|escreve|manda)[\s,]+["“']?(?:e|é|i|a[íi])[\s,]+a[íi](?!\p{L})[\s,]*/giu, '$1 e aí, ');
+
+/** "Você esqueceu o 'e aí'. Fala 'e aí, mano'", logo depois de enviar. */
+function forgotten(text, now) {
+  if (!last?.enviado || now - last.at > 5 * 60 * 1000) return null;
+  const said = stripWakeWord(String(text)).trim();
+  if (!/(?<!\p{L})(?:esqueceu|faltou|esqueceste)(?!\p{L})/iu.test(said) || /\b(e-?mail|agenda|lembrete)\b/i.test(said)) return null;
+  const texto = said.match(/(?<!\p{L})(?:fal[ae]|diz|diga|manda|escreve|coloca|bota)\s+["“']([^"”']{1,300})["”']/iu)?.[1] ?? said.match(/(?:esqueceu|faltou)\s+(?:de\s+(?:falar|mandar|colocar|escrever|dizer|botar)\s+)?(?:[oa]\s+)?["“']([^"”']{1,300})["”']/iu)?.[1]
+    ?? said.match(/(?:esqueceu|faltou)\s+(?:de\s+(?:falar|mandar|colocar|escrever|dizer|botar)\s+)(?:[oa]\s+)?([^.?!]{2,200})/iu)?.[1];
+  return texto ? { acao: 'enviar', app: last.pedido.app, nome: last.pedido.nome, certo: true, texto: punctuate(texto.replace(/[,.\s]+$/, '')), duvida: true } : null;
+}
+
 function understand(text, now) {
+  const missed = forgotten(text, now);
+  if (missed) return missed;
   // "Para o... pro... pra uma pessoa": quem fala procura a palavra
-  const said = placed(doubled(stripWakeWord(String(text)).trim())).replace(/\b(?:(?:pro|pra|para o|para a|para|ao)\s*(?:\.{2,}|…|,)\s*)+(?=(?:pro|pra|para|ao)\b)/giu, '')
+  const said = placed(doubled(greeted(stripWakeWord(String(text)).trim()))).replace(/\b(?:(?:pro|pra|para o|para a|para|ao)\s*(?:\.{2,}|…|,)\s*)+(?=(?:pro|pra|para|ao)\b)/giu, '')
     .replace(/\b(pr[ao]|para o|ao|do|com o) (?:meu )?contato (?=\p{L})/giu, '$1 ')
     .replace(/\b(?:pra|para) mim,?\s+(?:l[áa]\s+)?(?=(?:pra|para|pro|ao)\s+\p{L})/giu, '') // "manda pra mim, pra Ana"
     .replace(/\b(?:pra|para|pro) (?:ela|ele),?\s+(?:l[áa]\s+)?(?=(?:pra|para|pro|ao)\s+\p{L})/giu, '')

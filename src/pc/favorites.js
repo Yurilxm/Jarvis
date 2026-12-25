@@ -45,6 +45,9 @@ const ASKS = {
 };
 const AI = 'chat ?g[pb]t|chat de pt|gpt|claude|perplexity|gemini|deep ?seek|copilot|kimi';
 const aiOf = (t) => { const m = t.match(new RegExp(`\\b(${AI})\\b`))?.[1]; return m ? (/^(chat|gpt)/.test(m) ? 'chatgpt' : m.replace(' ', '')) : null; };
+/** "Meu chat", "chat de APT", "chat apt": é como o Whisper ouve ChatGPT. */
+const CHATGPT = /(?<!\p{L})(?:chat\s?(?:de\s)?(?:g[pb]t|[ae]pt|p[et]|pt|gepet[oe]|gpet[oe]|jept|jipiti)|(?<=(?:abr\p{L}*|entr\p{L}* (?:n?o))\s+(?:(?:o|no|a)\s+)?(?:meu\s+)?)chat(?=\s*(?:$|[.,!?]|(?:pra|para) mim|por favor|a[íi]\b|agora)))(?!\p{L})/giu;
+const chatSite = (list) => findFavorite('chatgpt', list) ?? list.find((f) => /^https:\/\/(?:www\.)?(?:chatgpt\.com|chat\.openai\.com)\//.test(`${f.url}/`));
 const OPENS = /\b(abr\w*|entr\w*|acess\w*|vai|va|mostr\w*)\b/;
 const WRITE = /(?<!\p{L})(?:escrev\p{L}*|digit\p{L}*|pergunt\p{L}*|pesquis\p{L}*|procur\p{L}*|mand\p{L}*|coloc\p{L}*|bot[ae])\s+/iu;
 const RECENT_MS = 90 * 1000;
@@ -76,13 +79,14 @@ const question = (said) => {
 
 /** @returns {{ acao: 'abrir'|'pasta'|'perguntar', alvo?: string, pasta?: string, ia?: string, texto?: string }|null} */
 export function favoriteRequest(text, { read = readFavorites, now = Date.now() } = {}) {
-  const said = stripWakeWord(String(text)).trim();
+  const said = stripWakeWord(String(text)).trim().replace(CHATGPT, 'ChatGPT');
   const t = normalize(said);
   if (/^nao\b|\b(whats\w*|discord|notion|agente|commit|e-?mails?|celular|telefone|instalad\w*|baix\w+)\b/.test(t)) return null;
   const cue = /\bfavorit\w+\b/.test(t);
   const ia = aiOf(t);
   const inside = WRITE.test(said) && ia && (OPENS.test(t) || /\b(no|na|ao|para o|pro) (meu )?/.test(t)) ? question(said) : '';
   if (inside && !/^(ele|isso|la)$/i.test(inside)) return { acao: 'perguntar', ia, texto: inside };
+  if (/\bchatgpt\b/.test(t) && OPENS.test(t) && !/\b(convers\w*|exclu\w*|apag\w*|fech\w*|como|que)\b/.test(t) && (cue || t.split(' ').length <= 9)) return { acao: 'chatgpt' };
   const again = now - listed.at < RECENT_MS && t.split(' ').length <= 6 && !cue;
   if (!cue && !/\bpasta\b/.test(t) && !again && !/\b(vai|entra|entre|va)\b.*\b(na|no|em)\b.*\b(entr\w*|abr\w*)\b/.test(t)) return null;
   const list = read();
@@ -91,6 +95,9 @@ export function favoriteRequest(text, { read = readFavorites, now = Date.now() }
   const plain = key(said);
   const pasta = folders.filter((f) => ` ${plain} `.includes(` ${key(f)} `) || (key(f).length > 3 && ` ${sound(said)} `.includes(` ${sound(f)} `))).sort((a, b) => b.length - a.length)[0]
     ?? folders.find((f) => cue && key(f).split(' ').some((w) => w.length > 4 && ` ${plain} `.includes(` ${w} `)));
+  // "Está dentro de IA", depois de ouvir as pastas
+  if (again && pasta && listed.alvo) { const f = findFavorite(listed.alvo, list.filter((x) => x.pasta === pasta)); return f ? { acao: 'abrir', alvo: f.nome, pasta } : { acao: 'pasta', pasta }; }
+  if (again && !pasta && listed.pasta === null) return null;
   if (again && !pasta) {
     const pool = list.filter((f) => f.pasta === listed.pasta);
     const f = findFavorite(plain.replace(/^((o|a|abre|abrir|entra|no|na|em|quero|site) )+/, ''), pool);
@@ -153,6 +160,7 @@ export async function runFavorite(r, { read = readFavorites, open = openChrome, 
     return { fala: `Abri o ${site.nome}. Ele não aceita a pergunta pronta, então copiei o texto: é só colar.` };
   }
   const list = read();
+  if (r.acao === 'chatgpt') return (await open(chatSite(list)?.url ?? ASKS.chatgpt.url)) ? { fala: 'Abri o ChatGPT no Chrome.' } : FAIL;
   if (!list.length) return { fala: 'Não achei favoritos no Chrome deste computador.' };
   if (r.acao === 'abrir') {
     const f = list.find((x) => x.nome === r.alvo && x.pasta === r.pasta);
@@ -160,6 +168,7 @@ export async function runFavorite(r, { read = readFavorites, open = openChrome, 
     return (await open(f.url)) ? { fala: `Abri ${f.nome}.` } : FAIL;
   }
   const missing = r.alvo ? `Não achei ${r.alvo} ${r.pasta ? 'nessa pasta' : 'nos favoritos'}. ` : '';
+  if (!r.pasta) listed = { at: now(), pasta: null, alvo: r.alvo };
   if (!r.pasta) return { fala: `${missing}As pastas dos seus favoritos são: ${[...new Set(list.map((f) => f.pasta).filter(Boolean))].join(', ')}.` };
   listed = { at: now(), pasta: r.pasta };
   return { fala: `${missing}Na pasta ${r.pasta} tem: ${list.filter((f) => f.pasta === r.pasta).map((f) => f.nome.slice(0, 40)).join(', ')}. Qual eu abro?` };

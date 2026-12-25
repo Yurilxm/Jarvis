@@ -497,29 +497,71 @@
     const falar = el('button', { type: 'button', texto: 'Falar', onclick: () => $('falar').click() });
     const texto = el('input', { type: 'text', maxLength: 500, placeholder: 'Pedido ou texto', autocomplete: 'off', ariaLabel: 'Escreva um pedido' });
     const escrever = el('form', { classe: 'escrever' }, texto, el('button', { type: 'submit', classe: 'contorno', texto: 'Pedir ao Jarvis' }));
-    escrever.onsubmit = (e) => { e.preventDefault(); if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; texto.blur(); }, (err) => { aviso.textContent = err.message; }); };
+    escrever.onsubmit = async (e) => {
+      e.preventDefault();
+      // Na tela cheia, o Enter do teclado do celular é o Enter do computador
+      if ($('gaveta').classList.contains('digitando')) {
+        if (texto.value && !(await toque({ texto: texto.value }))) return;
+        texto.value = '';
+        toque({ tecla: 'enter' });
+      } else if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; texto.blur(); }, (err) => { aviso.textContent = err.message; });
+    };
     let tocando = lembrou('tela-mouse') !== 'nao';
     let arrastando = false;
     let grande = false;
+    const vista = { z: 1, x: 0, y: 0 }; // zoom e posição da imagem
+    let ultimo = { x: 0.5, y: 0.5 };
     let fonte = 'pc'; // ou 'tv', a segunda tela
-    const dica = () => (fonte === 'tv' && tocando && !arrastando && !grande ? 'Toque: escolhe. Segure: opções. Deslize: rola. Ou use as teclas.' : !tocando ? 'Só vendo. Para mexer no computador, ligue Usar como mouse.' : arrastando ? 'Deslize o dedo para arrastar. Depois disso, o toque volta ao normal.' : grande ? 'Toque para clicar. Deslize para andar pela imagem.' : 'Toque: clique. Dois toques: duplo clique. Segure: botão direito. Deslize: rolar.');
+    const dica = () => (fonte === 'tv' && tocando && !arrastando && !grande ? 'Toque: escolhe. Segure: opções. Deslize: rola. Ou use as teclas.' : !tocando ? 'Só vendo. Para mexer no computador, ligue Usar como mouse.' : arrastando ? 'Deslize o dedo para arrastar. Depois disso, o toque volta ao normal.' : grande ? 'Toque para clicar. Deslize para andar pela imagem. Junte dois dedos para reduzir.' : 'Toque: clique. Dois toques: duplo clique. Segure: botão direito. Deslize: rolar. Dois dedos: zoom.');
     const contar = (texto) => { aviso.textContent = texto; };
     const toque = (corpo) => pedir('/api/toque', fonte === 'tv' ? { ...corpo, de: 'tv' } : corpo).then(() => { contar(dica()); return true; }, (err) => { contar(err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message); return false; });
     const botao = (nome, onclick) => el('button', { type: 'button', classe: 'contorno', texto: nome, onclick });
     const mouse = botao('Usar como mouse', () => { tocando = !tocando; lembrar('tela-mouse', tocando ? 'sim' : 'nao'); marcar(); });
     const arrastar = botao('Arrastar', () => { arrastando = !arrastando; marcar(); });
-    const ampliar = botao('Ampliar', () => { grande = !grande; marcar(); });
     const moldura = el('div', { classe: 'moldura' }, imagem);
+    const ampliar = botao('Ampliar', () => { const meio = { x: moldura.clientWidth / 2 - imagem.offsetLeft, y: moldura.clientHeight / 2 - imagem.offsetTop }; aproximar(grande ? 1 : 2.5, meio, meio, { ...vista }); marcar(); });
+    const teclado = botao('Teclado', () => digitando(!$('gaveta').classList.contains('digitando')));
+    teclado.classList.add('so-cheia');
     function marcar() {
       mouse.setAttribute('aria-pressed', String(tocando));
       arrastar.setAttribute('aria-pressed', String(arrastando));
       arrastar.disabled = !tocando;
       ampliar.textContent = grande ? 'Reduzir' : 'Ampliar';
-      imagem.classList.toggle('grande', grande);
-      // Com o dedo livre, deslizar anda pela imagem ampliada; senão, o gesto vai para o computador
-      imagem.classList.toggle('gestos', tocando && (arrastando || !grande));
+      moldura.classList.toggle('ampliada', grande);
+      // Só vendo e sem zoom, deslizar continua rolando a página
+      imagem.classList.toggle('gestos', tocando || grande);
+      mostrarVista();
       contar(dica());
     }
+
+    /** A imagem nunca sai da moldura: cada borda pode chegar até a borda da tela, e não mais. */
+    function mostrarVista() {
+      const digita = texto.matches?.(':focus') && $('gaveta').classList.contains('digitando');
+      const caber = (p, tamanho, janela, antes, folga = 0) => (tamanho <= janela && !folga ? (janela - tamanho) / 2 - antes : Math.min(Math.max(0, (janela - tamanho) / 2) - antes, Math.max(janela - tamanho - antes - folga, p)));
+      vista.x = vista.z === 1 ? 0 : caber(vista.x, imagem.clientWidth * vista.z, moldura.clientWidth, imagem.offsetLeft);
+      // O teclado do celular cobre a metade de baixo: aí a imagem pode subir mais
+      vista.y = vista.z === 1 && !digita ? 0 : caber(vista.y, imagem.clientHeight * vista.z, moldura.clientHeight, imagem.offsetTop, digita ? moldura.clientHeight * 0.6 : 0);
+      imagem.style.transform = vista.z === 1 && !vista.y ? '' : `translate(${vista.x}px, ${vista.y}px) scale(${vista.z})`;
+    }
+    /** O ponto que estava entre os dedos continua entre os dedos. */
+    function aproximar(z, de, para, antes) {
+      vista.z = Math.min(6, Math.max(1, z));
+      if (vista.z < 1.05) vista.z = 1;
+      vista.x = para.x - (de.x - antes.x) * (vista.z / antes.z);
+      vista.y = para.y - (de.y - antes.y) * (vista.z / antes.z);
+      grande = vista.z > 1;
+      mostrarVista();
+    }
+    function digitando(ligar) {
+      $('gaveta').classList.toggle('digitando', ligar);
+      teclado.setAttribute('aria-pressed', String(ligar));
+      texto.placeholder = ligar ? 'Digite e envie' : 'Pedido ou texto';
+      if (ligar) texto.focus(); else texto.blur?.();
+      mostrarVista();
+    }
+    // O campo em que a pessoa tocou fica à vista, acima do teclado
+    texto.onfocus = () => { if (!$('gaveta').classList.contains('digitando')) return; vista.y = moldura.clientHeight * 0.38 - imagem.offsetTop - ultimo.y * imagem.clientHeight * vista.z; mostrarVista(); };
+    texto.onblur = () => mostrarVista();
 
     // Tela cheia deitada. No aplicativo quem gira é o Android; no navegador, a imagem gira sozinha
     const cheia = botao('Tela cheia', () => mudarCheia(!$('gaveta').classList.contains('cheia')));
@@ -528,13 +570,23 @@
       if (window.JarvisApp?.telaCheia) window.JarvisApp.telaCheia(ligar);
       else $('gaveta').classList.toggle('girar', ligar);
       cheia.textContent = ligar ? 'Sair da tela cheia' : 'Tela cheia';
+      if (!ligar) digitando(false);
+      Object.assign(vista, { z: 1, x: 0, y: 0 });
+      grande = false;
+      marcar();
     }
     sairDaCheia = () => mudarCheia(false);
     $('gaveta').addEventListener('close', () => mudarCheia(false), { once: true });
 
     // Gestos na imagem. offsetX continua certo com a imagem ampliada ou girada
     const ponto = (e) => ({ x: Math.min(1, Math.max(0, e.offsetX / imagem.clientWidth)), y: Math.min(1, Math.max(0, e.offsetY / imagem.clientHeight)) });
-    const longe = (a, b) => Math.hypot((a.x - b.x) * imagem.clientWidth, (a.y - b.y) * imagem.clientHeight);
+    const longe = (a, b) => Math.hypot((a.x - b.x) * imagem.clientWidth, (a.y - b.y) * imagem.clientHeight) * vista.z;
+    // Onde o dedo está na moldura, sem depender do zoom nem do giro
+    const lugar = (e) => ({ x: e.offsetX * vista.z + vista.x, y: e.offsetY * vista.z + vista.y });
+    const dedos = new Map();
+    let pinca = null;
+    let andar = null;
+    const medir = () => { const [a, b] = [...dedos.values()]; return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), meio: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
     let inicio = null;
     let segurar = null;
     let espera1 = null;
@@ -542,14 +594,32 @@
     imagem.draggable = false;
     imagem.oncontextmenu = (e) => e.preventDefault();
     imagem.onpointerdown = (e) => {
-      if (!tocando || !e.isPrimary) return;
+      if (e.isPrimary) dedos.clear(); // sobrou de um gesto que o sistema cortou
+      dedos.set(e.pointerId, lugar(e));
+      clearTimeout(segurar);
+      if (dedos.size === 2) { inicio = null; andar = null; pinca = { ...medir(), antes: { ...vista } }; for (const id of dedos.keys()) imagem.setPointerCapture(id); return; }
+      if (dedos.size > 2) return;
+      andar = { de: lugar(e), antes: { ...vista } };
+      if (imagem.classList.contains('gestos')) imagem.setPointerCapture(e.pointerId);
+      if (!tocando) return;
       inicio = { ...ponto(e), em: Date.now() };
       rolado = inicio.y;
-      if (imagem.classList.contains('gestos')) imagem.setPointerCapture(e.pointerId);
-      clearTimeout(segurar);
       if (!arrastando) segurar = setTimeout(() => { if (inicio) { const p = inicio; inicio = null; contar('Botão direito…'); toque({ x: p.x, y: p.y, botao: 'direito' }); } }, 550);
     };
     imagem.onpointermove = (e) => {
+      if (!dedos.has(e.pointerId)) return;
+      dedos.set(e.pointerId, lugar(e));
+      if (pinca && dedos.size === 2) { const agora = medir(); aproximar(pinca.antes.z * agora.d / pinca.d, pinca.meio, agora.meio, pinca.antes); return; }
+      const aqui = dedos.get(e.pointerId);
+      if (andar && grande && !arrastando && (andar.foi || Math.hypot(aqui.x - andar.de.x, aqui.y - andar.de.y) > 12)) {
+        andar.foi = true;
+        vista.x = andar.antes.x + aqui.x - andar.de.x;
+        vista.y = andar.antes.y + aqui.y - andar.de.y;
+        if (inicio) inicio.moveu = true;
+        clearTimeout(segurar);
+        mostrarVista();
+        return;
+      }
       if (!inicio) return;
       const p = ponto(e);
       if (longe(p, inicio) > 12) { clearTimeout(segurar); inicio.moveu = true; }
@@ -557,9 +627,18 @@
       const passo = (p.y - rolado) * imagem.clientHeight;
       if (Math.abs(passo) >= 24) { rolado = p.y; toque({ x: inicio.x, y: inicio.y, rolar: Math.round(passo * 5) }); }
     };
-    imagem.onpointercancel = () => { clearTimeout(segurar); inicio = null; };
-    imagem.onpointerup = (e) => {
+    /** Tirou um dedo da pinça: o outro continua andando pela imagem, sem clicar em nada. */
+    const soltou = (e) => {
+      dedos.delete(e.pointerId);
       clearTimeout(segurar);
+      if (!pinca) return;
+      const [resta] = dedos.values();
+      andar = resta ? { de: resta, antes: { ...vista }, foi: true } : null;
+      if (dedos.size < 2) { pinca = null; marcar(); }
+    };
+    imagem.onpointercancel = (e) => { soltou(e); inicio = null; };
+    imagem.onpointerup = (e) => {
+      soltou(e);
       if (!inicio) return;
       const de = inicio;
       const p = ponto(e);
@@ -572,18 +651,21 @@
       if (espera1 && longe(espera1, de) < 44) { clearTimeout(espera1.id); const q = espera1; espera1 = null; contar('Duplo clique…'); toque({ x: q.x, y: q.y, duplo: true }); return; }
       if (espera1) { clearTimeout(espera1.id); toque({ x: espera1.x, y: espera1.y }); }
       const um = { x: de.x, y: de.y };
+      ultimo = um;
       um.id = setTimeout(() => { if (espera1 === um) espera1 = null; contar('Clicando…'); toque({ x: um.x, y: um.y }); }, 260);
       espera1 = um;
     };
 
     const digitar = botao('Digitar no computador', async () => { if (texto.value && await toque({ texto: texto.value })) texto.value = ''; });
-    escrever.append(digitar);
+    escrever.append(digitar, el('button', { type: 'submit', classe: 'enter', texto: 'Enviar' }));
     const telas = el('div', { classe: 'telas', role: 'group', ariaLabel: 'Qual tela mostrar' });
     const abas = Object.entries({ pc: 'Computador', tv: 'TV' }).map(([id, nome]) => [id, botao(nome, () => trocar(id))]);
     telas.append(...abas.map(([, b]) => b));
     function trocar(id) {
       fonte = id;
       arrastando = false;
+      Object.assign(vista, { z: 1, x: 0, y: 0 });
+      grande = false;
       imagem.removeAttribute('src');
       imagem.alt = id === 'tv' ? 'Tela da TV' : 'Tela do computador';
       $('gaveta-titulo').textContent = imagem.alt;
@@ -595,11 +677,15 @@
       aviso.classList.remove('erro');
       contar('Carregando…');
     }
-    const grupo = (nome, lista) => el('div', { classe: 'teclas', role: 'group', ariaLabel: nome }, ...lista.map(([rotulo, tecla]) => botao(rotulo, () => toque({ tecla }))));
+    const grupo = (nome, lista) => el('div', { classe: 'teclas', role: 'group', ariaLabel: nome }, ...lista.map(([rotulo, tecla]) => botao(rotulo, async () => {
+      // O que está escrito no campo vai antes da tecla que conclui
+      if ($('gaveta').classList.contains('digitando') && texto.value && /^(enter|ctrl-enter|pular-linha|tab)$/.test(tecla)) { if (!(await toque({ texto: texto.value }))) return; texto.value = ''; }
+      toque({ tecla });
+    })));
     const setas = [['↑', 'cima'], ['↓', 'baixo'], ['←', 'esquerda'], ['→', 'direita']];
-    const teclas = grupo('Teclas do computador', [['Enter', 'enter'], ['Apagar', 'apagar'], ['Esc', 'esc'], ['Tab', 'tab'], ...setas]);
+    const teclas = grupo('Teclas do computador', [['Enter', 'enter'], ['Apagar', 'apagar'], ['Copiar', 'copiar'], ['Colar', 'colar'], ['Ctrl Enter', 'ctrl-enter'], ['Pular linha', 'pular-linha'], ['Tudo', 'tudo'], ['Recortar', 'recortar'], ['Desfazer', 'desfazer'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'delete'], ...setas]);
     const teclasTv = grupo('Controle da TV', [['Início', 'inicio'], ['Voltar', 'voltar'], ['OK', 'ok'], ['Pausar', 'pausar'], ...setas, ['Vol −', 'menos'], ['Vol +', 'mais'], ['Mudo', 'mudo'], ['Apagar', 'apagar']]);
-    const barra = el('div', { classe: 'controles' }, falar, cheia, mouse, ampliar, arrastar);
+    const barra = el('div', { classe: 'controles' }, falar, cheia, teclado, mouse, ampliar, arrastar);
     abrirGaveta('Tela do computador', telas, aviso, moldura, escrever, respostas, barra, teclas, teclasTv);
     trocar('pc');
     aoVivo = { mostrar: (m) => respostas.replaceChildren(montar(m)), botao: falar };
