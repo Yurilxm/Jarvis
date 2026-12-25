@@ -7,6 +7,7 @@
 export const ROTAS = [
   // casa e TV
   ['tv:tecla', 'liga a TV', 'desliga a televisão', 'abaixa o volume da TV', 'coloca a TV no mudo'], ['tv:abrir', 'abre a Netflix na TV'], ['tv:procurar', 'procura a TV na rede'],
+  ['tv:como-conectar', 'Agora, faz o seguinte, me mostra quais são as etapas que eu tenho que fazer na televisão pra você conseguir se conectar com ela.', 'como eu conecto a TV?', 'o que eu preciso fazer pra você controlar a TV Box?', 'me explica o passo a passo pra configurar a televisão'],
   ['pc:volume', 'coloca o volume em 30'], ['sistema:apagar-tela', 'desliga a tela'],
   ['ia', 'as configurações ficaram boas', 'essas configurações do jogo estão ruins'], ['config', 'abre as configurações do Jarvis'],
   ['conversa:whatsapp:mudar-agendada', 'muda a mensagem agendada para a Ana para amanhã às 9'],

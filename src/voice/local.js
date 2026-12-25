@@ -90,8 +90,8 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'tv') {
     if (pedido.acao === 'procurar') await speak('Vou procurar na rede. Leva uns dez segundos.', { bargeIn: false });
-    const { fala, linhas } = await runTv(pedido, deps.tv);
-    if (linhas?.length) onOutput?.('Aparelhos na rede', linhas);
+    const { fala, linhas, titulo } = await runTv(pedido, deps.tv);
+    if (linhas?.length) onOutput?.(titulo ?? 'Aparelhos na rede', linhas);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'contagem') await speak(runCount(pedido, deps.contagem), { maxChars: 700 });
   else if (tipo === 'chatgpt') {

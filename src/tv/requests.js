@@ -7,10 +7,16 @@ import { listTvs, saveTv } from './store.js';
 const TV = /\b(tv|tevê|teve|televisao|televisor|tv ?box)\b/;
 const NICK = { prime: 'prime video', amazon: 'prime video', disney: 'disney plus', 'disney+': 'disney plus', hbo: 'max', 'hbo max': 'max' };
 
-/** @returns {{ acao: 'tecla'|'abrir'|'procurar'|'situacao', tecla?: string, vezes?: number, app?: string }|null} */
+/** "Quais são as etapas que eu tenho que fazer na televisão pra você se conectar?" */
+const HOW = /\b(etapas?|passos?|passo a passo|instru\w+|tutorial|como (que )?(eu |a gente |se |faco|faz)|(o )?que (e que )?(eu )?(tenho que|preciso|devo|precisa)( fazer)?|(ensina|explica)\w*)\b/;
+const LINKING = /\b(conect\w*|conex\w+|configur\w+|control\w+|pare(ar|ia|amento)|acess\w+|vincul\w+|lig(ar|a|o) .*\b(voce|jarvis|em voce|contigo)|depuracao)\b/;
+const NOT_LINK = /\b(celular|cabo|hdmi|video ?game|fone|caixa de som|projetos?|e-?mails?|commit|agenda|notion|wi ?fi)\b/;
+
+/** @returns {{ acao: 'como-conectar'|'tecla'|'abrir'|'procurar'|'situacao', tecla?: string, vezes?: number, app?: string }|null} */
 export function tvRequest(text) {
   const raw = stripWakeWord(String(text));
   const t = normalize(stripPoliteness(raw) || raw).replace(/[.!?]+$/, '');
+  if (TV.test(t) && t.split(' ').length <= 35 && HOW.test(t) && LINKING.test(t) && !NOT_LINK.test(t)) return { acao: 'como-conectar' };
   if (!TV.test(t) || t.split(' ').length > 14) return null;
   if (/\bnao\b|\b(compr\w+|preco|melhor|qual (e )?a? ?(marca|diferenca)|o que e|por ?que|projetos?|e-?mails?|commit|lembr\w+|avis\w+|agenda|notion|pesquis\w+|globo news|canal)\b/.test(t)) return null;
   const key = (tecla, vezes) => ({ acao: 'tecla', tecla, ...(vezes ? { vezes } : {}) });
@@ -36,11 +42,21 @@ export function tvRequest(text) {
 const SAID = { ligar: 'Liguei a TV.', desligar: 'Desliguei a TV.', mais: 'Aumentei o volume da TV.', menos: 'Abaixei o volume da TV.', mudo: 'Mudei o som da TV.', pausar: 'Pronto.', inicio: 'Voltei a TV para o início.', voltar: 'Voltei na TV.' };
 const NONE = 'Ainda não tenho uma TV ligada ao Jarvis. Com a TV ligada e no mesmo Wi-Fi, diga: procura a TV na rede.';
 export const ALLOW = 'A TV está perguntando se este computador pode controlá-la. Na tela dela, marque Sempre permitir e confirme. Depois me peça de novo.';
+const STEPS = [
+  '1. Ligue a TV e deixe no mesmo Wi-Fi do computador.',
+  '2. TV ou TV Box Android: Configurações > Sobre > aperte OK sete vezes em "Número da versão".',
+  '3. Volte, abra "Opções do desenvolvedor" e ligue "Depuração USB" e, se houver, "Depuração de rede".',
+  '4. Diga ao Jarvis: procura a TV na rede.',
+  '5. Na tela da TV, marque "Sempre permitir" e confirme.',
+  'Os sete toques não fizeram nada? O fabricante escondeu essa opção; sem ela o Jarvis não controla o aparelho.',
+  'É Roku? Pule para o passo 4. Samsung e LG ainda não funcionam.',
+];
 const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
-/** @returns {Promise<{ fala: string, linhas?: string[] }>} */
+/** @returns {Promise<{ fala: string, linhas?: string[], titulo?: string }>} */
 export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv } = {}) {
   const [tv] = tvs();
+  if (r.acao === 'como-conectar') return { fala: `${tv ? `Já controlo ${tv.nome}. Para outra: ` : ''}Primeiro, deixe a TV ligada e no mesmo Wi-Fi do computador. Se for Android, abra Configurações, Sobre, e aperte OK sete vezes em Número da versão. Depois, em Opções do desenvolvedor, ligue a Depuração USB e a de rede. Aí me diga: procura a TV na rede. E, na tela da TV, marque Sempre permitir. Se os sete toques não fizerem nada, o fabricante escondeu essa opção, e aí eu não consigo controlar.`, linhas: STEPS, titulo: 'Conectar a TV' };
   if (r.acao === 'situacao') return { fala: tv ? `Sim. Controlo ${tvs().map((x) => x.nome).join(' e ')}.` : NONE };
   if (r.acao === 'procurar') {
     const found = await find();

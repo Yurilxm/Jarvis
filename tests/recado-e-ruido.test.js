@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { mailRequest } from '../src/email/requests.js';
 import { chatRequest, forgetChat, runChat } from '../src/pc/chat.js';
 import { captureCommandPhrase, NoiseMeter, voiceLevel } from '../src/voice/capture.js';
+import { runTv } from '../src/tv/requests.js';
+import { handleText } from '../src/voice/handlers.js';
 import { correctMishearing } from '../src/voice/intentMatcher.js';
 import { forgetMail, mailAction } from '../src/voice/mail.js';
 
@@ -55,6 +57,20 @@ describe('"os últimos cinco e-mails do lixo"', () => {
     expect(junk.question).toMatch(/^Mando os 2 e-mails mais recentes do filtro lixo.*Loja 8, “Oferta 8”; Loja 5/);
     expect((await go(ask('apaga os últimos 3 e-mails'))).match.run.uids).toEqual([8, 6, 5]);
   });
+});
+
+test('"que eu tenho que fazer" sobre outro assunto não abre as tarefas do Jira', async () => {
+  const run = jest.fn();
+  const interpret = jest.fn(async () => ({ answer: 'IA' }));
+  const go = (t) => handleText(t, { execute: true, hasTerminal: false, projects: [], speak: async () => {}, runner: run, interpret });
+  expect(await go('me fala tudo o que eu tenho que fazer no meu celular pra ele ficar mais rápido')).toMatchObject({ intent: 'ai-answer' });
+  expect(run).not.toHaveBeenCalled();
+});
+test('os passos da TV são falados e aparecem escritos', async () => {
+  const r = await runTv({ acao: 'como-conectar' }, { tvs: () => [] });
+  expect(r.fala).toMatch(/mesmo Wi-Fi.*sete vezes.*procura a TV na rede/);
+  expect(r.linhas.length).toBeGreaterThan(4);
+  expect(r.fala.length).toBeLessThan(700);
 });
 
 describe('televisão no fundo', () => {
