@@ -109,7 +109,7 @@ test('site e pesquisa vão para o navegador e o site que a pessoa disse', async 
   const search = 'https://www.youtube.com/results?search_query=react%20martim%20m%C3%BAsica%20inglaterra';
   expect(await go('Tá, agora entra no YouTube lá no Brave.')).toEqual(['https://www.youtube.com', { navegador: 'brave' }]);
   expect(await go('Eu falei no Brave, não no Chrome.')).toEqual(['https://www.youtube.com', { navegador: 'brave' }]);
-  expect(prefer).toHaveBeenCalledWith('brave');
+  expect(prefer).toHaveBeenCalledWith('brave', 'youtube');
   expect((await go('Pesquisa pra mim lá no YouTube. Bota assim: react martim música inglaterra.'))[0]).toBe(search);
   expect((await go('Eu quero que você faça essa pesquisa no YouTube pra mim, não no Chrome.'))[0]).toBe(search);
   expect(open).toHaveBeenCalledTimes(4);

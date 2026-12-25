@@ -7,6 +7,7 @@ import { soundKey } from '../workspace/mention.js';
 import { copyToClipboard } from '../transcribe/clipboard.js';
 import { powershell } from './apps.js';
 import { CODE } from './chat-window.js';
+import { writeQuestion } from './message-text.js';
 import { findBrowser } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
 
@@ -77,6 +78,32 @@ const question = (said) => {
   return dropPlace(body).replace(LEAD, '').replace(TAIL, '').replace(/^[\s,:"“”]+|[\s,:"“”]+$/g, '').replace(/\s+/g, ' ').slice(0, 1500);
 };
 
+/** "Pergunta no ChatGPT e no Gemini o que é jazz"; "abre o Claude e pergunta X, depois abre o Gemini e pesquisa Y". */
+function manyAIs(said) {
+  const name = new RegExp(`(?<!\\p{L})(?:${AI})(?!\\p{L})`, 'giu');
+  const found = [...said.matchAll(name)];
+  if (found.length < 2 || !WRITE.test(said)) return null;
+  const together = said.match(new RegExp(`(?:(?:l[áa] )?(?:n[oa]|ao?|pr[oa]|para o)\\s+)?(?:${AI})(?:\\s*,\\s*(?:(?:n[oa]|ao?|pr[oa]|para o)\\s+)?(?:${AI}))*\\s+e\\s+(?:(?:n[oa]|ao?|pr[oa]|para o)\\s+)?(?:${AI})(?!\\p{L})`, 'iu'));
+  if (together) {
+    const ias = [...new Set([...together[0].matchAll(name)].map((m) => aiOf(normalize(m[0]))))];
+    const texto = question(said.replace(together[0], ` no ${found[0][0]} `));
+    if (ias.length > 1 && texto) return { acao: 'varias', pedidos: ias.map((ia) => ({ acao: 'perguntar', ia, texto: writeQuestion(texto) })) };
+  }
+  const cuts = [0];
+  for (let i = 1; i < found.length; i++) {
+    const from = found[i - 1].index + found[i - 1][0].length;
+    const links = [...said.slice(from, found[i].index).matchAll(/[,.;]\s*(?:e\s+)?(?:depois|a[íi]|tamb[ée]m|e)?\s*|\s+(?:e\s+)?depois\s+|\s+e\s+/giu)];
+    if (!links.length) return null;
+    cuts.push(from + links.at(-1).index);
+  }
+  const pedidos = cuts.map((c, i) => said.slice(c, cuts[i + 1]).replace(/^[\s,.;]*(?:e\s+)?(?:depois|a[íi]|tamb[ée]m)?\s*(?:e\s+)?/iu, '').replace(/[\s,.;]+$/, '')).map((part) => {
+    const ia = aiOf(normalize(part));
+    const texto = ia && WRITE.test(part) ? question(part) : '';
+    return texto ? { acao: 'perguntar', ia, texto: writeQuestion(texto) } : null;
+  });
+  return pedidos.every(Boolean) ? { acao: 'varias', pedidos } : null;
+}
+
 /** @returns {{ acao: 'abrir'|'pasta'|'perguntar', alvo?: string, pasta?: string, ia?: string, texto?: string }|null} */
 export function favoriteRequest(text, { read = readFavorites, now = Date.now() } = {}) {
   const said = stripWakeWord(String(text)).trim().replace(CHATGPT, 'ChatGPT');
@@ -85,7 +112,9 @@ export function favoriteRequest(text, { read = readFavorites, now = Date.now() }
   const cue = /\bfavorit\w+\b/.test(t);
   const ia = aiOf(t);
   const inside = WRITE.test(said) && ia && (OPENS.test(t) || /\b(no|na|ao|para o|pro) (meu )?/.test(t)) ? question(said) : '';
-  if (inside && !/^(ele|isso|la)$/i.test(inside)) return { acao: 'perguntar', ia, texto: inside };
+  const several = manyAIs(said);
+  if (several) return several;
+  if (inside && !/^(ele|isso|la)$/i.test(inside)) return { acao: 'perguntar', ia, texto: writeQuestion(inside) };
   if (/\bchatgpt\b/.test(t) && OPENS.test(t) && !/\b(convers\w*|exclu\w*|apag\w*|fech\w*|como|que)\b/.test(t) && (cue || t.split(' ').length <= 9)) return { acao: 'chatgpt' };
   const again = now - listed.at < RECENT_MS && t.split(' ').length <= 6 && !cue;
   if (!cue && !/\bpasta\b/.test(t) && !again && !/\b(vai|entra|entre|va)\b.*\b(na|no|em)\b.*\b(entr\w*|abr\w*)\b/.test(t)) return null;
@@ -134,7 +163,10 @@ try { $c::quieto=$true; $w=$null;
 for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500;
   if (!$w) { $w=$janelas | Where-Object { $_.p -eq 'chrome' -and [JarvisLista.L]::Title($_.h) -match $o.titulo } | Select-Object -First 1; if (!$w) { Sair 'sem-janela' }; $c::Use($w.h); $c::Wake() }
   $x=$c::First(0,'^(Cancelar|Cancel)$',-99999); if ($x -and (32,33 | Where-Object { $c::First($_,'^(Sair do site|Leave site)',-99999) })) { [void]$c::Press($x); continue }
-  $campo=$c::All(4) | Where-Object { $c::Same($c::Value($_),$o.texto) } | Select-Object -First 1; if (!$campo) { continue }
+  $campo=$c::All(4) | Where-Object { $c::Same($c::Value($_),$o.texto) } | Select-Object -First 1;
+  # Sem endereço que leve a pergunta: escreve no campo da conversa, uma vez, e confere
+  if (!$campo -and $o.digitar -and !$escreveu) { $vazio=$c::All(4) | Where-Object { $_.nome -match 'mensag|messag|pergunt|comando|prompt|^ask|kimi|deepseek' -and $_.r.r-$_.r.l -gt 200 -and $_.r.b -gt $_.r.t } | Sort-Object { -$_.r.b } | Select-Object -First 1; if ($vazio) { Start-Sleep -Milliseconds 800; $escreveu=$true; if ($c::Fill($vazio,$o.texto)) { $campo=$vazio } } }
+  if (!$campo) { continue }; if ($o.ensaio) { Sair 'ok' }
   $b=$c::First(0,'^(Enviar|Enviar (prompt|mensagem)|Send|Send (prompt|message))$',-99999); if (!$b) { continue }
   [void]$c::Press($b); Start-Sleep -Milliseconds 900; if (!($c::All(4) | Where-Object { $c::Same($c::Value($_),$o.texto) })) { Sair 'ok' }
 }; Sair 'nao-enviou' } catch { Sair 'erro' }`;
@@ -148,6 +180,12 @@ const pressSend = async (order) => {
 /** @returns {Promise<{ fala: string }>} */
 export async function runFavorite(r, { read = readFavorites, open = openChrome, copy = copyToClipboard, send = pressSend, now = Date.now } = {}) {
   const FAIL = { fala: 'Não consegui abrir o Chrome.' };
+  if (r.acao === 'varias') {
+    const falas = [];
+    for (const p of r.pedidos.slice(0, 5)) falas.push((await runFavorite(p, { read, open, copy, send, now })).fala);
+    const all = falas.every((f) => /^Perguntei/.test(f));
+    return { fala: all ? `Perguntei ${r.pedidos.map((p) => `ao ${ASKS[p.ia].nome}`).join(' e ')}. As respostas estão no Chrome, uma em cada aba.` : falas.join(' ') };
+  }
   if (r.acao === 'perguntar') {
     const site = ASKS[r.ia];
     if (site.busca) {
@@ -156,6 +194,7 @@ export async function runFavorite(r, { read = readFavorites, open = openChrome, 
       return { fala: sent ? `Perguntei ao ${site.nome}. A resposta está no Chrome.` : `Abri o ${site.nome}. Confira se a pergunta foi enviada; se não, é só apertar enter.` };
     }
     if (!(await open(site.url))) return FAIL;
+    if ((await Promise.resolve(send({ titulo: site.nome, texto: r.texto, digitar: true })).catch(() => 'erro')) === 'ok') return { fala: `Perguntei ao ${site.nome}. A resposta está no Chrome.` };
     await copy(r.texto);
     return { fala: `Abri o ${site.nome}. Ele não aceita a pergunta pronta, então copiei o texto: é só colar.` };
   }

@@ -264,7 +264,7 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
-$c::quieto=$o.op -in 'buscar','enviar','conferir';
+$c::quieto=$o.op -in 'buscar','enviar','conferir' -or ($o.op -eq 'gravar' -and $o.ensaio);
 if ($o.op -eq 'imagem' -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
@@ -315,6 +315,10 @@ foreach ($jeito in 0,1) {
 if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
 if ($digitou) { Limpa }
 if ($o.op -eq 'abrir') { Sair 'ok' }
+# Só liga a gravação: quem fala e quem envia é a pessoa. Com texto começado, o botão some
+if ($o.op -eq 'gravar') { if ($c::Value($campo)) { Sair 'rascunho' }; $b=$null;
+  for ($i=0; $i -lt 10 -and !$b; $i++) { if ($i) { Start-Sleep -Milliseconds 300 }; $b=$c::All(0) | Where-Object { $_.nome -match '^(Mensagem de voz|Gravar|Voice message|Record)' -and $_.r.l -ge $campo.r.l -and [Math]::Abs($_.r.t-$campo.r.t) -lt 80 } | Select-Object -Last 1 }
+  if (!$b) { Sair 'sem-gravar' @{ perto=@($c::All(0) | Where-Object { $_.r.l -ge $busca.r.r -and [Math]::Abs($_.r.t-$campo.r.t) -lt 80 }).Count } }; if ($o.ensaio) { Sair 'ok' }; if ($c::Click($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
 if ($o.op -eq 'imagem') { if ($c::Value($campo)) { Sair 'rascunho' }; Cola $campo
   $b=$null; for ($i=0; $i -lt 16 -and !$b; $i++) { Start-Sleep -Milliseconds 300; $b=$c::All(0) | Where-Object { $_.nome -match '^(Enviar|Send)( \\d.*)?$' -and $_.r.l -gt $busca.r.r } | Select-Object -Last 1 }; if (!$b) { Sair 'nao-colou' }
   if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
@@ -374,7 +378,7 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'conferir'|'abrir'|'enviar'|'ligar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'conferir'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `unico`: a busca já mostrou que só há uma conversa com esse nome, então basta achá-la na lista
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[], repetidos?: string[], aberta?: string }>}

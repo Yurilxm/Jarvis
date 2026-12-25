@@ -98,6 +98,7 @@ export function pcRequest(text) {
     if (all) return { acao: 'fechar-tudo', menos: all[1] ? all[1].split(/\s+e\s+/).map((s) => lead(clean(s))) : [], claro: true };
     const list = closingList(text);
     if (list.length > 1) return { acao: 'fechar', alvo: list[0], mais: list.slice(1), claro: false };
+    if (/^(interface|assistente( pessoal)?|on ?board|dashboard|jarvis)( do jarvis)?$/.test(rest)) return null; // é o painel: comando painel-close
     if (/^google$/.test(rest)) rest = 'google chrome';
     if (/^(terminal|terminais|powershell|prompt( de comando)?)$/.test(rest)) return { acao: 'fechar-terminal', claro: true };
   }

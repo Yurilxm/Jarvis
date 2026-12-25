@@ -34,12 +34,23 @@ const launch = (file, args) => new Promise((resolve) => {
   child.once('spawn', () => { child.unref(); resolve(true); });
 });
 
-/** Abre no navegador pedido; sem pedido, no preferido (`navegador` no voice.json); por fim, no padrão. */
+/** Cada site no navegador em que a pessoa usa. Muda com "abre o YouTube no Chrome, eu falei no Chrome" (`navegadores` no voice.json). */
+const OWN = { youtube: 'brave', kick: 'brave', twitch: 'brave', google: 'chrome', chatgpt: 'chrome', claude: 'chrome', deepseek: 'chrome', perplexity: 'chrome', kimi: 'chrome' };
+export function ownBrowser(url, chosen = readVoiceConfig().navegadores ?? {}) {
+  const part = new URL(url).hostname.split('.').reverse().find((p) => Object.hasOwn(OWN, p) || Object.hasOwn(chosen, p));
+  return part ? chosen[part] ?? OWN[part] : undefined;
+}
+/** Onde a última página foi aberta: "aonde você abriu o Google?" */
+let opened = { at: 0 };
+
+/** Abre no navegador pedido; sem pedido, no do site; depois no preferido (`navegador` no voice.json); por fim, no padrão. */
 export async function openWeb(url, { navegador, find = findBrowser, run = launch, fallback = openUrl, preferred = readVoiceConfig().navegador } = {}) {
   const { protocol, href } = new URL(url);
   if (protocol !== 'https:') return false;
-  const exe = find(navegador ?? preferred);
-  return exe ? run(exe, [href]) : fallback(href);
+  const id = [navegador ?? ownBrowser(href), preferred].find((b) => b && find(b));
+  const ok = await (id ? run(find(id), [href]) : fallback(href));
+  if (ok) opened = { at: Date.now(), navegador: id };
+  return ok;
 }
 
 const SITES = {
@@ -149,10 +160,11 @@ export async function findChannel(site, name, { get = fetch } = {}) {
   }
 }
 
-/** @returns {{ acao: 'pesquisar'|'abrir'|'canal'|'preferir'|'qual', site?: string, termo?: string, navegador?: string, url?: string, preferir?: boolean }|null} */
+/** @returns {{ acao: 'pesquisar'|'abrir'|'canal'|'preferir'|'qual'|'onde', site?: string, termo?: string, navegador?: string, url?: string, preferir?: boolean }|null} */
 export function webRequest(text, now = Date.now()) {
   const said = stripWakeWord(String(text)).trim();
   if (MAIL.test(said)) return null;
+  if (/^(?:(?:e|mas|t[áa]|jarvis),?\s+)*(?:aonde|onde|(?:em|no)\s+(?:que|qual)\s+(?:navegador|janela|lugar))(?!\p{L}).{0,30}(?<!\p{L})abriu(?!\p{L})/iu.test(said) && now - opened.at < LAST_MS) return { acao: 'onde' };
   const denied = DENIED.test(said);
   DENIED.lastIndex = 0;
   let t = said.replace(DENIED, ' ');
@@ -195,10 +207,12 @@ export function webRequest(text, now = Date.now()) {
   return null;
 }
 
-export const setPreferred = (navegador) => updateVoiceConfig({ navegador });
+/** Com o site, a preferência é só dele. */
+export const setPreferred = (navegador, site) => updateVoiceConfig(site && Object.hasOwn(OWN, site) ? { navegadores: { ...readVoiceConfig().navegadores, [site]: navegador } } : { navegador });
 
 /** @returns {Promise<{ ok: boolean, speech: string }>} */
 export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel } = {}) {
+  if (r.acao === 'onde') return { ok: true, speech: `Abri ${opened.navegador ? `no ${browserName(opened.navegador)}` : 'no seu navegador padrão'}, em uma aba nova.` };
   const name = browserName(r.navegador);
   if (r.navegador && !find(r.navegador)) return { ok: false, speech: `Não achei o ${name} neste computador.` };
   if (r.acao === 'preferir') { prefer(r.navegador); return { ok: true, speech: `Certo, daqui em diante uso o ${name}.` }; }
@@ -214,7 +228,7 @@ export async function webAction(r, { open = openWeb, find = findBrowser, prefer 
   const url = r.acao === 'pesquisar' ? site.busca + encodeURIComponent(r.termo) : r.url ?? site.url;
   if (!(await open(url, { navegador: r.navegador }))) return { ok: false, speech: 'Não consegui abrir o navegador.' };
   rememberWeb({ url, site: r.site, navegador: r.navegador, termo: r.termo ?? (r.url ? recent()?.termo : undefined) });
-  if (r.preferir) prefer(r.navegador);
+  if (r.preferir) prefer(r.navegador, r.site);
   const where = name ? `, no ${name}` : '';
-  return { ok: true, speech: `${r.acao === 'pesquisar' ? `Pesquisei ${r.termo} n${art(r.site)} ${site.nome}${where}` : `Abri ${site ? `${art(r.site)} ${site.nome}` : 'a página'}${where}`}.${r.preferir ? ` Daqui em diante uso o ${name}.` : ''}` };
+  return { ok: true, speech: `${r.acao === 'pesquisar' ? `Pesquisei ${r.termo} n${art(r.site)} ${site.nome}${where}` : `Abri ${site ? `${art(r.site)} ${site.nome}` : 'a página'}${where}`}.${r.preferir ? ` Daqui em diante uso o ${name}${Object.hasOwn(OWN, r.site ?? '') ? ` para ${art(r.site)} ${site.nome}` : ''}.` : ''}` };
 }

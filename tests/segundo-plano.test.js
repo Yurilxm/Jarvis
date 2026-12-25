@@ -69,11 +69,11 @@ describe('favoritos do Chrome', () => {
     expect(readFavorites(`${file}-nada`)).toEqual([]);
   });
   test.each([
-    ['vai lá na pasta IA e entra no meu ChatGPT e escreve qual a capital da França e pesquisa isso pra mim', { acao: 'perguntar', ia: 'chatgpt', texto: 'qual a capital da França' }],
+    ['vai lá na pasta IA e entra no meu ChatGPT e escreve qual a capital da França e pesquisa isso pra mim', { acao: 'perguntar', ia: 'chatgpt', texto: 'Qual a capital da França?' }],
     ['Jarvis, vai lá na IA e entra no Kimi', { acao: 'abrir', alvo: 'Kimi', pasta: 'IA' }],
     ['entra no ChatGPT que está na pasta IA dos meus favoritos', { acao: 'abrir', alvo: 'ChatGPT' }],
     ['abre a pasta estudo programação dos favoritos', { acao: 'pasta', pasta: 'Estudo programação' }],
-    ['pergunta no ChatGPT quem descobriu o Brasil', { acao: 'perguntar', texto: 'quem descobriu o Brasil' }],
+    ['pergunta no ChatGPT quem descobriu o Brasil', { acao: 'perguntar', texto: 'Quem descobriu o Brasil?' }],
   ])('%s', (said, want) => expect(favoriteRequest(said, { read })).toMatchObject(want));
   test.each(['abre a pasta Downloads', 'abre o chat da Ana', 'manda mensagem no WhatsApp pra Ana', 'pesquisa gatos no YouTube', 'vou ter que tomar outro banho'])('não é favorito: %s', (said) => expect(favoriteRequest(said, { read })).toBeNull());
   test('lista a pasta e depois aceita só o nome', async () => {

@@ -288,12 +288,13 @@ form .erro:not(:empty) { margin-top: 6px; }
 #gaveta.cheia .controles button { flex: 1; min-height: 0; padding: 2px; margin: 0; font-size: 13px; }
 /* Teclado na tela cheia: em cima, porque o do celular sobe por baixo */
 #gaveta:not(.cheia) .controles .so-cheia { display: none; }
-#gaveta.cheia.digitando .escrever { display: flex; flex-wrap: nowrap; position: absolute; z-index: 2; top: 0; left: 0; right: 98px; margin: 0; padding: 6px; border: 0; background: #000c; }
+#gaveta.cheia.digitando .escrever { display: flex; flex-wrap: nowrap; position: absolute; z-index: 2; top: 0; left: 0; width: 46%; height: 46px; margin: 0; padding: 3px 6px; gap: 6px; border: 0; background: #000c; }
+#gaveta.cheia.digitando .escrever :is(input, button) { min-height: 0; height: 40px; padding: 0 10px; }
 #gaveta.cheia.digitando .escrever .contorno { display: none; }
 #gaveta.cheia.digitando .escrever .enter { flex: none; margin: 0; }
 #gaveta:not(.digitando) .escrever .enter { display: none; }
-#gaveta.cheia.digitando .teclas { display: flex; position: absolute; z-index: 2; top: 62px; left: 0; right: 98px; margin: 0; padding: 0 6px 6px; overflow-x: auto; background: #000c; }
-#gaveta.cheia.digitando .teclas button { flex: none; min-width: 64px; padding: 0 10px; }
+#gaveta.cheia.digitando .teclas { display: flex; flex-wrap: nowrap; position: absolute; z-index: 2; top: 0; left: 46%; right: 98px; height: 46px; margin: 0; padding: 3px 6px 3px 0; gap: 6px; overflow-x: auto; background: #000c; }
+#gaveta.cheia.digitando .teclas button { flex: none; min-width: 56px; min-height: 0; height: 40px; margin: 0; padding: 0 10px; }
 /* Navegador em pé: gira o conjunto, e o dedo continua acertando o lugar */
 @media (orientation: portrait) {
   #gaveta.cheia.girar .corpo { position: absolute; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform: rotate(90deg); transform-origin: 0 0; }

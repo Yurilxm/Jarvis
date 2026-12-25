@@ -540,7 +540,7 @@
       const caber = (p, tamanho, janela, antes, folga = 0) => (tamanho <= janela && !folga ? (janela - tamanho) / 2 - antes : Math.min(Math.max(0, (janela - tamanho) / 2) - antes, Math.max(janela - tamanho - antes - folga, p)));
       vista.x = vista.z === 1 ? 0 : caber(vista.x, imagem.clientWidth * vista.z, moldura.clientWidth, imagem.offsetLeft);
       // O teclado do celular cobre a metade de baixo: aí a imagem pode subir mais
-      vista.y = vista.z === 1 && !digita ? 0 : caber(vista.y, imagem.clientHeight * vista.z, moldura.clientHeight, imagem.offsetTop, digita ? moldura.clientHeight * 0.6 : 0);
+      vista.y = vista.z === 1 && !digita ? 0 : caber(vista.y, imagem.clientHeight * vista.z, moldura.clientHeight, imagem.offsetTop, digita ? moldura.clientHeight * 0.85 : 0);
       imagem.style.transform = vista.z === 1 && !vista.y ? '' : `translate(${vista.x}px, ${vista.y}px) scale(${vista.z})`;
     }
     /** O ponto que estava entre os dedos continua entre os dedos. */
@@ -559,8 +559,10 @@
       if (ligar) texto.focus(); else texto.blur?.();
       mostrarVista();
     }
+    // Deitado, o teclado cobre dois terços da tela. Nem todo aparelho conta quanto sobrou
+    const meioLivre = () => { const h = moldura.clientHeight; const sobra = Math.min(window.visualViewport?.height ?? h, h); return (46 + (sobra < h * 0.8 ? sobra : h * 0.34)) / 2; };
     // O campo em que a pessoa tocou fica à vista, acima do teclado
-    texto.onfocus = () => { if (!$('gaveta').classList.contains('digitando')) return; vista.y = moldura.clientHeight * 0.38 - imagem.offsetTop - ultimo.y * imagem.clientHeight * vista.z; mostrarVista(); };
+    texto.onfocus = () => { if (!$('gaveta').classList.contains('digitando')) return; vista.y = meioLivre() - imagem.offsetTop - ultimo.y * imagem.clientHeight * vista.z; mostrarVista(); };
     texto.onblur = () => mostrarVista();
 
     // Tela cheia deitada. No aplicativo quem gira é o Android; no navegador, a imagem gira sozinha

@@ -28,6 +28,7 @@ import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineRequest, routineSteps } from "./routines.js";
 import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
+import { settle } from "./self-correct.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
@@ -619,6 +620,8 @@ export async function handleText(text, opts = {}) {
 }
 
 async function route(text, opts) {
+  // "Blues, é dark blues": vale para mensagem, pesquisa, IA e programa. No ditado e na resposta a uma pergunta, vai como foi dito
+  if (!opts.confirmed && !opts.pending && !opts.mailRequest && !dictating()) text = settle(text);
   if (opts.mailRequest) return executeIntent({ intent: "email-lixeira", argv: ["__mail__", "lixeira"], request: opts.mailRequest, description: "Pedido sobre e-mail" }, opts);
   if (opts.confirmed) {
     const { depois, daIA, ...accepted } = opts.confirmed;

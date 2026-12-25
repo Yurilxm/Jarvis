@@ -58,6 +58,13 @@ export function punctuate(text, { asks = false } = {}) {
   }).join(' ');
 }
 
+/** A pergunta para uma IA: "se ele sabe o que é jazz" vira "Você sabe o que é jazz?". */
+export function writeQuestion(texto) {
+  if (LITERAL.test(texto)) return texto;
+  const s = texto.replace(/^se\s+(?=\S)/iu, '');
+  return punctuate(s === texto ? s : toYou(s, 'ele'), { asks: s !== texto || re(`^(?:(?:em|de|para|por|com)\\s+)?${QUESTION}${R}`).test(s) });
+}
+
 /** "E aí, mano" sozinho e o assunto embaixo, como em uma conversa. */
 function apart(texto) {
   const m = texto.match(re(`^(${GREETING}(?:,\\s+${KIN})?)([.!]?)\\s+(?=\\p{Lu})(.+)$`, 'isu'));

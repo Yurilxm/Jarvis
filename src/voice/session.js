@@ -494,7 +494,7 @@ export class VoiceSession {
       }
       // "Deixa eu ler": sai da conversa sem perguntar mais nada
       if (result.action === "quiet") {
-        await this.say("Tudo bem. É só me chamar.");
+        if (!result.mudo) await this.say("Tudo bem. É só me chamar.");
         break;
       }
       if (result.action === "cancel") {

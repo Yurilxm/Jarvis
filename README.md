@@ -682,6 +682,8 @@ Por voz, no painel ou pelo celular:
 
 - **Abrir e fechar:** "abre a Steam", "abre o jogo Terraria", "abre o YouTube", "fecha o Brave". Só abre o que o Windows e a Steam já listam; o nome falado nunca vira caminho nem comando. Fechar é como clicar no X: o programa ainda pergunta se quer salvar.
 - **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
+  Google e as IAs abrem no Chrome; YouTube, Kick e Twitch, no Brave. "Aonde você abriu?" responde em qual foi.
+- **Abas:** "quantas abas tem no Brave?", "fecha as três primeiras abas", "fecha a aba do YouTube", "fecha as outras abas", "abre outra aba no Chrome". Para fechar mais de uma, ele diz quais são e pergunta.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
 - **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
 - **Agenda:** "coloca dentista na agenda dia 3 às 15h" pergunta e salva no Google Agenda, no navegador em que a sua conta está aberta. O painel avisa 30 e 5 minutos antes e quando aparece um compromisso novo.
@@ -691,11 +693,13 @@ Por voz, no painel ou pelo celular:
 - **Mexer na janela aberta:** "clica em Entrar", "clica no primeiro vídeo", "escreve react no campo de pesquisa", "aperta enter", "rola para baixo", "fecha essa janela". Botão que envia, apaga ou compra pergunta antes.
 - **Favoritos do Chrome:** "abre a pasta IA dos favoritos" diz o que tem nela e pergunta qual abrir; "vai lá na IA e entra no Kimi" abre direto.
 - **Limpar o ChatGPT:** "exclui do ChatGPT a conversa capital da França". Pode dizer mais de uma. Ele pergunta com os títulos antes, porque lá não há lixeira.
-- **Perguntar a outra IA:** "entra no ChatGPT e escreve qual a capital da França". Funciona com ChatGPT, Claude e Perplexity; nas outras, ele copia o texto para você colar.
+- **Perguntar a outra IA:** "entra no ChatGPT e escreve qual a capital da França". Funciona com ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Copilot e Kimi, e com mais de uma: "abre o ChatGPT e pergunta X, depois abre o Gemini e pergunta Y". Se a página não aceitar (sem conta aberta, por exemplo), ele copia o texto para você colar.
 - **Menus do Valorant:** "abre o Valorant e procura partida", "abre a loja do Valorant". Ele lê a tela com o leitor de texto do Windows, sem enviar imagem, e pergunta antes. Só clica com o menu inicial na tela. A Riot pode punir contas por programas que clicam sozinhos: use por sua conta. O clique traz o jogo para a frente por um instante.
 - **Corrigir a pesquisa:** "apaga o primeiro Martim e coloca React" refaz a última pesquisa.
 - **Print no WhatsApp:** "tira um print e manda pra Ana no WhatsApp", ou "tira um print do painel e manda pra mim mesmo". Pergunta e envia.
 - **Mensagem e ligação:** "manda OK pro Felipe no WhatsApp", "liga para a Ana no Discord", "abre a conversa com o Felipe". Ele procura a pessoa no programa pelo som do nome ("Felipe" também acha Fellipe), diz o nome completo e o texto, e só envia ou liga depois do seu "sim". Se houver mais de um, pergunta qual. Tudo em segundo plano: a janela não aparece e você continua usando o computador. Só ligação e imagem usam a janela à vista. Ele não lê suas mensagens, mas abrir a conversa a marca como lida.
+- **Áudio no WhatsApp:** "abre a conversa com a Ana e liga o áudio pra eu gravar". Ele abre a conversa e liga a gravação; você fala e clica em enviar.
+- **Corrigir no meio da fala:** "pesquisa blues, quer dizer, dark blues" vale só o final. Funciona em mensagem, pesquisa, IA e programa.
 - **Trocar a conta do Discord:** "desloga do Discord" abre as configurações, e você clica em Sair. Senha é sempre com você.
 - **Aceitar um acesso:** "aceita o login do Discord" acha o e-mail e abre o botão de confirmar no navegador, depois do seu "sim". Só vale com remetente confirmado e link do mesmo site. Serve para outros serviços.
 - **Lugar errado:** "não, no PC" ou "não, no celular" repete o último "abre" no outro aparelho.

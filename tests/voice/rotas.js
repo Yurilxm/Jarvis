@@ -5,6 +5,17 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // reais, 25/12 no fim da tarde: navegador, abas, nomes do painel, várias IAs e áudio
+  ['web:abrir', 'Você consegue abrir o Google para mim?'],
+  ['abas:fechar', 'Tá vendo aqui o Brave ele tem quatro abas abertas? Tem como você fechar as três primeiras?', 'Isso. Aí fecha as três primeiras abas.', 'fecha a aba do YouTube no Brave', 'fecha a segunda aba do Chrome', 'fecha as outras abas'],
+  ['abas:listar', 'quantas abas tem no Brave?'], ['abas:nova', 'abre outra aba no Brave'], ['tela:atalho', 'fecha essa aba'],
+  ['web:pesquisar', 'Tá. Dentro do YouTube, você consegue abrir outro YouTube e pesquisar blues, é dark blues, por favor.'],
+  ['painel-close', 'fecha o painel', 'Fecha a interface pra mim, por favor.', 'Fecha o assistente pessoal.'],
+  ['favorito:varias', 'abre o ChatGPT e pergunta o que é jazz, depois abre o Gemini e pergunta o que é blues', 'pergunta no ChatGPT e no Gemini qual a capital da França'],
+  ['favorito:perguntar', 'abre o Claude e pergunta qual a capital da França', 'abre o DeepSeek em outra aba e pesquisa receita de bolo', 'pesquisa no Gemini como fazer pão, quer dizer, bolo'],
+  ['conversa:whatsapp:como-gravar', 'Me fala se você consegue mandar áudio pra mim no WhatsApp.', 'Tá, mas se você, se eu pedir pra você abrir o WhatsApp numa conversa e só ligar o WhatsApp pra eu mesmo gravar, você consegue fazer isso?'],
+  ['conversa:whatsapp:gravar', 'abre a conversa com a Marisa e liga o áudio pra eu gravar', 'manda um áudio pra minha mãe'],
+  ['conversa:discord:enviar', 'manda mensagem no Discord pro Bruno falando oi, quer dizer, bom dia'],
   // casa e TV
   ['tv:tecla', 'liga a TV', 'desliga a televisão', 'abaixa o volume da TV', 'coloca a TV no mudo'], ['tv:abrir', 'abre a Netflix na TV'], ['tv:procurar', 'procura a TV na rede'],
   ['tv:como-conectar', 'Agora, faz o seguinte, me mostra quais são as etapas que eu tenho que fazer na televisão pra você conseguir se conectar com ela.', 'como eu conecto a TV?', 'o que eu preciso fazer pra você controlar a TV Box?', 'me explica o passo a passo pra configurar a televisão'],

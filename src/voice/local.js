@@ -14,6 +14,7 @@ import { reminderRequest, runReminder } from '../pc/reminders.js';
 import { runScreen, screenRequest } from '../pc/screen-control.js';
 import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
+import { runTabs, tabsRequest } from '../pc/tabs.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { forgetPhone, phoneAction, phoneRequest } from '../phone/requests.js';
@@ -52,6 +53,7 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
     ?? make('tv', tvRequest(said), 'Controla a TV')
+    ?? make('abas', tabsRequest(said), 'Cuida das abas do navegador')
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
     ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
     ?? make('contagem', countRequest(said), 'Conta os projetos da pasta')
@@ -85,7 +87,17 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'conversa') {
-    const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, fromAI, ...deps.conversa });
+    const { fala, pergunta, pedido: novo, gravar } = await runChat(pedido, { confirmed, fromAI, ...deps.conversa });
+    if (pergunta) return ask(pergunta, novo);
+    await speak(fala, { maxChars: 700, ...(gravar ? { bargeIn: false } : {}) });
+    if (gravar) {
+      const { fala: erro } = await runChat(gravar, { confirmed: true, ...deps.conversa });
+      // Gravando, o Jarvis sai da conversa calado: o que a pessoa fala é para o áudio
+      if (!erro) return { action: 'quiet', mudo: true };
+      await speak(erro);
+    }
+  } else if (tipo === 'abas') {
+    const { fala, pergunta, pedido: novo } = await runTabs(pedido, { confirmed, ...deps.abas });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'tv') {

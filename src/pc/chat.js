@@ -116,7 +116,26 @@ function forgotten(text, now) {
   return texto ? { acao: 'enviar', app: last.pedido.app, nome: last.pedido.nome, certo: true, texto: punctuate(texto.replace(/[,.\s]+$/, '')), duvida: true } : null;
 }
 
+/** "Abre a conversa com a Ana e liga o áudio pra eu gravar": o Jarvis só aperta o botão; quem fala e envia é a pessoa. */
+function audioRequest(text, now) {
+  const said = stripWakeWord(String(text)).trim();
+  const t = normalize(said);
+  const place = APP.test(said) || /\b(conversa|contato)\b/.test(t);
+  const voice = /\b(audios?|(mensagem|recado) de voz)\b/.test(t);
+  if (!(voice && /\b(grav\w*|mand[aeo]r?|envi[aeo]r?|envie|(lig|abr|inici|comec)\w* (o |um )?audio)\b/.test(t)) && !(place && /\bgrav(ar|a|e)\b/.test(t))) return null;
+  if (/\b(me (mand|envi)(ou|aram)|mandou|enviou|transcrev\w*|ouv\w*|escut\w*|tela|video|volume|celular|telefone|dizendo|falando|escrito|agente|tarefas?|e-?mails?)\b|^nao\b/.test(t) || /:\s*\S/.test(said)) return null;
+  const app = /discord/.test(t) ? 'discord' : 'whatsapp';
+  // Os moldes de nome conhecem "mensagem para fulano"
+  const plain = said.replace(/(?<!\p{L})(?:mensagem|recado) de voz|(?<!\p{L})[áa]udios?(?!\p{L})/giu, 'mensagem').replace(/(?<!\p{L})grav(?:ar|a|e)(?!\p{L})/giu, 'manda').replace(/\s+(?:l[áa] )?(?:n[oa]|pel[oa]) (?:meu )?(?:whats\s?app|whats|zap|discord)(?!\p{L})/iu, '');
+  let nome;
+  for (const p of PERSON) { const who = plain.match(p)?.[1]?.trim(); if (!nome && who && !NOT_PERSON.test(normalize(who)) && !/^(eu|voce|alguem|uma?)\b|\b(mand|mensagem)/.test(normalize(who))) nome = who; }
+  if (!nome && /\b(consegue|pode|poderia|tem como|da para|se eu pedir)\b/.test(t)) return { acao: 'como-gravar', app };
+  return { acao: 'gravar', app, ...(nome ? { nome } : {}) };
+}
+
 function understand(text, now) {
+  const audio = audioRequest(text, now);
+  if (audio) return audio;
   const missed = forgotten(text, now);
   if (missed) return missed;
   // "Para o... pro... pra uma pessoa": quem fala procura a palavra
@@ -169,7 +188,9 @@ function understand(text, now) {
   if (PLAN.test(t) && /\bmensagem\b/.test(t) && /\b(consegue|pode|poderia|tem como|da para|daria)\b/.test(t) && (/\b(alguem|certa pessoa|uma pessoa)\b/.test(t) || !/\b(para|pra|pro)\b(?! mim\b)/.test(t))) return { acao: 'como-agendar', app: app ?? 'whatsapp' };
   let nome = null;
   // "Mandar exatamente meia-noite para a Ana": a hora no meio separa o verbo do nome
-  for (const s of [said, said.replace(TIME, ' ').replace(/\s+/g, ' ')]) for (const pattern of PERSON) {
+  // "Manda mensagem no Discord pro Bruno": o programa também pode vir no meio
+  const away = said.replace(/\s+(?:l[áa] )?(?:n[oa]|pel[oa]) (?:meu )?(?:whats\s?app|whats|zap|discord)(?=\s+(?:para|pra|pro|ao|à|com)(?!\p{L}))/iu, '');
+  for (const s of [said, away, said.replace(TIME, ' ').replace(/\s+/g, ' ')]) for (const pattern of PERSON) {
     const who = nome ? null : s.match(pattern)?.[1]?.trim();
     if (who && !NOT_PERSON.test(normalize(who))) nome = who;
   }
@@ -328,6 +349,7 @@ const PROBLEM = {
   'nao-achou': (a, n) => `Não achei ${n} no ${a}.`,
   'sem-botao': (a, n) => (n ? `Abri a conversa com ${n}, mas não achei o botão de ligar. Chamada de vídeo só aparece com uma câmera ligada.` : 'Abri as configurações, mas não achei o botão Sair.'),
   'nao-saiu': () => 'Cliquei em Sair, mas a conta ainda aparece aberta. Dê uma olhada no Discord.',
+  'sem-gravar': (a, n) => `Abri a conversa com ${n}, mas não achei o botão de gravar.`,
   'sem-campo': (a, n) => `Não consegui abrir a conversa com ${n} no ${a}. Não enviei nada.`,
   'nao-escreveu': (a, n) => `O ${a} não aceitou o texto em segundo plano, e não passei na frente do que você está fazendo. Não enviei nada. Se quiser, diga: abre a conversa com ${n}.`,
   'tela-cheia': (a) => `Para mandar imagem, preciso abrir o ${a} na frente, e você está com algo em tela cheia. Peça de novo quando sair.`,
@@ -364,6 +386,13 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     if (!confirmed) return { pergunta: 'Saio da conta do Discord que está aberta neste computador? Para entrar de novo, vai precisar do e-mail e da senha.', pedido: r };
     const res = await drive('discord', { op: 'sair' });
     return res.estado === 'ok' ? { fala: 'Saí da conta. A tela de entrar está aberta: é só colocar o seu e-mail e a sua senha.' } : failed(res);
+  }
+  if (r.acao === 'como-gravar' || r.acao === 'gravar') {
+    if (r.app === 'discord') return { fala: 'O Discord do computador não grava áudio, só o do celular. No WhatsApp eu consigo ligar a gravação para você.' };
+    if (!r.nome) {
+      waiting = { at: now(), falta: 'nome', denovo: true, pedido: { acao: 'gravar', app: r.app } };
+      return { fala: r.acao === 'gravar' ? 'Gravar para quem? Diga o nome.' : 'Consigo. Abro a conversa no WhatsApp e ligo a gravação; você fala e clica em enviar. Para quem? Diga o nome.' };
+    }
   }
   if (r.acao === 'como-agendar') return { fala: 'Consigo. Diga, por exemplo: agenda uma mensagem no WhatsApp para a Ana à meia-noite dizendo feliz natal. O computador precisa estar ligado e desbloqueado na hora.' };
   if (r.acao === 'agendadas') { const l = listScheduled(); return { fala: l.length ? `${l.length === 1 ? 'Uma mensagem agendada' : `${l.length} mensagens agendadas`}: ${l.slice(0, 5).map((m) => `para ${m.nome}, ${moment(m.em)}`).join('; ')}.` : 'Não há mensagens agendadas.' }; }
@@ -444,6 +473,8 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
       unico = true;
     }
     const pedido = { ...r, nome, certo: true, ...(unico ? { unico } : {}) };
+    // Abrir não altera nada. A gravação só começa depois de o Jarvis se calar, para a voz dele não entrar no áudio
+    if (r.acao === 'gravar') return { fala: `Vou ligar a gravação para ${nome}. Pode falar assim que eu me calar, e depois clique em enviar.`, gravar: pedido };
     if (r.acao === 'ligar') return { pergunta: `Faço uma chamada de ${r.video ? 'vídeo' : 'voz'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'imagem') return { pergunta: `Envio ${r.imagem === 'painel' ? 'a imagem do painel do Jarvis, com o que aparece nele,' : r.imagem === 'ultimo' ? 'o último print' : 'um print da tela inteira, como está agora,'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'enviar' && r.em) return { pergunta: `Agendo para ${moment(r.em)}, para ${nome} no ${app}: “${r.texto}”?`, pedido };
@@ -481,6 +512,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) { last = { at: now(), em: now(), pedido: { ...r, texto: parts.at(-1), partes: undefined }, enviado: true }; if (draft) draft.enviado = true; }
   if (res.estado !== 'ok') return failed(res);
+  if (r.acao === 'gravar') return { fala: '' };
   if (r.acao === 'abrir') return { fala: `Abri a conversa com ${r.nome} no ${app}.` };
   if (r.acao === 'enviar') return { fala: direct ? `Enviei para ${r.nome}: “${parts.join('” e “')}”.` : `Enviei para ${r.nome}.` };
   if (r.acao === 'imagem') return { fala: `Enviei a imagem para ${r.nome}.` };

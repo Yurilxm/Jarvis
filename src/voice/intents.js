@@ -1017,7 +1017,7 @@ export const SIMPLE_INTENTS = [
     id: 'painel-close',
     argv: ['__system__', 'painel-close'],
     description: 'Fecha a janela do painel (a escuta continua)',
-    phrases: ['fecha o jarvis', 'fechar o jarvis', 'encerra o jarvis', 'fecha o painel', 'fechar o painel', 'fecha a tela', 'fecha a janela', 'fecha a janela do painel', 'fecha a sua tela'],
+    phrases: ['fecha a interface', 'fechar a interface', 'fecha o assistente', 'fecha o assistente pessoal', 'fechar o assistente pessoal', 'fecha o onboard', 'fecha o on board', 'fecha o dashboard', 'fecha o jarvis', 'fechar o jarvis', 'encerra o jarvis', 'fecha o painel', 'fechar o painel', 'fecha a tela', 'fecha a janela', 'fecha a janela do painel', 'fecha a sua tela'],
   },
   {
     id: 'thunderbird-open',
