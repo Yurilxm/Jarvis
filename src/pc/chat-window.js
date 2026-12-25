@@ -55,7 +55,7 @@ public static class C {
   }
   static INPUT K(ushort vk, ushort scan, uint f) { var i = new INPUT(); i.type = 1; i.k.vk = vk; i.k.scan = scan; i.k.flags = f; return i; }
   // ── Modo quieto: tudo por mensagem direta à janela, sem trazê-la para a frente nem mexer no teclado e no mouse da pessoa
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", EntryPoint="PostMessageW", CharSet=CharSet.Unicode)] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int g, uint f);
   [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACE p);
   [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PLACE p);
@@ -110,7 +110,7 @@ public static class C {
   }
   static void EachOf(string process, string cls, Action<IntPtr> f) { EnumWindows((h, l) => { if (!IsWindowVisible(h) || Class(h) != cls) return true; var t = new StringBuilder(9); GetWindowText(h, t, 9); if (t.Length == 0) return true; uint p; GetWindowThreadProcessId(h, out p); try { if (System.Diagnostics.Process.GetProcessById((int)p).ProcessName == process) f(h); } catch { } return true; }, IntPtr.Zero); }
   /** Depois de uma ação à vista, devolve a frente para o que a pessoa estava fazendo. */
-  public static void Return() { if (before != IntPtr.Zero && before != win) { var alt = new INPUT[] { K(0x12, 0, 0), K(0x12, 0, 2) }; SendInput(2, alt, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(before); } }
+  public static void Return() { if (before != IntPtr.Zero && before != win) { var alt = new INPUT[] { K(0x12, 0, 0), K(0x12, 0, 2) }; for (int k = 0; k < 6 && GetForegroundWindow() != before; k++) { SendInput(2, alt, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(before); Thread.Sleep(120); } } }
   static void Send(params INPUT[] i) { if (quieto) { Post(i); return; } if (!Ours()) throw new Exception("foco"); SendInput((uint)i.Length, i, Marshal.SizeOf(typeof(INPUT))); }
   // A página do WhatsApp roda em um processo filho, e o foco do teclado vai para a janela dele
   static HashSet<uint> kids = new HashSet<uint>();

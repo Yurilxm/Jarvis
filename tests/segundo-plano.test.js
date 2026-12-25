@@ -39,6 +39,9 @@ describe('mensagem como a pessoa fala', () => {
     expect((await driveChat('whatsapp', { op: 'enviar', nome: 'Eu', texto: 'oi' }, { run })).estado).toBe('ok');
     expect(orders).toEqual([false, true]);
   });
+  test("a letra vai por mensagem Unicode: a versão ANSI trocava emoji por \"=M\"", () => {
+    expect(fs.readFileSync("src/pc/chat-window.js", "utf-8")).toMatch(/EntryPoint="PostMessageW"[^\n]*PostMessage\(/);
+  });
   test('se não confirmou o envio, não envia de novo', async () => {
     const run = jest.fn(async () => '{"estado":"nao-confirmou"}');
     await driveChat('whatsapp', { op: 'enviar', nome: 'Eu', texto: 'oi' }, { run });
