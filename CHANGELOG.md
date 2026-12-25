@@ -10,6 +10,12 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- Segundo plano: enviar mensagem no WhatsApp e no Discord e salvar ou apagar na agenda não tiram mais a sua janela da frente.
+- Mensagens: "à meia-noite", o nome dito depois ("pra ela, pra Ana") e o texto sem "dizendo" passam a ser entendidos. Emoji não atrapalha mais o envio.
+- Favoritos do Chrome por pasta e nome, e perguntas direto no ChatGPT, Claude e Perplexity.
+- Menus do Valorant e "clica em…" pela imagem da tela, quando o programa não conta os seus botões.
+- Notion: o token copiado é percebido sozinho, e a página abre no aplicativo.
+- Conversa de fundo não recebe resposta nem entra na auditoria. "Limpa o terminal" limpa a conversa.
 - `jarvis auditoria` (ou "faz uma auditoria"): testa a saúde do Jarvis, as frases que falharam, os testes e a segurança de um projeto. `--corrigir` abre o agente, que planeja, cria os testes e pede aprovação.
 - Agenda: apagar compromisso, escolher a hora do aviso ("me avisa às 6 da manhã", "uma hora antes") e dizer o horário com a pergunta aberta.
 - WhatsApp e Discord: mensagem com hora marcada, e "minha mãe" passa a valer depois que você diz o nome salvo.

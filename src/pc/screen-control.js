@@ -2,6 +2,7 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { powershell } from './apps.js';
 import { CODE } from './chat-window.js';
 import { stripHead } from './requests.js';
+import { driveVision, findText } from './vision.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /**
@@ -106,7 +107,7 @@ const FAILS = { 'sem-janela': 'Não há nenhuma janela aberta para eu mexer.', f
 const short = (s) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
 
 /** @returns {Promise<{ fala: string, pergunta?: undefined }|{ pergunta: string, pedido: object }>} */
-export async function runScreen(r, { confirmed = false, drive = driveScreen, windows = process.platform === 'win32' } = {}) {
+export async function runScreen(r, { confirmed = false, drive = driveScreen, vision = driveVision, windows = process.platform === 'win32' } = {}) {
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
   const done = (res, fala) => ({ fala: res.estado === 'ok' ? fala : FAILS[res.estado] ?? 'Não consegui mexer nessa janela agora.' });
   switch (r.acao) {
@@ -119,10 +120,17 @@ export async function runScreen(r, { confirmed = false, drive = driveScreen, win
   }
   const filling = r.acao === 'preencher';
   if (confirmed && r.item) return done(await drive({ op: 'clicar', h: r.h, tipos: [r.item.k], item: r.item, duplo: r.duplo }), `Cliquei em ${short(r.item.n)}.`);
+  if (confirmed && r.ponto) return done(await vision({ op: 'clicar', h: r.h, ...r.ponto }), `Cliquei em ${r.alvo}.`);
   const seen = await drive({ op: 'listar', tipos: filling ? [4, 3] : CLICKABLE });
   if (seen.estado !== 'ok') return done(seen);
   const itens = [seen.itens ?? []].flat();
   const item = filling ? pickItem(itens, r.alvo) ?? (itens.length === 1 || !r.alvo ? itens[0] : null) : r.ordem === undefined ? pickItem(itens, r.alvo) : nthItem({ ...seen, itens }, r.ordem);
+  // O programa não conta os botões: procura o texto na imagem da janela, e pergunta porque pode ser só um texto parecido
+  if (!item && !filling && r.alvo) {
+    const image = await Promise.resolve(vision({ op: 'ler', h: seen.h })).catch(() => ({}));
+    const ponto = findText(image.palavras ?? [], r.alvo);
+    if (ponto) return { pergunta: `Vi “${r.alvo}” escrito na janela ${seen.janela}. Clico ali?`, pedido: { ...r, ponto, h: seen.h } };
+  }
   if (!item) return { fala: filling ? `Não achei esse campo na janela ${seen.janela}.` : r.alvo ? `Não vi “${r.alvo}” na janela ${seen.janela}. Diga o nome como está escrito na tela.` : 'Não achei uma lista de resultados nessa janela.' };
   if (filling) return done(await drive({ op: 'clicar', h: seen.h, tipos: [item.k], item, texto: r.texto }), 'Escrevi. Para enviar, diga: aperta enter.');
   if (RISKY.test(simple(item.n))) return { pergunta: `Clico em “${short(item.n)}”, na janela ${seen.janela}?`, pedido: { ...r, item, h: seen.h } };

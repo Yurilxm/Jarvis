@@ -14,6 +14,10 @@ const TOKEN = /^(ntn_|secret_)[A-Za-z0-9_-]{20,200}$/;
 const ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 export const TOKENS_URL = 'https://www.notion.so/developers/tokens';
 const file = () => dataPath('notion.json');
+const waitFile = () => dataPath('notion-esperando.json');
+const WAIT_MS = 15 * 60 * 1000;
+/** O token copiado, sozinho ou no meio de um texto ("NOTION_TOKEN=ntn_…"). */
+const findToken = (text) => String(text).match(/(?<![A-Za-z0-9_-])(?:ntn_|secret_)[A-Za-z0-9_-]{20,200}(?![A-Za-z0-9_-])/)?.[0] ?? '';
 
 const token = () => {
   try {
@@ -42,12 +46,31 @@ async function call(method, route, body, { get = fetch, key = token() } = {}) {
 
 /** Lê o token copiado e só guarda se o Notion aceitar. @returns {Promise<boolean>} */
 export async function connectNotion({ clipboard = readClipboard, get } = {}) {
-  const key = String(await clipboard().catch(() => '')).trim();
+  const key = findToken(await clipboard().catch(() => ''));
   if (!TOKEN.test(key)) return false;
   await call('GET', 'users/me', null, { get, key });
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   fs.writeFileSync(file(), JSON.stringify({ token: key }), { encoding: 'utf-8', mode: 0o600 });
+  fs.rmSync(waitFile(), { force: true });
   return true;
+}
+/** Abriu a página de tokens: por 15 minutos, o painel confere se um token foi copiado. */
+export function waitForToken(now = Date.now()) {
+  fs.mkdirSync(path.dirname(waitFile()), { recursive: true });
+  fs.writeFileSync(waitFile(), JSON.stringify({ ate: now + WAIT_MS }), 'utf-8');
+}
+/** Só olha a área de transferência durante essa espera. @returns {Promise<string|null>} o que dizer */
+export async function dueToken({ now = Date.now(), clipboard = readClipboard, connect = connectNotion } = {}) {
+  let ate = 0;
+  try { ({ ate } = JSON.parse(fs.readFileSync(waitFile(), 'utf-8'))); } catch { return null; }
+  if (!(now < ate)) { fs.rmSync(waitFile(), { force: true }); return null; }
+  const text = await clipboard().catch(() => '');
+  if (!findToken(text)) return null;
+  try { if (await connect({ clipboard: async () => text })) return 'Notion ligado. Pergunte: quais são minhas tarefas no Notion?'; } catch (err) {
+    fs.rmSync(waitFile(), { force: true }); // token recusado: não repete o erro a cada volta
+    return err.message;
+  }
+  return null;
 }
 export function disconnectNotion() {
   const had = hasNotion();

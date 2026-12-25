@@ -87,7 +87,7 @@ export function findApp(said, list) {
   return scored.filter((x) => x.s === scored[0].s).map((x) => x.app);
 }
 
-const GAME_URI = /^(steam|com\.epicgames\.launcher):\/\/[\w%./?=&:-]+$/i;
+const GAME_URI = /^(?:(steam|com\.epicgames\.launcher):\/\/[\w%./?=&:-]+|notion:\/\/www\.notion\.so\/[\w/]*)$/i;
 const start = (file, args) => new Promise((resolve) => {
   const child = spawn(file, args, { detached: true, stdio: 'ignore' });
   child.once('error', () => resolve(false));

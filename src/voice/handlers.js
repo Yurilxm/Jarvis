@@ -24,7 +24,7 @@ import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
 import { calendarCorrection } from '../pc/calendar.js';
-import { noteFailure, watchPhrase } from './failures.js';
+import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineRequest, routineSteps } from "./routines.js";
 import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
@@ -681,7 +681,9 @@ async function route(text, opts) {
   if (!match.intent) {
     dim("[voz] Nenhum comando reconhecido.");
     // Uma palavra solta costuma ser ruído; duas ou mais, alguém falando com ele.
-    return { action: tokenize(text).length >= 2 ? "unknown" : "none" };
+    // Conversa de fundo ("vou ter que tomar outro banho"): fica quieto.
+    const forMe = opts.fromPhone || opts.fromKeyboard || looksLikeOrder(text) || /\?\s*$/.test(text);
+    return { action: tokenize(text).length >= 2 && forMe ? "unknown" : "none" };
   }
 
   // Para "e as do Caio?" fazer sentido. Vai só o nome do comando, não a frase.

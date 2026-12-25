@@ -31,6 +31,7 @@ import { createKeepAwake } from '../pc/awake.js';
 import { wakeInfo } from '../pc/network.js';
 import { APK } from './celular.js';
 import { dueEvents } from '../pc/calendar-watch.js';
+import { dueToken } from '../notion/client.js';
 import { sendDue } from '../pc/scheduled-messages.js';
 import { dueReminders } from '../pc/reminders.js';
 import { speakTextControllable } from '../voice/sound.js';
@@ -43,6 +44,7 @@ import { printBanner, info, success, warn, dim, blank } from '../ui.js';
 const DEFAULT_PORT = 4747;
 const ROUTINE_MS = 60 * 1000;
 const CABLE_MS = 15 * 1000;
+const NOTION_MS = 2000;
 const REMINDER_MS = 3 * 1000;
 const AGENDA_MS = 60 * 1000;
 const MAIL_MS = 2 * 1000;
@@ -220,6 +222,12 @@ export async function runPainel(args) {
   }, REMINDER_MS);
   // Compromissos da agenda. Sem internet, tenta de novo no próximo minuto
   const agenda = setInterval(() => dueEvents().then((list) => list.forEach((e) => tellNow(e.titulo, e.texto, `${e.titulo}: ${e.texto}`)), () => {}), AGENDA_MS);
+  let checking = false;
+  const notion = setInterval(() => {
+    if (checking) return;
+    checking = true;
+    dueToken().then((text) => { if (text) tellNow('Notion', text); }, () => {}).finally(() => { checking = false; });
+  }, NOTION_MS);
   let sending = false; // uma por vez: as duas mexeriam na mesma janela
   const messages = setInterval(() => {
     if (sending) return;
@@ -251,6 +259,7 @@ export async function runPainel(args) {
   clearInterval(reminders);
   clearInterval(agenda);
   clearInterval(messages);
+  clearInterval(notion);
   clearInterval(mailTimer);
   awake.stop();
   stopHearing();

@@ -176,7 +176,8 @@ describe('execução', () => {
   test('conversa é falada; sem ajuda da IA, admite que não entendeu', async () => {
     const r = await handle('me conta uma curiosidade', { answer: 'Polvos têm três corações.' });
     expect(r.spoken).toEqual(['Polvos têm três corações.']);
-    expect((await handle('blá blá qualquer coisa', null)).result.action).toBe('unknown');
+    expect((await handle('você consegue blá blá qualquer coisa', null)).result.action).toBe('unknown');
+    expect((await handle('vou ter que tomar outro banho', null)).result.action).toBe('none'); // conversa de fundo
   });
 
   test('aiFallback: false desliga', async () => {

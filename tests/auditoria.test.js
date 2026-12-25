@@ -65,9 +65,8 @@ describe('agenda: apagar e mudar o aviso', () => {
   });
   test('procura pelo dia escrito como a página mostra', async () => {
     const run = jest.fn(async () => 'ok');
-    const open = jest.fn(async () => true);
-    await deleteEvent(DENTIST, { run, open, config: () => ({ navegadorAgenda: 'chrome' }) });
-    expect(open).toHaveBeenCalledWith(expect.stringMatching(/\/day\/2026\/12\/25$/), { navegador: 'chrome' });
+    await deleteEvent(DENTIST, { run, find: () => 'chrome.exe', config: () => ({ navegadorAgenda: 'chrome' }) });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/\/day\/2026\/12\/25$/), exe: 'chrome.exe' }));
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ data: '25 de dezembro de 2026', titulo: DENTIST.titulo }));
   });
 });
@@ -154,10 +153,11 @@ test('legenda inventada no silêncio não vira pesquisa', () => {
 
 describe('auditoria', () => {
   test('guarda a frase não entendida e a que recebeu reclamação', async () => {
-    watchPhrase('blabla xis', 'unknown');
+    watchPhrase('Eu vou ter que tomar outro banho', 'unknown'); // conversa de fundo
+    watchPhrase('abre o blabla xis', 'unknown');
     watchPhrase('manda oi pra ela', 'done');
     watchPhrase('Você não enviou a mensagem', 'done');
-    expect(listFailures().map((f) => f.frase)).toEqual(['blabla xis', 'manda oi pra ela']);
+    expect(listFailures().map((f) => f.frase)).toEqual(['abre o blabla xis', 'manda oi pra ela']);
     const [open] = await checkPhrases({ known: () => false });
     expect(open).toMatchObject({ nivel: 'atencao' });
     expect(open.detalhe).toMatch(/blabla xis/);

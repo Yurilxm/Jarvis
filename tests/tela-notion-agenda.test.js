@@ -173,7 +173,7 @@ describe('Notion', () => {
 
   test('sem o token, ensina a ligar; tarefa com número continua no Jira', async () => {
     const open = jest.fn();
-    expect((await runNotion({ acao: 'listar' }, { api: { hasNotion: () => false }, open })).fala).toMatch(/liga o meu Notion/);
+    expect((await runNotion({ acao: 'listar' }, { api: { hasNotion: () => false }, open, program: async () => null, wait: () => {} })).fala).toMatch(/Novo token/);
     expect(notionRequest('conclui a tarefa 71', { linked: () => true })).toBeNull();
     expect(notionRequest('apaga a tarefa revisar contrato', { linked: () => false })).toBeNull();
   });

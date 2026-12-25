@@ -4,7 +4,7 @@ import { openWeb } from '../pc/web.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { setSubject, subject } from '../pc/subject.js';
 import { soundKey } from '../workspace/mention.js';
-import { connectNotion, createTask, disconnectNotion, hasNotion, listTasks, setDone, taskHome, TOKENS_URL, trashTask } from './client.js';
+import { connectNotion, createTask, disconnectNotion, hasNotion, listTasks, setDone, taskHome, TOKENS_URL, trashTask, waitForToken } from './client.js';
 
 /** "Coloca comprar café no Notion", "marca a tarefa do site como concluída", "apaga ela". */
 const NAME = '(?:mil ?)?(?:notion|nocion|noshion|nochion|nochon|no tion|noxion|motion|notium)';
@@ -81,12 +81,13 @@ export function findTasks(list, said) {
   return scored.filter(({ s }) => s === best).map(({ x }) => x);
 }
 
-export const HOW_TO = 'Falta ligar o Notion uma vez só. Abri a página de tokens: entre na sua conta, clique em New token, marque Notion API, crie e copie. Depois diga: liga o meu Notion. Esse token dá acesso às suas páginas, então não mande para ninguém.';
+export const HOW_TO = 'Falta o token do Notion, uma vez só. Abri a página dele: clique em Novo token, marque API do Notion, crie e clique em copiar. Pode deixar que eu percebo a cópia e ligo sozinho. O token aparece uma vez só, então os antigos não servem. Ele dá acesso às suas páginas: não mande para ninguém.';
+const TOKENS_APP = TOKENS_URL.replace('https:', 'notion:');
 const installed = async () => (process.platform === 'win32' ? (await listApps().catch(() => [])).find((a) => normalize(a.nome) === 'notion') : null);
 const PRONOUN = /^(ela|ele|essa|esse|isso|a ultima|esta|este)?$/;
 
 /** @returns {Promise<{ fala: string }|{ pergunta: string, pedido: object }>} */
-export async function runNotion(r, { confirmed = false, open = openWeb, program = installed, launch = launchApp, api = { hasNotion, connectNotion, disconnectNotion, listTasks, taskHome, createTask, setDone, trashTask }, now = Date.now } = {}) {
+export async function runNotion(r, { confirmed = false, open = openWeb, program = installed, launch = launchApp, wait = waitForToken, api = { hasNotion, connectNotion, disconnectNotion, listTasks, taskHome, createTask, setDone, trashTask }, now = Date.now } = {}) {
   waiting = null;
   rememberOpen('Notion');
   if (r.acao === 'desistir') return { fala: 'Tudo bem, não mexi em nada.' };
@@ -100,7 +101,12 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
     if (app && await launch(app)) return { fala: 'Abri o Notion.' };
     return { fala: (await open('https://www.notion.so/')) ? 'Abri o Notion no navegador.' : 'Não consegui abrir o navegador.' };
   }
-  if (!api.hasNotion()) { await open(TOKENS_URL); return { fala: HOW_TO }; }
+  if (!api.hasNotion()) {
+    // O aplicativo já está com a conta aberta; sem ele, o navegador
+    if (!((await program()) && await launch({ uri: TOKENS_APP }))) await open(TOKENS_URL);
+    wait();
+    return { fala: HOW_TO };
+  }
   recent = { ...recent, at: now() };
   setSubject('notion', undefined, now());
   if (r.acao === 'situacao') return { fala: 'Sim, o seu Notion está ligado. Eu leio, crio, marco como concluída e apago tarefas.' };

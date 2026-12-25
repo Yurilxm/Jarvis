@@ -5,6 +5,15 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // reais, 24/12 à noite: mensagem com o nome depois, meia-noite, limpar, favoritos e jogo
+  ['conversa:whatsapp:enviar', 'Manda uma mensagem pra minha mãe. O contato dela é Marisa. Manda um oi lá pra ela. Fala teste Jarvis.', 'Quero que você envie para ela, para Marisa. Oi, aqui é um teste do Jarvis.',
+    'JARVIS, manda mensagem no whatsapp pra mim, pra Marisa, falando: Oi, teste do Jarvis.', 'quero mandar uma mensagem exatamente meia-noite para a Marisa no WhatsApp: feliz natal', 'manda uma mensagem pra Marisa meia-noite falando feliz natal'],
+  ['conversa:whatsapp:como-agendar', 'Jarvis, você consegue agendar uma mensagem pra mim?'],
+  ['limpar:limpar', 'Limpa o terminal aqui pra gente.', 'Não, quero que você limpe aqui a nossa conversa. Bota ela aí.'],
+  ['favorito:perguntar', 'vai lá na pasta IA e entra no meu ChatGPT e escreve qual a capital da França e pesquisa isso pra mim', 'pergunta no ChatGPT quem descobriu o Brasil'],
+  ['jogo:fila', 'abre o Valorant e clica em procurar partida'], ['jogo:loja', 'abre a loja do Valorant'],
+  ['pc:abrir', 'abre o Valorant'],
+  ['ia', 'Eu vou ter que tomar outro banho.'],
   // reais, 24/12: apagar e avisar da agenda, Notion instalado, conversa e mensagem agendada
   ['agenda:apagar', 'Eu quero que você apague o tenho que ir a consulta do dentista amanhã.', 'Eu quero que você exclua o compromisso da agenda de amanhã.', 'desmarca a reunião de sexta'],
   ['agenda:avisar', 'O aviso de 6 horas da manhã é para a minha agenda de dia 25.', 'me avisa uma hora antes da consulta'],

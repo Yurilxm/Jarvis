@@ -17,6 +17,8 @@ import { volumeRequest } from '../pc/volume.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { phoneAction, phoneRequest } from '../phone/requests.js';
+import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
+import { gameRequest, runGame } from '../pc/games.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
@@ -28,9 +30,9 @@ import { routineRequest, runRoutineRequest } from './routines.js';
 
 /** "Limpa a nossa conversa", "abre outra sessão". */
 export const clearsChat = (text) => {
-  const t = normalize(stripWakeWord(String(text)));
+  const t = normalize(stripWakeWord(String(text)).replace(/^\s*n[ãa]o\s*[,.]\s*/iu, ''));
   if (/\b(whats\w*|discord|zap|emails?|com o|com a|commits?|branch|nao)\b/.test(t) || t.split(' ').length > 16) return false;
-  return /\b(limp|apag|zer|esvazi)\w* .*\b(chat|conversa|historico)\b/.test(t) || /\b(abr|inici|comec|cri)\w* (uma |um )?(outr[ao]|nov[ao]) (conversa|sessao|chat)\b/.test(t) || /\bfech\w* (ess[ae]|est[ae]|a) (sessao|conversa|chat)\b/.test(t);
+  return /\b(limp|apag|zer|esvazi)\w* .*\b(chat|conversa|historico|mensagens)\b/.test(t) || /\blimp\w* .*\b(terminal|tela|painel|jarvis)\b/.test(t) || /\b(abr|inici|comec|cri)\w* (uma |um )?(outr[ao]|nov[ao]) (conversa|sessao|chat)\b/.test(t) || /\bfech\w* (ess[ae]|est[ae]|a) (sessao|conversa|chat)\b/.test(t);
 };
 const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+) (?:(?:o|a|meu|esse|seu) )*(?:on ?-?board|onibord|dashboard|painel|jarvis)(?: (?:do jarvis|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
 /** "Abre o on-board", "abre o Jarvis no computador". */
@@ -41,6 +43,8 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   const make = (tipo, pedido, descricao) => (pedido ? { tipo, pedido, descricao } : null);
   const topic = mailTopic();
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
+    ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
+    ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
     ?? make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
     ?? make('base', contextRequest(said), 'Sua base de contexto')
     ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
@@ -63,7 +67,7 @@ const INFO = new Set(['info', 'listar', 'ler']);
 export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'limpar') {
-    forgetTurns(); forgetChat(); forgetSubject();
+    forgetTurns(); forgetChat(); forgetSubject(); forgetFavorites();
     await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
     await speak('Limpei a conversa. Pode falar.');
   } else if (tipo === 'rotina') {
@@ -74,6 +78,12 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'favorito') {
+    await speak((await runFavorite(pedido, deps.favoritos)).fala, { maxChars: 700 });
+  } else if (tipo === 'jogo') {
+    const { fala, pergunta } = await runGame(pedido, { confirmed, speak, ...deps.jogo });
+    if (pergunta) return ask(pergunta);
+    await speak(fala);
   } else if (tipo === 'notion') {
     let r;
     try { r = await runNotion(pedido, { confirmed, ...deps.notion }); } catch (err) { r = { fala: err.message }; }
@@ -136,6 +146,7 @@ export function splitSteps(text, opts) {
   const whole = stripWakeWord(String(text)).trim();
   const said = whole.replace(PHONE_FIRST, '');
   const onPhone = said !== whole;
+  if (gameRequest(said) || favoriteRequest(said)) return [];
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
   if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);

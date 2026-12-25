@@ -29,7 +29,8 @@ export const spokenHour = (said) => String(said).replace(/(?<!\p{L})(?:(?:de|uma
 /** "Às 15h30", "às nove da manhã". @returns {{ hora: number, minuto: number, vago: boolean }|null} */
 export function timeOf(t) {
   const clock = t.match(new RegExp(`\\b(?:as|a|para as|pras) ${NUM}(?:(?::| ?h ?)(\\d{2})| ?h\\b| horas?| e (meia|${Object.keys(WORDS).join('|')}|\\d{1,2}))?(?: da (manha|tarde|noite))?\\b`));
-  if (!clock) return /\bmeio dia\b/.test(t) ? { hora: 12, minuto: 0, vago: false } : null;
+  if (!clock && /\bmeia[- ]noite\b/.test(t)) return { hora: 0, minuto: 0, vago: false };
+  if (!clock) return /\bmeio[- ]dia\b/.test(t) ? { hora: 12, minuto: 0, vago: false } : null;
   let hora = num(clock[1]);
   const minuto = clock[2] ? Number(clock[2]) : clock[3] === 'meia' ? 30 : clock[3] ? num(clock[3]) : 0;
   if (hora > 23 || minuto > 59) return null;

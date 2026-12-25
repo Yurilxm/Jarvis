@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { soundKey } from '../workspace/mention.js';
+import { copyToClipboard } from '../transcribe/clipboard.js';
+import { powershell } from './apps.js';
+import { CODE } from './chat-window.js';
+import { findBrowser } from './web.js';
+import { WINDOW_LIST } from './window-list.js';
+
+/**
+ * Favoritos do Chrome: "entra no ChatGPT que está na pasta IA", "abre a pasta
+ * Trabalho dos favoritos", "pergunta no ChatGPT qual a capital da França". Só lê
+ * o arquivo de favoritos. Nomes e endereços não vão à IA nem a log.
+ */
+const bookmarksFile = () => path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/User Data/Default/Bookmarks');
+let cache = { key: '', list: [] };
+
+/** @returns {{ nome: string, url: string, pasta: string }[]} */
+export function readFavorites(file = bookmarksFile()) {
+  try {
+    const key = `${file}|${fs.statSync(file).mtimeMs}`;
+    if (key === cache.key) return cache.list;
+    const list = [];
+    const walk = (node, pasta) => {
+      for (const c of node?.children ?? []) {
+        if (c.type === 'folder') walk(c, c.name);
+        else if (/^https?:\/\//i.test(c.url ?? '')) list.push({ nome: String(c.name).trim(), url: c.url, pasta });
+      }
+    };
+    const { roots } = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    walk(roots.bookmark_bar, ''); walk(roots.other, '');
+    cache = { key, list };
+    return list;
+  } catch { return []; }
+}
+
+/** Sites que aceitam a pergunta no endereço. */
+const ASKS = {
+  chatgpt: { nome: 'ChatGPT', url: 'https://chatgpt.com/', busca: 'https://chatgpt.com/?q=' }, claude: { nome: 'Claude', url: 'https://claude.ai/new', busca: 'https://claude.ai/new?q=' },
+  perplexity: { nome: 'Perplexity', url: 'https://www.perplexity.ai/', busca: 'https://www.perplexity.ai/search?q=' },
+  gemini: { nome: 'Gemini', url: 'https://gemini.google.com/app' }, deepseek: { nome: 'DeepSeek', url: 'https://chat.deepseek.com/' }, copilot: { nome: 'Copilot', url: 'https://copilot.microsoft.com/' }, kimi: { nome: 'Kimi', url: 'https://www.kimi.com/' },
+};
+const AI = 'chat ?g[pb]t|chat de pt|gpt|claude|perplexity|gemini|deep ?seek|copilot|kimi';
+const aiOf = (t) => { const m = t.match(new RegExp(`\\b(${AI})\\b`))?.[1]; return m ? (/^(chat|gpt)/.test(m) ? 'chatgpt' : m.replace(' ', '')) : null; };
+const OPENS = /\b(abr\w*|entr\w*|acess\w*|vai|va|mostr\w*)\b/;
+const WRITE = /(?<!\p{L})(?:escrev\p{L}*|digit\p{L}*|pergunt\p{L}*|pesquis\p{L}*|procur\p{L}*|mand\p{L}*|coloc\p{L}*|bot[ae])\s+/iu;
+const RECENT_MS = 90 * 1000;
+let listed = { at: 0, pasta: '' };
+export const forgetFavorites = () => { listed = { at: 0, pasta: '' }; };
+
+const key = (s) => normalize(s).replace(/[^a-z0-9]+/g, ' ').trim();
+const sound = (s) => key(s).split(' ').map((w) => soundKey(w) || w).join(' ');
+const same = (a, b) => key(a) === key(b) || (key(a).length > 3 && sound(a) === sound(b));
+/** O favorito dito: igual, depois começo, depois todas as palavras. */
+export function findFavorite(said, list) {
+  const want = key(said);
+  if (!want) return null;
+  const squash = want.replace(/ /g, '');
+  return list.find((f) => key(f.nome).replace(/ /g, '') === squash) ?? list.find((f) => same(f.nome, said))
+    ?? (want.length > 2 ? list.find((f) => key(f.nome).startsWith(`${want} `)) ?? list.find((f) => want.split(' ').every((w) => key(f.nome).split(' ').includes(w))) : undefined) ?? null;
+}
+
+const LEAD = /^(?:(?:l[áa]|a[íi]|ali|assim|isso|isto|o seguinte|para (?:ele|mim)|pra (?:ele|mim)|sobre)(?=[\s,:])[\s,:]*)+/iu;
+const TAIL = /[\s,.]*(?:(?<!\p{L})e\s+)?(?:(?:pesquis|procur|envi|mand)\p{L}*(?:\s+(?:isso|a[íi]))?)?[\s,.]*(?:(?:para|pra) mim|por favor)?[\s,.!]*$/iu;
+const dropPlace = (s) => s.replace(new RegExp(`\\s*(?<!\\p{L})(?:l[áa] |a[íi] )?(?:n[oa]|a[o]|para o|pr[oa]|d[oa])\\s+(?:meu\\s+)?(?:${AI})(?!\\p{L})`, 'iu'), ' ');
+const question = (said) => {
+  const all = said.split(new RegExp(`(?:${WRITE.source})`, 'iu'));
+  if (all.length < 2) return '';
+  // O que vem depois do primeiro "escreve/pergunta"; o resto só repete a ordem
+  const body = said.slice(said.search(WRITE)).replace(WRITE, '');
+  return dropPlace(body).replace(LEAD, '').replace(TAIL, '').replace(/^[\s,:"“”]+|[\s,:"“”]+$/g, '').replace(/\s+/g, ' ').slice(0, 1500);
+};
+
+/** @returns {{ acao: 'abrir'|'pasta'|'perguntar', alvo?: string, pasta?: string, ia?: string, texto?: string }|null} */
+export function favoriteRequest(text, { read = readFavorites, now = Date.now() } = {}) {
+  const said = stripWakeWord(String(text)).trim();
+  const t = normalize(said);
+  if (/^nao\b|\b(whats\w*|discord|notion|agente|commit|e-?mails?|celular|telefone|instalad\w*|baix\w+)\b/.test(t)) return null;
+  const cue = /\bfavorit\w+\b/.test(t);
+  const ia = aiOf(t);
+  const inside = WRITE.test(said) && ia && (OPENS.test(t) || /\b(no|na|ao|para o|pro) (meu )?/.test(t)) ? question(said) : '';
+  if (inside && !/^(ele|isso|la)$/i.test(inside)) return { acao: 'perguntar', ia, texto: inside };
+  const again = now - listed.at < RECENT_MS && t.split(' ').length <= 6 && !cue;
+  if (!cue && !/\bpasta\b/.test(t) && !again && !/\b(vai|entra|entre|va)\b.*\b(na|no|em)\b.*\b(entr\w*|abr\w*)\b/.test(t)) return null;
+  const list = read();
+  if (!list.length) return cue ? { acao: 'pasta' } : null;
+  const folders = [...new Set(list.map((f) => f.pasta).filter(Boolean))];
+  const plain = key(said);
+  const pasta = folders.filter((f) => ` ${plain} `.includes(` ${key(f)} `) || (key(f).length > 3 && ` ${sound(said)} `.includes(` ${sound(f)} `))).sort((a, b) => b.length - a.length)[0]
+    ?? folders.find((f) => cue && key(f).split(' ').some((w) => w.length > 4 && ` ${plain} `.includes(` ${w} `)));
+  if (again && !pasta) {
+    const pool = list.filter((f) => f.pasta === listed.pasta);
+    const f = findFavorite(plain.replace(/^((o|a|abre|abrir|entra|no|na|em|quero|site) )+/, ''), pool);
+    return f ? { acao: 'abrir', alvo: f.nome, pasta: f.pasta } : null;
+  }
+  // Sem dizer "favoritos", a pasta precisa existir lá: "abre a pasta Downloads" é do Windows
+  if (!cue && !pasta) return null;
+  const pool = pasta ? list.filter((f) => f.pasta === pasta) : list;
+  const rest = ` ${plain} `.replace(pasta ? ` ${key(pasta)} ` : '  ', ' ').replace(/\b(jarvis|vai|va|la|ali|ai|na|no|nos|nas|da|do|dos|das|de|em|minha|meus?|minhas|pasta|favoritos?|barra|chrome|abr\w*|entr\w*|acess\w*|mostr\w*|o|a|e|que|esta|ta|fica|dentro|site|para|mim|por|favor|quero|voce|consegue|pode|aqui|pc|computador)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const f = rest ? findFavorite(rest, pool) : null;
+  if (f) return { acao: 'abrir', alvo: f.nome, pasta: f.pasta };
+  if (rest && !cue && rest.split(' ').length > 2) return null;
+  if (!rest && !cue && !OPENS.test(t)) return null;
+  return { acao: 'pasta', ...(pasta ? { pasta } : {}), ...(rest ? { alvo: rest } : {}) };
+}
+
+const launch = (file, args) => new Promise((resolve) => {
+  const child = spawn(file, args, { detached: true, stdio: 'ignore' });
+  child.once('error', () => resolve(false));
+  child.once('spawn', () => { child.unref(); resolve(true); });
+});
+/** Favorito é endereço que a pessoa guardou: aceita http, porque há painéis da rede dela. */
+const openChrome = async (url) => {
+  const { protocol, href } = new URL(url);
+  const exe = findBrowser('chrome');
+  return exe && /^https?:$/.test(protocol) ? launch(exe, [href]) : false;
+};
+
+/** O endereço só preenche a pergunta: falta apertar Enviar. Aperta apenas com o nosso texto no campo. */
+const SEND = `${CODE}
+${WINDOW_LIST}
+try { $c::quieto=$true; $w=$null;
+for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500;
+  if (!$w) { $w=$janelas | Where-Object { $_.p -eq 'chrome' -and [JarvisLista.L]::Title($_.h) -match $o.titulo } | Select-Object -First 1; if (!$w) { Sair 'sem-janela' }; $c::Use($w.h); $c::Wake() }
+  $x=$c::First(0,'^(Cancelar|Cancel)$',-99999); if ($x -and (32,33 | Where-Object { $c::First($_,'^(Sair do site|Leave site)',-99999) })) { [void]$c::Press($x); continue }
+  $campo=$c::All(4) | Where-Object { $c::Same($c::Value($_),$o.texto) } | Select-Object -First 1; if (!$campo) { continue }
+  $b=$c::First(0,'^(Enviar|Enviar (prompt|mensagem)|Send|Send (prompt|message))$',-99999); if (!$b) { continue }
+  [void]$c::Press($b); Start-Sleep -Milliseconds 900; if (!($c::All(4) | Where-Object { $c::Same($c::Value($_),$o.texto) })) { Sair 'ok' }
+}; Sair 'nao-enviou' } catch { Sair 'erro' }`;
+const pressSend = async (order) => {
+  let estado = 'sem-janela';
+  // O Chrome pode ainda estar abrindo: a lista de janelas é refeita a cada tentativa
+  for (let i = 0; i < 8 && estado === 'sem-janela'; i++) ({ estado } = JSON.parse(await powershell(SEND, { JARVIS_CONVERSA: JSON.stringify(order) }, 40000)));
+  return estado;
+};
+
+/** @returns {Promise<{ fala: string }>} */
+export async function runFavorite(r, { read = readFavorites, open = openChrome, copy = copyToClipboard, send = pressSend, now = Date.now } = {}) {
+  const FAIL = { fala: 'Não consegui abrir o Chrome.' };
+  if (r.acao === 'perguntar') {
+    const site = ASKS[r.ia];
+    if (site.busca) {
+      if (!(await open(site.busca + encodeURIComponent(r.texto)))) return FAIL;
+      const sent = r.ia === 'perplexity' || (await Promise.resolve(send({ titulo: site.nome, texto: r.texto })).catch(() => 'erro')) === 'ok'; // o Perplexity pesquisa sozinho
+      return { fala: sent ? `Perguntei ao ${site.nome}. A resposta está no Chrome.` : `Abri o ${site.nome}. Confira se a pergunta foi enviada; se não, é só apertar enter.` };
+    }
+    if (!(await open(site.url))) return FAIL;
+    await copy(r.texto);
+    return { fala: `Abri o ${site.nome}. Ele não aceita a pergunta pronta, então copiei o texto: é só colar.` };
+  }
+  const list = read();
+  if (!list.length) return { fala: 'Não achei favoritos no Chrome deste computador.' };
+  if (r.acao === 'abrir') {
+    const f = list.find((x) => x.nome === r.alvo && x.pasta === r.pasta);
+    if (!f) return { fala: `Não achei ${r.alvo} nos favoritos.` };
+    return (await open(f.url)) ? { fala: `Abri ${f.nome}.` } : FAIL;
+  }
+  const missing = r.alvo ? `Não achei ${r.alvo} ${r.pasta ? 'nessa pasta' : 'nos favoritos'}. ` : '';
+  if (!r.pasta) return { fala: `${missing}As pastas dos seus favoritos são: ${[...new Set(list.map((f) => f.pasta).filter(Boolean))].join(', ')}.` };
+  listed = { at: now(), pasta: r.pasta };
+  return { fala: `${missing}Na pasta ${r.pasta} tem: ${list.filter((f) => f.pasta === r.pasta).map((f) => f.nome.slice(0, 40)).join(', ')}. Qual eu abro?` };
+}

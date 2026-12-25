@@ -1,7 +1,9 @@
 import { powershell } from './apps.js';
 
 /**
- * Mexe nas janelas do WhatsApp e do Discord como a pessoa faria. Só lê nomes de
+ * Mexe nas janelas do WhatsApp e do Discord como a pessoa faria. Buscar e enviar
+ * rodam em segundo plano (`quieto`): a janela não vem para a frente, e nem
+ * o teclado nem o mouse da pessoa são usados. Só lê nomes de
  * conversas e de botões, nunca mensagens. Antes de cada tecla confere se a
  * janela certa está na frente, e antes de escrever, se a conversa é a pedida.
  *
@@ -24,10 +26,12 @@ namespace JarvisConversa {
   void PropCond(int id, [MarshalAs(UnmanagedType.Struct)] object v, out ICond c); }
 [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IInvoke { void Invoke(); }
 [ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface ILegacy { void Select(int f); void DoDefaultAction(); }
+[ComImport, Guid("a94cd8b1-0844-4cd6-9d2d-640537ab39e9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IVal { void SetValue([MarshalAs(UnmanagedType.BStr)] string s); }
 [ComImport, Guid("ff48dba4-60ef-4201-aa87-54103eef594e")] public class Uia { }
 [StructLayout(LayoutKind.Sequential)] public struct KEY { public ushort vk, scan; public uint flags, time; public IntPtr extra; public int p1, p2; }
 [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public KEY k; }
 [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+[StructLayout(LayoutKind.Sequential)] public struct PLACE { public int size, flags, show; public POINT min, max; public RECT normal; }
 public class Item { public IEl e; public string nome; public RECT r; }
 public static class C {
   delegate bool Each(IntPtr h, IntPtr l);
@@ -50,13 +54,71 @@ public static class C {
     return win != IntPtr.Zero;
   }
   static INPUT K(ushort vk, ushort scan, uint f) { var i = new INPUT(); i.type = 1; i.k.vk = vk; i.k.scan = scan; i.k.flags = f; return i; }
-  static void Send(params INPUT[] i) { if (!Ours()) throw new Exception("foco"); SendInput((uint)i.Length, i, Marshal.SizeOf(typeof(INPUT))); }
+  // ── Modo quieto: tudo por mensagem direta à janela, sem trazê-la para a frente nem mexer no teclado e no mouse da pessoa
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int g, uint f);
+  [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACE p);
+  [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PLACE p);
+  public static bool quieto; static IntPtr input, before; static PLACE saved; static bool moved; static IntPtr mine; static RECT mineAt;
+  static string Class(IntPtr h) { var s = new StringBuilder(99); GetClassName(h, s, 99); return s.ToString(); }
+  static List<IntPtr> Pages() { var r = new List<IntPtr>(); EnumWindows((h, l) => { if (Class(h).StartsWith("Chrome_WidgetWin_")) r.Add(h); return true; }, IntPtr.Zero); return r; }
+  static bool Hush() {
+    if (moved) return true; before = GetForegroundWindow();
+    if (IsIconic(win)) { // abre fora da tela, e no fim volta a ficar minimizada no mesmo lugar
+      saved = new PLACE(); saved.size = Marshal.SizeOf(typeof(PLACE)); GetWindowPlacement(win, ref saved); var p = saved; p.show = 4; p.flags = 0;
+      int w = Math.Max(1000, saved.normal.r - saved.normal.l), g = Math.Max(700, saved.normal.b - saved.normal.t); p.normal = new RECT { l = -32000, t = 0, r = -32000 + w, b = g };
+      SetWindowPlacement(win, ref p); SetWindowPos(win, new IntPtr(1), 0, 0, 0, 0, 0x13); moved = true; Thread.Sleep(700);
+    }
+    return true;
+  }
+  static IntPtr Input() {
+    if (input == IntPtr.Zero) { input = win; foreach (var h in Pages()) { uint p; GetWindowThreadProcessId(h, out p); if (kids.Contains(p) && IsWindowVisible(h)) input = h; } }
+    PostMessage(input, 7, IntPtr.Zero, IntPtr.Zero); return input; // sem "você tem o cursor", a página ignora as letras
+  }
+  static void Post(INPUT[] all) { var h = Input(); foreach (var i in all) {
+    if ((i.k.flags & 4) != 0) { if ((i.k.flags & 2) == 0) PostMessage(h, 0x102, new IntPtr(i.k.scan), new IntPtr(1)); }
+    else if ((i.k.flags & 2) == 0) PostMessage(h, 0x100, new IntPtr(i.k.vk), new IntPtr(1)); else PostMessage(h, 0x101, new IntPtr(i.k.vk), new IntPtr(unchecked((int)0xC0000001))); } }
+  public static string SetVal(Item i, string t) { object p; try { i.e.GetPattern(10002, out p); if (p == null) return ""; ((IVal)p).SetValue(t); return "ok"; } catch { return ""; } }
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+  [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint c, byte a, uint f);
+  static int style;
+  /** O navegador não desenha página coberta ou fora da tela. Esta fica por cima, mas transparente, e o mouse passa por ela. */
+  static void Ghost(IntPtr h) { style = GetWindowLong(h, -20); SetWindowLong(h, -20, style | 0x80000 | 0x20 | 0x8000000); SetLayeredWindowAttributes(h, 0, 1, 2); SetWindowPos(h, new IntPtr(-1), 0, 0, 1200, 900, 0x10); }
+  static void Solid(IntPtr h) { SetWindowLong(h, -20, style); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13); }
+  /** Deixa tudo como estava. */
+  public static void Done() {
+    if (input != IntPtr.Zero && GetForegroundWindow() != win) PostMessage(input, 8, IntPtr.Zero, IntPtr.Zero);
+    if (moved) { saved.show = 7; SetWindowPlacement(win, ref saved); moved = false; }
+    if (mine != IntPtr.Zero) { ShowWindow(mine, 0); Solid(mine); SetWindowPos(mine, IntPtr.Zero, mineAt.l, mineAt.t, mineAt.r - mineAt.l, mineAt.b - mineAt.t, 0x14); PostMessage(mine, 0x10, IntPtr.Zero, IntPtr.Zero); mine = IntPtr.Zero; }
+  }
+  /** Mostra a janela que era só nossa, para a pessoa terminar o que não deu. */
+  public static void Reveal() { if (mine != IntPtr.Zero) { Solid(mine); SetWindowPos(mine, IntPtr.Zero, 80, 60, 1200, 850, 0x10); } mine = IntPtr.Zero; }
+  /** Abre um programa ou página sem tomar a frente: a janela nova vai na hora para fora da tela. */
+  public static bool Launch(string file, string args, string process, string cls, bool keep) {
+    var fg = GetForegroundWindow(); var old = new HashSet<IntPtr>(); EachOf(process, cls, h => old.Add(h));
+    var clock = System.Diagnostics.Stopwatch.StartNew(); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args) { UseShellExecute = true }); long seen = -1; win = IntPtr.Zero;
+    while (clock.ElapsedMilliseconds < 30000 && (seen < 0 || clock.ElapsedMilliseconds < seen + 1500)) {
+      if (seen < 0) EachOf(process, cls, h => { if (old.Contains(h) || win != IntPtr.Zero) return; win = h; GetWindowRect(h, out mineAt); if (!keep) Ghost(h); seen = clock.ElapsedMilliseconds; });
+      if (seen >= 0 && GetForegroundWindow() != fg) { SetForegroundWindow(fg); }
+      if (seen >= 0 && keep) { RECT r; GetWindowRect(win, out r); if (r.l > -20000) SetWindowPos(win, new IntPtr(1), -32000, 0, 1200, 900, 0x10); }
+      Thread.Sleep(4);
+    }
+    if (win == IntPtr.Zero) return false;
+    if (keep) { saved = new PLACE(); saved.size = Marshal.SizeOf(typeof(PLACE)); GetWindowPlacement(win, ref saved); saved.normal = mineAt; moved = true; } else mine = win;
+    return true;
+  }
+  static void EachOf(string process, string cls, Action<IntPtr> f) { EnumWindows((h, l) => { if (!IsWindowVisible(h) || Class(h) != cls) return true; var t = new StringBuilder(9); GetWindowText(h, t, 9); if (t.Length == 0) return true; uint p; GetWindowThreadProcessId(h, out p); try { if (System.Diagnostics.Process.GetProcessById((int)p).ProcessName == process) f(h); } catch { } return true; }, IntPtr.Zero); }
+  /** Depois de uma ação à vista, devolve a frente para o que a pessoa estava fazendo. */
+  public static void Return() { if (before != IntPtr.Zero && before != win) { var alt = new INPUT[] { K(0x12, 0, 0), K(0x12, 0, 2) }; SendInput(2, alt, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(before); } }
+  static void Send(params INPUT[] i) { if (quieto) { Post(i); return; } if (!Ours()) throw new Exception("foco"); SendInput((uint)i.Length, i, Marshal.SizeOf(typeof(INPUT))); }
   // A página do WhatsApp roda em um processo filho, e o foco do teclado vai para a janela dele
   static HashSet<uint> kids = new HashSet<uint>();
   public static uint Pid() { uint p; GetWindowThreadProcessId(win, out p); return p; }
   public static void Kid(uint p) { kids.Add(p); }
   static bool Ours() { var h = GetForegroundWindow(); if (h == win) return true; uint p; GetWindowThreadProcessId(h, out p); return kids.Contains(p); }
   public static bool Front() {
+    if (quieto) return Hush(); if (before == IntPtr.Zero) before = GetForegroundWindow();
     if (IsIconic(win)) ShowWindow(win, 9);
     for (int n = 0; n < 12 && !Ours(); n++) {
       var alt = new INPUT[] { K(0x12, 0, 0), K(0x12, 0, 2) }; SendInput(2, alt, Marshal.SizeOf(typeof(INPUT))); // o Windows só deixa trocar a janela depois de uma tecla
@@ -65,7 +127,7 @@ public static class C {
     return Ours();
   }
   public static void Key(ushort vk) { Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
-  public static void Ctrl(ushort vk) { Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
+  public static void Ctrl(ushort vk) { if (quieto) throw new Exception("foco"); Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
   public static void Type(string t) { foreach (char c in t) { if (c == '\\n') Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); else Send(K(0, c, 4), K(0, c, 6)); Thread.Sleep(6); } }
   /** Campo com texto dentro perde o nome, por isso os campos (4) entram mesmo sem ele. */
   public static List<Item> All(int type) {
@@ -78,7 +140,7 @@ public static class C {
   }
   public static Item First(int type, string pattern, int minLeft) { foreach (var i in All(type)) if (i.r.r > i.r.l && i.r.l >= minLeft && Regex.IsMatch(i.nome, pattern, RegexOptions.IgnoreCase)) return i; return null; }
   public static Item Wait(int type, string pattern, int minLeft, int ms) { var end = DateTime.Now.AddMilliseconds(ms); do { var i = First(type, pattern, minLeft); if (i != null) return i; Thread.Sleep(300); } while (DateTime.Now < end); return null; }
-  public static void Focus(Item i) { i.e.SetFocus(); }
+  public static void Focus(Item i) { if (!quieto) i.e.SetFocus(); }
   public static string Value(Item i) { try { object v; i.e.GetProp(30045, out v); return Regex.Replace((v as string) ?? "", "[\\\\u200b-\\\\u200f\\\\ufeff\\\\s]+", " ").Trim(); } catch { return ""; } }
   [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -106,18 +168,29 @@ public static class C {
   public static void Wheel(int d) { if (!Ours()) throw new Exception("foco"); var b = Bounds(); POINT old; GetCursorPos(out old); SetCursorPos((b.l + b.r) / 2, (b.t + b.b) / 2); mouse_event(0x800, 0, 0, unchecked((uint)d), IntPtr.Zero); Thread.Sleep(80); SetCursorPos(old.x, old.y); }
   /** Só clica se o ponto for mesmo desta janela; devolve o mouse para onde estava. */
   public static bool Click(Item i) {
-    var p = new POINT { x = (i.r.l + i.r.r) / 2, y = (i.r.t + i.r.b) / 2 };
+    if (quieto) return Press(i);
+    return ClickAt((i.r.l + i.r.r) / 2, (i.r.t + i.r.b) / 2);
+  }
+  public static bool ClickAt(int x, int y) {
+    if (!Ours()) return false; var p = new POINT { x = x, y = y };
     var top = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(top, out pid);
     if (top != win && !kids.Contains(pid)) return false;
     POINT old; GetCursorPos(out old); SetCursorPos(p.x, p.y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(60); SetCursorPos(old.x, old.y); return true;
   }
+  /** Emoji vira figura no campo e some do valor lido: não conta na conferência. */
+  static string Words(string t) { return Regex.Replace(Regex.Replace(t, "[\\\\p{So}\\\\p{Cs}\\\\p{Sk}\\\\ufe0f\\\\u200d]+", " "), "\\\\s+", " ").Trim(); }
+  public static bool Same(string a, string b) { return Words(a) == Words(b) && (a.Length > 0 || Words(b).Length == 0); }
   /** Escreve em um campo e confere que o texto entrou. */
   public static bool Fill(Item i, string text) {
     var want = Regex.Replace(text, "\\\\s+", " ").Trim();
+    if (quieto) { // campo simples aceita o valor direto; o de conversa só aceita letras
+      if (SetVal(i, text) == "ok") for (int k = 0; k < 4; k++) { if (Same(Value(i), want)) return true; Thread.Sleep(100); }
+      Input(); Thread.Sleep(250); Type(want); for (int k = 0; k < 12; k++) { Thread.Sleep(150); if (Same(Value(i), want)) return true; } return false;
+    }
     for (int n = 0; n < 2; n++) {
       Focus(i); if (n == 1 && !Click(i)) return false;
       Thread.Sleep(250); Ctrl(0x41); Type(text);
-      for (int k = 0; k < 6; k++) { Thread.Sleep(150); if (Value(i) == want) return true; }
+      for (int k = 0; k < 6; k++) { Thread.Sleep(150); if (Same(Value(i), want)) return true; }
     }
     return false;
   }
@@ -140,19 +213,22 @@ public static class C {
 } }
 '@;
 $o=ConvertFrom-Json $env:JARVIS_CONVERSA; $c=[JarvisConversa.C]; $c::Aware();
-function Sair($estado,$mais) { $r=@{ estado=$estado }; if ($mais) { $r+=$mais }; ConvertTo-Json -Compress -Depth 4 $r; exit }
+function Sair($estado,$mais) { $r=@{ estado=$estado }; if ($mais) { $r+=$mais }; if ($c::quieto) { $c::Done() } elseif ($o.op -in 'enviar','imagem') { $c::Return() }; ConvertTo-Json -Compress -Depth 4 $r; exit }
 function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -replace '[^a-z0-9]+',' ').Trim() }
 `;
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
+$c::quieto=!$o.mostrar -and $o.op -in 'buscar','enviar';
+function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
+function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
 function Cola($campo) { Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img=[Drawing.Image]::FromFile($o.imagem); [Windows.Forms.Clipboard]::SetDataObject($img,$true); $img.Dispose(); $c::Focus($campo); Start-Sleep -Milliseconds 200; $c::Ctrl(0x56) }`;
 
 const WHATSAPP = `${CODE}${PASTE}
 try {
 if (!$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass')) {
   $app=Get-StartApps | Where-Object { $_.AppID -like '5319275A.WhatsAppDesktop_*' } | Select-Object -First 1; if (!$app) { Sair 'sem-programa' }
-  Start-Process "shell:AppsFolder\\$($app.AppID)"; for ($i=0; $i -lt 40 -and !$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass'); $i++) { Start-Sleep -Milliseconds 500 }
+  Abre $app 'WhatsApp.Root' 'WinUIDesktopWin32WindowClass'; for ($i=0; $i -lt 40 -and !$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass'); $i++) { Start-Sleep -Milliseconds 500 }
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
 Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c::Pid()) AND Name='msedgewebview2.exe'" | ForEach-Object { $c::Kid($_.ProcessId) }
@@ -160,7 +236,7 @@ if (!$c::Front()) { Sair 'foco' }
 $busca=$null; for ($i=0; $i -lt 60 -and !$busca; $i++) { if ($i) { Start-Sleep -Milliseconds 300 }; $lista=$c::First(0,'^(Nova conversa|New chat)',-99999)
   if ($lista) { $busca=$c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -lt $lista.r.l -and $_.r.t -ge $lista.r.t } | Sort-Object { $_.r.t } | Select-Object -First 1 } }
 if (!$busca) { Sair 'sem-login' }
-function Limpa { $c::Focus($busca); $c::Ctrl(0x41); $c::Key(0x2E); $c::Key(0x1B) }
+function Limpa { if ($c::quieto) { [void]$c::SetVal($busca,''); return }; $c::Focus($busca); $c::Ctrl(0x41); $c::Key(0x2E); $c::Key(0x1B) }
 if ($o.op -eq 'buscar') {
   $nomes=@(); foreach ($termo in $o.termos) { if (!$c::Fill($busca,$termo)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300; $nomes+=@($c::Chats() | ForEach-Object { $_.nome }) }
   Limpa; Sair 'ok' @{ nomes=@($nomes | Select-Object -Unique -First 80) }
@@ -186,8 +262,8 @@ if ($o.op -eq 'imagem') { if ($c::Value($campo)) { Sair 'rascunho' }; Cola $camp
   $b=$null; for ($i=0; $i -lt 16 -and !$b; $i++) { Start-Sleep -Milliseconds 300; $b=$c::All(0) | Where-Object { $_.nome -match '^(Enviar|Send)( \\d.*)?$' -and $_.r.l -gt $busca.r.r } | Select-Object -Last 1 }; if (!$b) { Sair 'nao-colou' }
   if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
 if ($o.op -eq 'enviar') { if ($c::Value($campo)) { Sair 'rascunho' }
-  if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { $c::Ctrl(0x41); $c::Key(0x2E); Sair 'ok' }
-  $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and $c::Value($f) -ne $o.texto) { Sair 'ok' } }; Sair 'nao-confirmou' }
+  if (!$c::Fill($campo,$o.texto)) { $v=$c::Value($campo); if ($c::quieto -and $v) { Apaga $campo; Start-Sleep -Milliseconds 400 }; Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { Apaga $campo; Start-Sleep -Milliseconds 500; Sair 'ok' @{ sobrou=$c::Value($campo) } }
+  $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and !$c::Same($c::Value($f),$o.texto)) { Sair 'ok' } }; Sair 'nao-confirmou' }
 if ($o.op -eq 'ligar') {
   $tipo= if ($o.video) { 'v[ií]deo|video' } else { 'voz|voice|[áa]udio' }; $esq=$campo.r.l - 160;
   $botao=$c::First(0,"(liga|chama|call|inici).*($tipo)|^($tipo)",$esq);
@@ -203,7 +279,7 @@ const DISCORD = `${CODE}${PASTE}
 try {
 if (!$c::Find('Discord','Chrome_WidgetWin_1')) {
   $app=Get-StartApps | Where-Object { $_.AppID -like 'com.squirrel.Discord*' } | Select-Object -First 1; if (!$app) { Sair 'sem-programa' }
-  Start-Process "shell:AppsFolder\\$($app.AppID)"; for ($i=0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if ($c::Find('Discord','Chrome_WidgetWin_1') -and $c::Title() -match ' - Discord$') { Start-Sleep -Seconds 2; break } }
+  Abre $app 'Discord' 'Chrome_WidgetWin_1'; for ($i=0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if ($c::Find('Discord','Chrome_WidgetWin_1') -and $c::Title() -match ' - Discord$') { Start-Sleep -Seconds 2; break } }
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
 if (!$c::Front()) { Sair 'foco' }
@@ -232,9 +308,9 @@ if ($c::Value($campo)) { Sair 'rascunho' }
 if ($o.op -eq 'imagem') { Cola $campo; Start-Sleep -Milliseconds 1500; if (!(Certo)) { Sair 'outra-conversa' }
   if ($o.ensaio) { $x=$c::First(0,'^(Remover anexo|Remove Attachment)',$qualquer); if ($x) { [void]$c::Press($x); Sair 'ok' }; Sair 'nao-colou' }
   $c::Key(0x0D); Sair 'ok' }
-if (!$c::Fill($campo,$o.texto)) { Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }
-if ($o.ensaio) { $c::Ctrl(0x41); $c::Key(0x2E); Sair 'ok' }
-$c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and $c::Value($f) -ne $o.texto) { Sair 'ok' } }; Sair 'nao-confirmou'
+if (!$c::Fill($campo,$o.texto)) { $v=$c::Value($campo); if ($c::quieto -and $v) { Apaga $campo; Start-Sleep -Milliseconds 400 }; Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }
+if ($o.ensaio) { Apaga $campo; Start-Sleep -Milliseconds 500; Sair 'ok' @{ sobrou=$c::Value($campo) } }
+$c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and !$c::Same($c::Value($f),$o.texto)) { Sair 'ok' } }; Sair 'nao-confirmou'
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
 /**
@@ -244,7 +320,9 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
  * @returns {Promise<{ estado: string, nomes?: string[], aberta?: string }>}
  */
 export async function driveChat(app, order, { run = powershell } = {}) {
-  const out = await run(app === 'discord' ? DISCORD : WHATSAPP, { JARVIS_CONVERSA: JSON.stringify(order) }, 60000);
-  const data = JSON.parse(String(out).trim().split(/\r?\n/).at(-1) || '{"estado":"erro"}');
+  const go = async (o) => JSON.parse(String(await run(app === 'discord' ? DISCORD : WHATSAPP, { JARVIS_CONVERSA: JSON.stringify(o) }, 60000)).trim().split(/\r?\n/).at(-1) || '{"estado":"erro"}');
+  let data = await go(order);
+  // O campo não aceitou as letras com a janela escondida: faz à vista e devolve a frente
+  if (data.estado === 'nao-escreveu' && !order.mostrar) data = await go({ ...order, mostrar: true });
   return { ...data, ...(data.nomes ? { nomes: [data.nomes].flat() } : {}) };
 }
