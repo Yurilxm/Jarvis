@@ -177,7 +177,7 @@ function understand(text, now) {
     // Não achou da primeira vez: a frase seguinte pode ser só o nome certo, ou já outro assunto
     const other = denovo && (/^(que|qual|quais|quem|quant\w+|quando|como|onde)\b/.test(t) || !/\bnome\b|\bsalv[oa]\b|^(e|eh) /.test(t) && (t.split(' ').length > 3 || APP.test(said) || CALL.test(t) || WRITES.test(t) || matchIntent(said).intent || pcRequest(said)));
     // "Nenhum desses três, é o Felipe com dois L's": é outra pessoa, e o recado é o mesmo
-    const another = opcoes.length && spelled(said).match(/^(?:[Nn]enhum\p{L}*|[Nn][ãa]o)(?!\p{L}).*?(?<!\p{L})(?:[ée]|quero|seria|procuro)\s+(?:para |pra |pro |[oa] )*(\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})[.!]?$/u)?.[1];
+    const another = opcoes.length && spelled(said).match(/^(?:[Nn]enhum\p{L}*|[Nn][ãa]o)(?!\p{L}).*?(?<!\p{L})(?:[éeÉE]|[Qq]uero|[Ss]eria|[Pp]rocuro)\s+(?:para |pra |pro |[oa] )*(\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})[.!]?$/u)?.[1];
     if (another) return { ...pedido, nome: another, certo: false };
     if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*)\b|^para$/.test(t)) return { acao: 'desistir', app: pedido.app };
     if (falta === 'texto') return { ...pedido, duvida: true, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };

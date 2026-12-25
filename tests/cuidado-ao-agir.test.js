@@ -109,6 +109,12 @@ describe('nome soletrado', () => {
     expect(await say('Manda mensagem para o Felipe para mim falando e aí?')).toMatch(/^Achei 3/);
     expect(await say("Nenhum desses três é o Felipe com dois L's.")).toBe('Enviei para Fellipe: “E aí?”.');
   });
+  // O Whisper separa em duas frases, com "É" maiúsculo
+  test.each(["Nenhum dos três. É o Felipe com dois L's.", "Não. É o Felipe com dois L's.", "Nenhum deles. Quero o Felipe com dois L's."])('%s', async (resposta) => {
+    const say = talk();
+    await say('Manda mensagem para o Felipe no meu WhatsApp, por favor, falando: Ok, mano, tranquilo.');
+    expect(await say(resposta)).toBe('Enviei para Fellipe: “Ok, mano, tranquilo”.');
+  });
   test('desistiu e pediu de novo sem o recado: lembra dele, e confere', async () => {
     const say = talk();
     await say('Manda mensagem para o Felipe para mim falando e aí?');

@@ -248,7 +248,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       if (url.pathname === '/api/tela' && phone && tv && url.searchParams.get('de') === 'tv') {
         let image;
         try { image = await tv.ver(); } catch (err) { throw new HttpError(409, err.message); }
-        res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/png' });
+        res.writeHead(200, { ...HEADERS, 'Content-Type': image.subarray(0, 4).toString() === '<svg' ? 'image/svg+xml' : 'image/png' });
         return res.end(image);
       }
       if (url.pathname === '/api/tela' && phone && screen) {

@@ -2,6 +2,8 @@ import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatche
 import { APPS, connectAdb, sendTv } from './control.js';
 import { discover } from './discover.js';
 import { listTvs, saveTv } from './store.js';
+import { device } from './ui.js';
+import { runWatch, watchRequest } from './watch.js';
 
 /** "Liga a TV", "abaixa o volume da TV", "abre a Netflix na TV", "procura a TV na rede". */
 const TV = /\b(tv|tevê|teve|televisao|televisor|tv ?box)\b/;
@@ -17,6 +19,9 @@ export function tvRequest(text) {
   const raw = stripWakeWord(String(text));
   const t = normalize(stripPoliteness(raw) || raw).replace(/[.!?]+$/, '');
   if (TV.test(t) && t.split(' ').length <= 35 && HOW.test(t) && LINKING.test(t) && !NOT_LINK.test(t)) return { acao: 'como-conectar' };
+  const watch = watchRequest(t);
+  // "Abre a Netflix na TV": aplicativo conhecido abre direto
+  if (watch && !(watch.acao === 'continuar' && Object.hasOwn(APPS, NICK[watch.nome] ?? watch.nome ?? ''))) return { acao: 'assistir', pedido: watch };
   if (!TV.test(t) || t.split(' ').length > 14) return null;
   if (/\bnao\b|\b(compr\w+|preco|melhor|qual (e )?a? ?(marca|diferenca)|o que e|por ?que|projetos?|e-?mails?|commit|lembr\w+|avis\w+|agenda|notion|pesquis\w+|globo news|canal)\b/.test(t)) return null;
   const key = (tecla, vezes) => ({ acao: 'tecla', tecla, ...(vezes ? { vezes } : {}) });
@@ -56,7 +61,7 @@ const STEPS = [
 const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 /** @returns {Promise<{ fala: string, linhas?: string[], titulo?: string }>} */
-export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv } = {}) {
+export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, open = device } = {}) {
   const [tv] = tvs();
   if (r.acao === 'como-conectar') return { fala: `${tv ? `Já controlo ${tv.nome}. Para outra: ` : ''}Primeiro, deixe a TV ligada e no mesmo Wi-Fi do computador. Se for Android, abra Configurações, Sobre, e aperte OK sete vezes em Número da versão. Depois, em Opções do desenvolvedor, ligue a Depuração USB e a de rede. Aí me diga: procura a TV na rede. E, na tela da TV, marque Sempre permitir. Se os sete toques não fizerem nada, o fabricante escondeu essa opção, e aí eu não consigo controlar.`, linhas: STEPS, titulo: 'Conectar a TV' };
   if (r.acao === 'situacao') return { fala: tv ? `Sim. Controlo ${tvs().map((x) => x.nome).join(' e ')}.` : NONE };
@@ -78,6 +83,13 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
     return { fala: `Vi ${found.length} ${found.length === 1 ? 'aparelho' : 'aparelhos'} na rede, mas nenhum aceita controle. Se a TV ou a TV Box for Android, ligue a depuração pela rede nas opções do desenvolvedor.`, linhas };
   }
   if (!tv) return { fala: NONE };
+  if (r.acao === 'assistir') {
+    if (tv.tipo === 'roku' && /^(pausar|tocar)$/.test(r.pedido.acao)) return { fala: await send(tv, { tecla: 'pausar' }) === 'ok' ? 'Pronto.' : `${tv.nome} não respondeu.` };
+    if (tv.tipo !== 'adb') return { fala: 'Isso só funciona na TV Box com Android.' };
+    const state = await connect(tv.ip);
+    if (state !== 'pronta') return { fala: state === 'permitir' ? ALLOW : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
+    return { fala: await runWatch(r.pedido, open(tv.ip)) };
+  }
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
   const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes });
   if (estado === 'sem-volume') return { fala: 'Nessa TV só consigo aumentar e abaixar o volume, sem escolher o número.' };

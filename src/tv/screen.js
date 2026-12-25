@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { findAdb, runAdb } from '../phone/adb.js';
 import { connectAdb, KEYS } from './control.js';
 import { isHomeIp, listTvs } from './store.js';
+import { device, drawUi, plainText } from './ui.js';
 
 /**
  * A segunda tela do aplicativo: a TV Box, vista e controlada pelo celular.
@@ -27,8 +28,7 @@ const part = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
 /** Traduz o gesto do celular para o `input` do Android. @returns {string[][]|null} null se é inválido */
 export function tvInput(p, size) {
   if (typeof p?.texto === 'string') {
-    // O texto passa pelo terminal da TV: só entra o que não tem significado para ele
-    const plain = p.texto.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9 .,@_:/+-]/g, '').slice(0, 200).trim();
+    const plain = plainText(p.texto);
     return plain ? [['input', 'text', plain.replace(/ /g, '%s')]] : null;
   }
   if (p?.tecla !== undefined) {
@@ -46,7 +46,7 @@ export function tvInput(p, size) {
 }
 
 /** @returns {{ nome: () => string|null, ver: () => Promise<Buffer>, tocar: (p: object) => Promise<boolean> }} */
-export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = shoot, run = runAdb } = {}) {
+export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = shoot, run = runAdb, open = device } = {}) {
   let ready = null;
   let size = null;
   const box = () => tvs().find((t) => t.tipo === 'adb' && isHomeIp(t.ip)) ?? null;
@@ -65,6 +65,14 @@ export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = sho
     const id = await serial();
     const image = await shot(id).catch(() => null);
     const found = pngSize(image);
+    if (!found && image) {
+      // Aplicativo que não deixa fotografar a tela: mostra os botões e textos nos mesmos lugares
+      const nodes = await open(id.split(':')[0], { run }).read().catch(() => []);
+      if (nodes.length) {
+        size = { w: Math.max(...nodes.map((n) => n.x + n.w)), h: Math.max(...nodes.map((n) => n.y + n.h)) };
+        return Buffer.from(drawUi(nodes, size));
+      }
+    }
     if (!found) { ready = null; throw new Error(GONE); }
     size = found;
     return image;
