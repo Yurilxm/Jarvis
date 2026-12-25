@@ -9,9 +9,11 @@ import { fullscreen } from './ui.js';
  */
 const YT = 'com.google.android.youtube.tv';
 const BR = 'com.interactive.brasiliptv';
-const KEY = { voltar: 4, ok: 23, direita: 22, tocar: 126, pausar: 127, alternar: 85 };
+const KEY = { voltar: 4, ok: 23, direita: 22, tocar: 126, pausar: 127, alternar: 85, avancar: 90, retroceder: 89 };
+/** Quanto cada toque pula. O do Brasil TV foi conferido na TV; o do YouTube é o costumeiro. */
+const STEP = { [BR]: 5, [YT]: 10 };
 
-const words = (s) => normalize(String(s)).replace(/\btemporada\b/g, 'temp').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w && !/^(o|a|os|as|de|do|da|the)$/.test(w));
+const words = (s) => normalize(String(s)).replace(/\btemporada\b/g, 'temp').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w && !/^(o|a|os|as|de|do|da|the|normal)$/.test(w));
 const near = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && editDistance(a, b) <= (a.length >= 8 ? 2 : 1));
 /** O nome falado cabe nesse título? "black cover" vale para "Black Clover Temp.1". */
 export function sameTitle(said, title) {
@@ -269,6 +271,25 @@ async function playPause(d, tocar) {
   return await d.playing() === tocar;
 }
 
+/** Avança ou volta alguns segundos. @returns {Promise<string>} */
+async function jump(d, segundos) {
+  const at = await d.focus();
+  const app = at.split('/')[0];
+  if (!Object.hasOwn(STEP, app)) return 'Não tem um vídeo aberto na TV.';
+  if (/brasiliptv\/.*HomeActivity$/.test(at)) return 'Canal ao vivo não avança nem volta.';
+  if (app === BR) {
+    if (!/VodDetailsActivity$/.test(at)) return 'Não tem um vídeo aberto na TV.';
+    const nodes = await d.read();
+    if (!fullscreen(nodes)) { await enlarge(d, nodes); await d.wait(2000); }
+  }
+  // Um toque por vez: vários no mesmo comando contam como um só
+  const times = Math.max(1, Math.min(36, Math.round(Math.abs(segundos) / STEP[app])));
+  await d.shell(`i=0; while [ $i -lt ${times} ]; do input keyevent ${segundos > 0 ? KEY.avancar : KEY.retroceder}; i=$((i+1)); done`);
+  const total = times * STEP[app];
+  const tempo = total >= 60 && total % 60 === 0 ? `${total / 60} ${total === 60 ? 'minuto' : 'minutos'}` : `${total} segundos`;
+  return `${segundos > 0 ? 'Avancei' : 'Voltei'} ${tempo}.`;
+}
+
 /** O que vai no endereço passa pelo terminal da TV: nada além de letras, números, % e hífen. */
 const query = (s) => encodeURIComponent(String(s).slice(0, 120)).replace(/[!'()*~]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
 async function youtube(d, termo, tocar) {
@@ -290,6 +311,7 @@ export async function runWatch(r, d) {
       if (await playPause(d, tocar)) return tocar ? 'Voltou a tocar na TV.' : 'Pausei a TV.';
       return tocar ? 'Mandei tocar, mas a TV continua sem som. Veja se tem algum vídeo aberto.' : 'Mandei pausar, mas o som continua. Canal ao vivo costuma não pausar.';
     }
+    if (r.acao === 'pular') return await jump(d, r.segundos);
     if (r.acao === 'youtube') { await youtube(d, r.termo, r.tocar); return r.tocar ? 'Abri o primeiro resultado do YouTube na TV.' : 'Pesquisei no YouTube da TV. Diga: abre o primeiro na TV.'; }
     if (r.acao === 'escolher') {
       const at = await d.focus();
@@ -352,6 +374,17 @@ const ORDER = { primeiro: 1, primeira: 1, segundo: 2, segunda: 2, terceiro: 3, t
 /** Coisas do computador que a pessoa quer ver na TV: não são título de filme. */
 const NOT_TITLE = /^(?:(?:o|a|os|as|um|uma|meu|minha|esse|essa|isso|algo|alguma?) ?)*(?:computador|pc|celular|tela|imagem|hdmi|volume|som|foto|fotos|video|videos|jogo|jogos|filme|filmes|serie|series|musica|musicas|isso|algo|coisa|apresentacao|antena|cabo|mudo|legenda|\d+|)$/;
 
+const COUNT = { um: 1, dois: 2, tres: 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, quarenta: 40, meio: 0.5 };
+/** "Volta 15 segundos", "avança um minuto na TV", "volta um pouco na TV". */
+function jumpRequest(t) {
+  const m = t.match(/^(?:(?:pode|consegue|da pra) )?(avanc|adiant|pul|retroced|volt|rebobin)\w* (?:(?:o|a|mais|so) )?(?:(?:video|episodio|filme|serie|anime) )?(?:(?:para|pra) (?:frente|tras) )?(?:(\d{1,3}|um|dois|tres|cinco|dez|quinze|vinte|trinta|quarenta|meio) (segundos?|minutos?)|(um pouco|um pouquinho|pouco))(?: (?:para|pra) (frente|tras))?( (?:n[ao]|d[ao]) (?:brasil tv|tv brasil|you ?tube d?n?a tv|minha tv|tv|televisao|video|episodio|filme))?$/);
+  // Sem dizer quanto nem onde, pode ser a página do computador
+  if (!m || (m[4] && !m[6])) return null;
+  const back = m[5] ? m[5] === 'tras' : /^(retroced|volt|rebobin)/.test(m[1]);
+  const segundos = m[4] ? 15 : (COUNT[m[2]] ?? Number(m[2])) * (m[3].startsWith('m') ? 60 : 1);
+  return segundos > 0 ? { acao: 'pular', segundos: back ? -segundos : segundos } : null;
+}
+
 /** "Abre a Globo", "coloca no GNT": basta o nome, se o canal está nos favoritos salvos. */
 function favoriteRequest(t) {
   const nome = t.replace(/ n[oa] (?:brasil tv|tv brasil|tv ?box|minha tv|televisao)$/, '').replace(/(?<!rede) na tv$/, '').match(/^(?:abr\w+|coloc\w+|bot(?:a|ar|e)|poe|pass\w+|mud\w+|troc\w+|entr\w+|vai|quero (?:ver|assistir)) (?:(?:n?[oa]|pr[oa]|para [oa]|em) )?(?:canal (?:d?[oa] )?)?(.+)$/)?.[1];
@@ -367,7 +400,9 @@ export function watchRequest(t) {
   if (/^(?:atualiz|salv|guard|grav|l[ei]|quais|mostr|list)\w* .*\bcana(?:l|is) favoritos\b/.test(t) || /^(?:atualiz|salv|guard)\w* .*\bfavoritos .*\btv\b/.test(t)) return { acao: 'salvar-canais' };
   if (!t || t.split(' ').length > 22 || /\bnao\b|^(por ?que|o que|quanto|quando|qual|quem|onde|sera|se)\b|\b(compr\w+|preco|lembr\w+|avis\w+|agenda|whats ?app|mensagem|navegador|chrome|brave)\b/.test(t)) return null;
   const brasil = /\b(brasil tv|tv brasil)\b/.test(t);
-  const step = t.match(/^(?:(?:coloca|passa|vai|bota|poe|abre|solta|pula)r? )?(?:pr[oa] |para o |o )?(proximo episodio|episodio seguinte|episodio anterior)(?: (?:de|do|da) (.+?))?(?: n[ao] (?:brasil tv|tv brasil|tv|televisao))?$/);
+  const skip = jumpRequest(t);
+  if (skip) return skip;
+  const step = t.match(/^(?:(?:coloca|passa|vai|volta|bota|poe|abre|solta|pula)r? )?(?:n?o |pr[oa] |para o )?(proximo episodio|episodio seguinte|episodio anterior|(?<=pula(?:r)? o )episodio(?= n[ao] ))(?: (?:de|do|da) (.+?))?(?: n[ao] (?:brasil tv|tv brasil|tv|televisao))?$/);
   if (step) return { acao: 'episodio', passo: /anterior/.test(step[1]) ? -1 : 1, ...(step[2] && !/^(brasil tv|tv)$/.test(step[2]) ? { nome: step[2] } : {}) };
   if (!TV_WORD.test(t)) return null;
   if (/\b(volume|som|tela|site|projeto|alt[ao]|baix[ao]|rede|wi ?fi|google|configur\w+|depuracao|conect\w+|control\w+|liga|ligue|ligar|desliga\w*)\b/.test(t)) return null;

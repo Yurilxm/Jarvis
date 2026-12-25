@@ -102,7 +102,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'tv') {
     if (pedido.acao === 'procurar') await speak('Vou procurar na rede. Leva uns dez segundos.', { bargeIn: false });
-    if (pedido.acao === 'assistir' && !/^(pausar|tocar|escolher)$/.test(pedido.pedido.acao)) await speak('Já vou. Leva alguns segundos na TV.', { bargeIn: false });
+    if (pedido.acao === 'assistir' && !/^(pausar|tocar|escolher|pular)$/.test(pedido.pedido.acao)) await speak('Já vou. Leva alguns segundos na TV.', { bargeIn: false });
     const { fala, linhas, titulo } = await runTv(pedido, deps.tv);
     if (linhas?.length) onOutput?.(titulo ?? 'Aparelhos na rede', linhas);
     await speak(fala, { maxChars: 700 });

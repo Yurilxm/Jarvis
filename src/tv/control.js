@@ -5,6 +5,7 @@ import { isHomeIp } from './store.js';
 export const KEYS = {
   ligar: [224, 'PowerOn'], desligar: [223, 'PowerOff'], mais: [24, 'VolumeUp'], menos: [25, 'VolumeDown'], mudo: [164, 'VolumeMute'], pausar: [85, 'Play'],
   inicio: [3, 'Home'], voltar: [4, 'Back'], ok: [23, 'Select'], cima: [19, 'Up'], baixo: [20, 'Down'], esquerda: [21, 'Left'], direita: [22, 'Right'],
+  avancar: [90, 'Fwd'], retroceder: [89, 'Rev'], // no Brasil TV, cada toque pula 5 segundos
 };
 /** Aplicativos conhecidos: [pacote no Android TV, número no Roku, pacote de celular, que muita TV Box usa]. */
 export const APPS = {

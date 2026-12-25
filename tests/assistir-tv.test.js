@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import { listChannels, saveChannels } from '../src/tv/channels.js';
+import { forgetPhone, phoneAction, phoneRequest } from '../src/phone/requests.js';
 import { runTv, tvRequest } from '../src/tv/requests.js';
 import { createTvScreen } from '../src/tv/screen.js';
 import { device, drawUi, fullscreen, parseUi } from '../src/tv/ui.js';
@@ -163,4 +164,37 @@ describe('tela da TV no celular, quando o aplicativo não deixa fotografar', () 
     expect(await d.read()).toHaveLength(2);
     expect(n).toBe(3);
   });
+});
+
+describe('pular no vídeo e trocar de episódio', () => {
+  test.each([['volta 15 segundos', -15], ['avança um minuto na TV', 60], ['volta um pouco na TV', -15], ['pula 10 segundos pra frente', 10], ['volta o vídeo 10 segundos', -10]])('%s', (f, segundos) => expect(tvRequest(f)?.pedido).toEqual({ acao: 'pular', segundos }));
+  test.each(['volta um pouco', 'volta em 10 minutos', 'me lembra em 10 minutos', 'volta', 'avança'])('não é com a TV: %s', (f) => expect(tvRequest(f)).toBeNull());
+  test.each([['volta para o episódio anterior', -1], ['passa para o próximo episódio', 1], ['pula o episódio na TV', 1]])('%s', (f, passo) => expect(tvRequest(f)?.pedido).toEqual({ acao: 'episodio', passo }));
+  test('cada toque são 5 segundos no Brasil TV, um por vez', async () => {
+    const { s, d } = fakeBox({ at: 'cheia' });
+    expect(await runWatch({ acao: 'pular', segundos: -15 }, d)).toBe('Voltei 15 segundos.');
+    expect(s.feito.at(-1)).toContain('-lt 3 ]; do input keyevent 89;');
+    expect(await runWatch({ acao: 'pular', segundos: 9999 }, d)).toBe('Avancei 3 minutos.');
+    s.at = 'canal';
+    expect(await runWatch({ acao: 'pular', segundos: 5 }, d)).toBe('Canal ao vivo não avança nem volta.');
+  });
+});
+
+test('"desliga a TV" nunca põe a TV Box para dormir', async () => {
+  const send = jest.fn(async () => 'ok');
+  const { fala } = await runTv({ acao: 'tecla', tecla: 'desligar' }, { tvs: () => [{ nome: 'TV Box', ip: '192.168.0.9', tipo: 'adb' }], send });
+  expect(send.mock.calls.map(([, w]) => w)).toEqual([{ tecla: 'inicio' }]);
+  expect(fala).toMatch(/deixei a TV Box ligada/);
+});
+
+describe('depois de ouvir as notificações do celular', () => {
+  beforeEach(async () => { forgetPhone(); await phoneAction({ acao: 'notificacoes' }, { send: async () => 'No WhatsApp do celular há mensagem de Carlos. Outras: Buser, 1, YouTube, 1.' }); });
+  test.each(['Tá, agora você me mostra o que é esse buzzer, o que é esse YouTube, o que está aparecendo?', 'Essa mensagem de Carlos é o quê?', 'o que é esse Buser?'])('%s', async (f) => {
+    expect(phoneRequest(f)).toEqual({ acao: 'detalhe' });
+    const send = jest.fn();
+    expect(await phoneAction({ acao: 'detalhe' }, { send })).toMatch(/Não vejo o que está escrito/);
+    expect(send).not.toHaveBeenCalled();
+  });
+  test.each(['o que é jazz?', 'esse e-mail do Carlos é o quê?', 'manda uma mensagem pro Carlos falando oi'])('outro assunto: %s', (f) => expect(phoneRequest(f)).toBeNull());
+  test('sem ter falado de notificações, não é com elas', () => { forgetPhone(); expect(phoneRequest('Essa mensagem de Carlos é o quê?')).toBeNull(); });
 });

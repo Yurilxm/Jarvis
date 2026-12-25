@@ -687,6 +687,9 @@
     const setas = [['↑', 'cima'], ['↓', 'baixo'], ['←', 'esquerda'], ['→', 'direita']];
     const teclas = grupo('Teclas do computador', [['Enter', 'enter'], ['Apagar', 'apagar'], ['Copiar', 'copiar'], ['Colar', 'colar'], ['Ctrl Enter', 'ctrl-enter'], ['Pular linha', 'pular-linha'], ['Tudo', 'tudo'], ['Recortar', 'recortar'], ['Desfazer', 'desfazer'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'delete'], ...setas]);
     const teclasTv = grupo('Controle da TV', [['Início', 'inicio'], ['Voltar', 'voltar'], ['OK', 'ok'], ['Pausar', 'pausar'], ...setas, ['Vol −', 'menos'], ['Vol +', 'mais'], ['Mudo', 'mudo'], ['Apagar', 'apagar']]);
+    // Pular no vídeo: cada toque são 5 segundos no Brasil TV
+    teclasTv.prepend(...[['⏪ 5 s', 'retroceder'], ['5 s ⏩', 'avancar']].map(([rotulo, tecla]) => botao(rotulo, () => toque({ tecla }))),
+      ...[['Ep. anterior', 'episódio anterior'], ['Próximo ep.', 'próximo episódio']].map(([rotulo, frase]) => botao(rotulo, () => pedir('/api/falar', { texto: frase }).then(() => contar('Trocando de episódio. Leva alguns segundos.'), (err) => contar(err.message)))));
     const barra = el('div', { classe: 'controles' }, falar, cheia, teclado, mouse, ampliar, arrastar);
     abrirGaveta('Tela do computador', telas, aviso, moldura, escrever, respostas, barra, teclas, teclasTv);
     trocar('pc');

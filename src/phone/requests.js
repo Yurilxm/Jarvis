@@ -1,4 +1,4 @@
-import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
+import { editDistance, normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { listDevices, showApp } from './adb.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
@@ -17,6 +17,19 @@ const PHONE_SUBJECT_MS = 3 * 60 * 1000;
 let recent = { at: 0 };
 export const forgetPhone = () => { recent = { at: 0 }; };
 export const phoneSubject = (now = Date.now()) => (recent.acao && now - recent.at < PHONE_SUBJECT_MS ? recent : null);
+
+/**
+ * "O que é esse Buser, o que está aparecendo?", "essa mensagem do Carlos é o quê?":
+ * logo depois de ouvir as notificações, é delas que a pessoa fala, não de e-mail nem do dicionário.
+ */
+function aboutNotifications(t) {
+  const before = phoneSubject();
+  if (before?.acao !== 'notificacoes' || /\b(e ?mails?|thunderbird|computador|pc|tv|mand\w+ (uma )?mensagem|envi\w+)\b/.test(t)) return false;
+  if (!/\b(o que|oque|o que e|quem|qual|quais|sobre o que|le|ler|leia|mostr\w+)\b|\bo que$/.test(t)) return false;
+  if (/\b(aparec\w+|notificac\w+|mensage(m|ns)|recados?)\b/.test(t)) return !/\b(quais|quantas|tem|tenho|chegou|chegaram|nov[ao]s?)\b/.test(t);
+  const names = normalize(before.resposta ?? '').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 5 && !/^(notificacoes|celular|mensagem|mensagens|outras|conversas|aplicativo|aplicativos|segundo|plano)$/.test(w));
+  return /\b(ess[ea]s?|dess[ea]s?|aquel[ea]s?)\b/.test(t) && t.split(' ').some((w) => w.length >= 5 && names.some((n) => n === w || editDistance(n, w) <= 2));
+}
 
 /** "Abre as configurações nessa parte", "clica lá na tela": uma tela de configuração do celular. */
 function settingsRequest(t, phoneSaid) {
@@ -52,6 +65,7 @@ const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHO
 export function phoneRequest(text, { fromPhone = false } = {}) {
   // Abriu no computador, e a pessoa corrige: "não, no celular"
   const wrong = normalize(stripWakeWord(text)).match(/^(?:nao |era |eu ){1,2}(?:(?:quero|queria|quis dizer|falei|disse) )?(?:(?:que|para) )?(?:voce )?(?:abr\w+ )?(?:isso )?(?:n?o) (?:meu )?(?:celular|telefone)$/);
+  if (aboutNotifications(normalize(stripWakeWord(text)).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim())) return { acao: 'detalhe' };
   if (wrong && lastOpened()) return { acao: 'abrir', alvo: lastOpened() };
   let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
   // "Prepara no celular uma mensagem dizendo chego às 9": abre o WhatsApp de lá com o texto; quem escolhe a pessoa e envia é ela
@@ -95,10 +109,12 @@ const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connecte
 export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
   if (acao === 'nao-clica') return 'No celular eu abro aplicativos e telas de configuração, mas não clico dentro deles. Diga qual tela você quer, por exemplo: abre as configurações de som do celular.';
+  if (acao === 'detalhe') { recent.at = Date.now(); return 'Nas notificações eu só vejo qual é o aplicativo e, no WhatsApp, de quem é a mensagem. Não vejo o que está escrito. Para ler, peça para abrir o aplicativo, por exemplo: abre o WhatsApp no celular.'; }
   recent = { acao, alvo, at: Date.now() };
   if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
   let answer = await d.send(order);
+  if (acao === 'notificacoes' && answer) recent.resposta = answer; // só na memória, para entender "essa do Buser"
   if (/^O celular não sabe fazer isso/.test(answer ?? '')) return 'O aplicativo do celular está em uma versão antiga. Nele, toque em Ajustes, Aplicativo e Atualizar.';
   if (answer && answer !== '@fundo') return answer;
   const [device] = (await d.devices().catch(() => [])).filter((x) => x.estado === 'device');

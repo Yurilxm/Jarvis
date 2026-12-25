@@ -76,7 +76,7 @@ export function drawUi(nodes, { w, h }) {
     for (const word of texto.split(' ')) { if (lines.at(-1) && lines.at(-1).length + word.length + 1 > fits && lines.length < 2 && n.h >= size * 2.2) lines.push(word); else lines[lines.length - 1] = `${lines.at(-1)} ${word}`.trim(); }
     return lines.map((l, i) => `<text x="${n.x + n.w / 2}" y="${n.y + n.h / 2 + size * (0.35 + (i - (lines.length - 1) / 2) * 1.15)}" font-size="${size}" text-anchor="middle" fill="#fff" font-family="sans-serif">${esc(l.length > fits ? `${l.slice(0, fits - 1)}…` : l)}</text>`).join('');
   });
-  const note = panel ? '' : video ? 'Vídeo em tela cheia na TV' : labels.length ? '' : 'Este aplicativo não mostra a tela. Use as teclas.';
+  const note = panel ? '' : video ? 'Vídeo em tela cheia na TV. Use os botões.' : labels.length ? '' : 'Este aplicativo não mostra a tela. Use as teclas.';
   if (note) labels.push(`<text x="${w / 2}" y="${h / 2}" font-size="56" text-anchor="middle" fill="#9fb3c8" font-family="sans-serif">${note}</text>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#0b0f14"/>${boxes.join('')}${labels.join('')}</svg>`;
 }
