@@ -155,6 +155,12 @@ export async function closeWindows(handles, { run = powershell } = {}) {
   const left = JSON.parse(out || '[]');
   return Array.isArray(left) ? left : [left];
 }
+/** As abas de cada janela do terminal. Só lê os títulos. @returns {Promise<string[][]>} */
+export async function terminalTabs({ run = powershell } = {}) {
+  const out = await run(`${WINDOW_LIST}Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $c=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem); ConvertTo-Json -Compress -Depth 4 @($janelas | Where-Object { $_.p -match '${TERMINAL}' } | ForEach-Object { $w=$_; $n=@(try { [Windows.Automation.AutomationElement]::FromHandle($w.h).FindAll('Descendants',$c) | ForEach-Object { $_.Current.Name } } catch {}); if (!$n.Count) { $n=@($w.t) }; @{ abas=$n } })`);
+  const list = JSON.parse(out || '[]');
+  return (Array.isArray(list) ? list : [list]).map((w) => [w.abas].flat().map(String));
+}
 export const terminalWindows = async ({ run = powershell } = {}) => { const l = JSON.parse(await run(`${WINDOW_LIST}ConvertTo-Json -Compress @($janelas | Where-Object { $_.p -match '${TERMINAL}' } | ForEach-Object { "$($_.h)" })`) || '[]'); return Array.isArray(l) ? l : [l]; };
 
 /** A janela que a pessoa está usando, sem contar o painel. @returns {Promise<{ h: string, nome: string }|null>} */

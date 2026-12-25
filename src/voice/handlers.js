@@ -546,9 +546,9 @@ async function whichProject(text, match, speak, projects) {
 
 const LONG = 12;
 const JIRA_WORDS = /\b(taref\w+|tasks?|jira|issues?|tickets?|cards?|chamados?|sprint|pendenc\w+|pendentes?|(para|a|que) fazer|andamento|atribuid\w+|backlog)\b/;
-/** "As etapas que eu tenho que fazer na televisão": "que fazer" sozinho não é Jira quando o assunto é outro. */
-const HOME_TOPIC = /\b(tv|televisao|celular|telefone|monitor|tela|mouse|teclado|microfone|whats ?app|discord|video|jogo|wi ?fi|internet|e ?mails?|computador|pc|notion|agenda)\b/;
-const offJira = (match, said) => /^jira-/.test(match.intent ?? "") && normalize(said).split(" ").length > LONG && HOME_TOPIC.test(normalize(said)) && !JIRA_WORDS.test(normalize(said).replace(/\b(para|a|que) fazer\b/g, " "));
+/** "Que eu tenho" e "que fazer" cabem em qualquer conversa: sem palavra de tarefa, só é Jira em frase curta e sem outro assunto. */
+const HOME_TOPIC = /\b(tv|televisao|celular|telefone|monitor|tela|mouse|teclado|microfone|whats ?app|discord|video|jogo|wi ?fi|internet|e ?mails?|computador|pc|notion|agenda|terminal|terminais|powershell|janelas?|abas?|programas?|aplicativos?)\b/;
+const offJira = (match, said) => /^jira-/.test(match.intent ?? "") && (HOME_TOPIC.test(normalize(said)) || (normalize(said).split(" ").length > 9 && !/\b(fazer|hoje|trabalho)\b/.test(normalize(said)))) && !JIRA_WORDS.test(normalize(said).replace(/\b(para|a|que) fazer\b/g, " "));
 /** A IA leu "tudo que eu já trabalhei" numa frase sobre arquivos e escolheu as tarefas. */
 const farFetched = (match, said) => (/^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said))) || offJira(match, said) || noise(match, said);
 /** Conversa de fundo comprida, sem nenhuma palavra do comando: "além do meu próprio poder reagiu a tempo" não é status. */

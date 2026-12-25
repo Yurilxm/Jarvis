@@ -1,11 +1,11 @@
-import { closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
 import { normalize } from './intentMatcher.js';
 import { rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -13,6 +13,13 @@ const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
  * @param {ReturnType<typeof import('../pc/requests.js').pcRequest>} r
  * @returns {Promise<{ action: string, question?: string, match?: object }>}
  */
+/** "uma janela do terminal com 2 abas: npm test; PowerShell" */
+const terminals = (tabs) => {
+  const names = tabs.flat().slice(0, 6).map((t) => t.replace(/[^\p{L}\p{N} ._:-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'sem nome');
+  const total = tabs.flat().length;
+  return `${tabs.length === 1 ? 'uma janela' : `${tabs.length} janelas`} do terminal${total > tabs.length ? `, com ${total} abas` : ''}: ${names.join('; ')}`;
+};
+
 export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = false }) {
   const d = { ...DEFAULTS, ...pc };
   const say = async (text, action = 'done') => { await speak(text); return { action }; };
@@ -38,10 +45,15 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
       const names = [...new Set(janelas.map((w) => w.nome))];
       return { action: 'confirm', question: `Fecho ${names.length === 1 ? 'este programa' : `estes ${names.length} programas`}: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` e mais ${names.length - 10}` : ''}? O painel e o terminal ficam.`, match: { argv: ['__pc__'], request: { ...r, janelas }, description: 'Fecha os programas abertos' } };
     }
+    case 'ver-terminais': {
+      const tabs = await d.terminalTabs();
+      return { ...(await say(tabs.length ? `Vejo ${terminals(tabs)}. Para fechar, diga: fecha o terminal.` : 'Não há terminal aberto.')), aside: true };
+    }
     case 'fechar-terminal': {
-      if (confirmed && r.janelas) return say((await d.closeWindows(r.janelas)).length ? 'Pedi para fechar, mas o terminal está perguntando algo.' : 'Fechei o terminal.');
+      if (confirmed && r.janelas) return say((await d.closeWindows(r.janelas)).length ? 'Pedi para fechar, mas o terminal está perguntando se é para fechar todas as abas. Confirme na janela dele.' : 'Fechei o terminal.');
       const janelas = await d.terminalWindows();
-      return janelas.length ? { action: 'confirm', question: 'Fecho o terminal? O que estiver rodando nele para.', match: { argv: ['__pc__'], request: { ...r, janelas }, description: 'Fecha o terminal' } } : say('Não há terminal aberto.');
+      const tabs = janelas.length ? await d.terminalTabs().catch(() => []) : [];
+      return janelas.length ? { action: 'confirm', question: `Fecho ${tabs.flat().length > 1 ? terminals(tabs) : 'o terminal'}? O que estiver rodando ${tabs.flat().length > 1 ? 'em todas elas' : 'nele'} para.`, match: { argv: ['__pc__'], request: { ...r, janelas }, description: 'Fecha o terminal' } } : say('Não há terminal aberto.');
     }
     case 'desligar': case 'reiniciar':
       if (!confirmed) return { action: 'confirm', question: `${r.acao === 'desligar' ? 'Desligo' : 'Reinicio'} o computador em um minuto? Salve o que estiver aberto.`, match: { argv: ['__pc__'], request: r, description: `${capital(r.acao)} o computador` } };

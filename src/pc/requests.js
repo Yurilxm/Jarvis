@@ -48,7 +48,13 @@ function closingList(text) {
 }
 
 /** @returns {{ acao: string, alvo?: string, tipo?: 'pasta'|'jogo'|'app', url?: string, valor?: number, claro?: boolean }|null} */
+/** "Eu queria fechar o PowerShell. Você consegue?": a pergunta do fim não é nome de programa. */
+const CAN_YOU = /[\s,.;!?]+(?:(?:voc[êe]|vc|c[êe])\s+)?(?:consegue|conseguiria|pode|poderia|tem como|d[áa]|faz isso)(?:\s+(?:fazer isso|isso|(?:pra|para) mim|por favor))*\s*[?.!]*$/iu;
+const SHELL = /\b(terminal|terminais|powershell|prompt de comando)\b/;
 export function pcRequest(text) {
+  text = String(text).replace(CAN_YOU, '');
+  const shell = normalize(stripWakeWord(text));
+  if (SHELL.test(shell) && shell.split(' ').length <= 25 && /\b(quant[oa]s|quais|(ve|ver|vendo|enxerga\w*)|tem (algum|quantos)|(esta|estao|ta|tao) abert\w+|abas?|guias?)\b/.test(shell) && !/\b(fech|encerr|abr[ae]\b|abrir|mat[ae]r?\b|rod[ae]|execut|erro|projeto|agente)\w*/.test(shell)) return { acao: 'ver-terminais' };
   const volume = volumeRequest(text);
   if (volume) return volume;
   const plain = normalize(stripWakeWord(text));

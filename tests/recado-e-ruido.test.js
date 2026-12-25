@@ -64,6 +64,7 @@ test('"que eu tenho que fazer" sobre outro assunto não abre as tarefas do Jira'
   const interpret = jest.fn(async () => ({ answer: 'IA' }));
   const go = (t) => handleText(t, { execute: true, hasTerminal: false, projects: [], speak: async () => {}, runner: run, interpret });
   expect(await go('me fala tudo o que eu tenho que fazer no meu celular pra ele ficar mais rápido')).toMatchObject({ intent: 'ai-answer' });
+  expect(await go('então, eu acho que eu tenho dois carros na garagem e um deles não anda')).toMatchObject({ intent: 'ai-answer' });
   expect(run).not.toHaveBeenCalled();
 });
 test('os passos da TV são falados e aparecem escritos', async () => {

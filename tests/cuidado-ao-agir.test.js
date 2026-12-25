@@ -33,7 +33,13 @@ describe('fechar programas', () => {
     expect((await run(asked.match.request, { closeWindows }, { confirmed: true })).said).toMatch(/Ainda está aberto: Bloco de notas/);
     expect(closeWindows).toHaveBeenCalledWith(['1', '3']);
   });
-  test('o terminal pergunta antes', async () => expect((await run(pcRequest('fecha o terminal'), { terminalWindows: async () => ['9'] })).action).toBe('confirm'));
+  test('o terminal pergunta antes e diz quais abas vão junto', async () => {
+    const terminalTabs = async () => [['npm test', 'Windows PowerShell']];
+    const r = await run(pcRequest('Eu queria fechar o meu PowerShell. Você consegue?'), { terminalWindows: async () => ['9'], terminalTabs });
+    expect(r.question).toBe('Fecho uma janela do terminal, com 2 abas: npm test; Windows PowerShell? O que estiver rodando em todas elas para.');
+    expect((await run({ acao: 'ver-terminais' }, { terminalTabs })).said).toMatch(/^Vejo uma janela do terminal, com 2 abas/);
+    expect((await run({ acao: 'ver-terminais' }, { terminalTabs: async () => [] })).said).toBe('Não há terminal aberto.');
+  });
 });
 
 describe('desligar o computador', () => {
