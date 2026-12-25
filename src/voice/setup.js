@@ -141,13 +141,13 @@ export function extractZip(zipPath, destDir) {
         '-Command',
         `Expand-Archive -Path "${zipPath}" -DestinationPath "${destDir}" -Force`,
       ],
-      { stdio: 'inherit' }
+      { windowsHide: true, stdio: 'inherit' }
     );
     if (res.status !== 0) throw new Error('Expand-Archive falhou');
     return;
   }
 
-  const res = spawnSync('unzip', ['-o', zipPath, '-d', destDir], { stdio: 'inherit' });
+  const res = spawnSync('unzip', ['-o', zipPath, '-d', destDir], { windowsHide: true, stdio: 'inherit' });
   if (res.status !== 0) throw new Error('unzip falhou');
 }
 
@@ -416,6 +416,7 @@ async function setupPiper(opts = {}) {
       ];
 
       const res = spawnSync(deps.python.python.cmd, args, {
+        windowsHide: true,
         encoding: 'utf-8',
         timeout: 300000,
         stdio: ['ignore', 'pipe', 'pipe'],

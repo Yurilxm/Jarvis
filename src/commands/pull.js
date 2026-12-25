@@ -1,11 +1,27 @@
 import { isGitRepo } from '../git/status.js';
 import { getCurrentBranch, hasUncommittedChanges } from '../git/branch.js';
 import { confirm } from '@inquirer/prompts';
-import { execSync } from 'node:child_process';
-import { showLoading, info, success, warn, error, dim, blank, printBox, chalk } from '../ui.js';
+import { git } from '../git/run.js';
+import { pullAll, pullSummary } from '../workspace/pull-all.js';
+import { showLoading, spinner, info, success, warn, error, dim, blank, printBox, chalk } from '../ui.js';
 import { isVoiceRun } from '../utils/run-mode.js';
 
-export async function runPull() {
+const MARK = { atualizado: chalk.green('atualizado'), 'em-dia': chalk.green('em dia    '), pulado: chalk.yellow('pulado    '), falhou: chalk.red('falhou    ') };
+
+/** jarvis pull --todos: cada projeto só avança se não houver nada seu no caminho. */
+async function runPullAll() {
+  const spin = spinner('Atualizando todos os projetos...');
+  spin.start();
+  const results = await pullAll();
+  spin.stop();
+  printBox(results.map((r) => `${MARK[r.estado]}  ${chalk.bold(r.name.padEnd(24))} ${r.detalhe}`).join('\n') || 'Nenhum projeto.', { title: 'git pull em todos' });
+  info(`Resumo: ${pullSummary(results)}.`);
+  blank();
+  if (results.some((r) => r.estado === 'falhou')) process.exitCode = 1;
+}
+
+export async function runPull(args = []) {
+  if (args.includes('--todos')) return runPullAll();
   if (!isGitRepo()) {
     error('Este diretório não é um repositório Git.');
     process.exit(1);
@@ -35,7 +51,7 @@ export async function runPull() {
   });
 
   try {
-    const output = execSync('git pull', { encoding: 'utf-8', stdio: 'pipe' });
+    const output = git(['pull']);
     success('Repositório atualizado!');
     if (output.trim()) {
       dim(output.trim());

@@ -1,7 +1,8 @@
 import { isGitRepo, getGitStatus } from '../git/status.js';
 import { getSafeDiff } from '../git/diff.js';
 import { sanitizeDiff, filterSensitiveFiles } from '../commit/sanitize.js';
-import { buildProjectBrief } from '../ai/project-brief.js';
+import { buildProjectBrief, describeKinds } from '../ai/project-brief.js';
+import { readmeHints } from '../ai/project-prompts.js';
 import { runGit } from '../workspace/git-info.js';
 import { buildDocsPrompt, lostHeadings, unwrapDocument } from './promptBuilder.js';
 import { askAI } from '../ai/client.js';
@@ -77,7 +78,9 @@ export async function runDocsFlow(docType = 'readme') {
   if (docType === 'readme') {
     info('Lendo o projeto...');
     const brief = buildProjectBrief(process.cwd(), { maxChars: MAX_CONTEXT_CHARS, perFile: 7000, numbers: false });
-    projectContext = `Projeto: ${brief.name}\nArquivos de teste: ${brief.tests}\n\n## Regras do projeto\n${brief.guidelines || 'nenhuma'}\n\n## Arquivos\n${brief.tree}\n\n## Código principal\n${brief.code}`;
+    const hints = readmeHints(brief.kinds);
+    dim(`  Tipo: ${describeKinds(brief.kinds)}.`);
+    projectContext = `Projeto: ${brief.name}\nTipo: ${describeKinds(brief.kinds)}\n${hints ? `O README deste tipo de projeto costuma explicar, só quando o código mostra:\n${hints}\n` : ''}Arquivos de teste: ${brief.tests}\n\n## Regras do projeto\n${brief.guidelines || 'nenhuma'}\n\n## Arquivos\n${brief.tree}\n\n## Código principal\n${brief.code}`;
   }
 
   // Se o arquivo já existe, incluir conteúdo atual no prompt para atualização

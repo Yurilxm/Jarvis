@@ -39,7 +39,7 @@ function testPython(candidate) {
     const res = spawnSync(
       candidate.cmd,
       [...candidate.args, '--version'],
-      { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return res.status === 0;
   } catch {
@@ -55,7 +55,7 @@ function testVoskPackage(candidate) {
     const res = spawnSync(
       candidate.cmd,
       [...candidate.args, '-c', 'import vosk; print(vosk.__version__ if hasattr(vosk, "__version__") else "ok")'],
-      { encoding: 'utf-8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, encoding: 'utf-8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return res.status === 0;
   } catch {

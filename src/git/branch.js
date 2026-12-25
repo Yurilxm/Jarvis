@@ -6,7 +6,7 @@ import { git, assertBranchName } from './run.js';
  * @returns {string}
  */
 export function getCurrentBranch() {
-  return execSync('git branch --show-current', { encoding: 'utf-8' }).trim();
+  return execSync('git branch --show-current', { windowsHide: true, encoding: 'utf-8' }).trim();
 }
 
 /**
@@ -14,7 +14,7 @@ export function getCurrentBranch() {
  * @returns {string[]}
  */
 export function listBranches() {
-  const output = execSync('git branch', { encoding: 'utf-8' }).trim();
+  const output = execSync('git branch', { windowsHide: true, encoding: 'utf-8' }).trim();
   return output
     .split('\n')
     .map(line => line.replace(/^\*?\s+/, ''));
@@ -38,7 +38,7 @@ export function getPushRemote(branch) {
  * @returns {boolean}
  */
 export function hasUncommittedChanges() {
-  const output = execSync('git status --porcelain', { encoding: 'utf-8' }).trim();
+  const output = execSync('git status --porcelain', { windowsHide: true, encoding: 'utf-8' }).trim();
   return output.length > 0;
 }
 

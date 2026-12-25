@@ -23,6 +23,7 @@ function isGitRepoAt(cwd) {
 function getBranchAt(cwd) {
   try {
     return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+      windowsHide: true,
       cwd,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -47,7 +48,7 @@ export function getGitCommits(limit, cwd) {
     const out = execFileSync(
       'git',
       ['log', `-${limit}`, `--pretty=format:${format}`],
-      { cwd, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }
+      { windowsHide: true, cwd, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }
     );
 
     return out
@@ -84,6 +85,7 @@ export function getCommitFiles(hash, cwd) {
       'git',
       ['show', '--name-only', '--pretty=format:', hash],
       {
+        windowsHide: true,
         cwd,
         encoding: 'utf-8',
         maxBuffer: 5 * 1024 * 1024,

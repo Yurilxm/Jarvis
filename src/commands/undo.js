@@ -12,7 +12,7 @@ export async function runUndo() {
 
   let lastCommit;
   try {
-    lastCommit = execSync('git log -1 --oneline --no-decorate', { encoding: 'utf-8' }).trim();
+    lastCommit = execSync('git log -1 --oneline --no-decorate', { windowsHide: true, encoding: 'utf-8' }).trim();
   } catch {
     // sem commits
   }
@@ -51,7 +51,7 @@ export async function runUndo() {
   }
 
   try {
-    execSync('git reset --soft HEAD~1', { encoding: 'utf-8', stdio: 'inherit' });
+    execSync('git reset --soft HEAD~1', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
     success('Commit desfeito. As alterações estão no staged.');
     dim('Use jarvis commit para commitar novamente quando estiver pronto.');
   } catch (err) {

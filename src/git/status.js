@@ -7,7 +7,7 @@ import { git, assertBranchName } from './run.js';
  */
 export function isGitRepo() {
   try {
-    execSync('git rev-parse --is-inside-work-tree', { stdio: 'ignore' });
+    execSync('git rev-parse --is-inside-work-tree', { windowsHide: true, stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -91,7 +91,7 @@ export function parsePorcelainLine(rawLine) {
  * @returns {{ staged: string[], modified: string[], deleted: string[], untracked: string[] }}
  */
 export function getGitStatus() {
-  const output = execSync('git status --porcelain', { encoding: 'utf-8' }).replace(/\r?\n+$/, '');
+  const output = execSync('git status --porcelain', { windowsHide: true, encoding: 'utf-8' }).replace(/\r?\n+$/, '');
 
   const staged = [];
   const modified = [];

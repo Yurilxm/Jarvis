@@ -39,7 +39,7 @@ function getCommitDiff(hash) {
     const out = execFileSync(
       'git',
       ['show', hash, '--no-color', '--unified=2', '--format='],
-      { encoding: 'utf-8', maxBuffer: 5 * 1024 * 1024 }
+      { windowsHide: true, encoding: 'utf-8', maxBuffer: 5 * 1024 * 1024 }
     );
     return out;
   } catch {

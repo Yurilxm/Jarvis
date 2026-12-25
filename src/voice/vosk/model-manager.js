@@ -184,7 +184,7 @@ function extractZip(zipPath, destDir) {
 
   if (process.platform === 'win32') {
     // tar e nativo no Windows 10+ e extrai sem criar subpasta aninhada
-    const tar = spawnSync('tar', ['-xf', zipPath, '-C', destDir], { stdio: 'inherit' });
+    const tar = spawnSync('tar', ['-xf', zipPath, '-C', destDir], { windowsHide: true, stdio: 'inherit' });
     if (tar.status === 0) return;
 
     // Fallback: Expand-Archive
@@ -195,13 +195,13 @@ function extractZip(zipPath, destDir) {
         '-Command',
         `Expand-Archive -Path "${zipPath}" -DestinationPath "${destDir}" -Force`,
       ],
-      { stdio: 'inherit' }
+      { windowsHide: true, stdio: 'inherit' }
     );
     if (res.status !== 0) throw new Error('Extracao falhou (tar e Expand-Archive)');
     return;
   }
 
-  const res = spawnSync('unzip', ['-o', zipPath, '-d', destDir], { stdio: 'inherit' });
+  const res = spawnSync('unzip', ['-o', zipPath, '-d', destDir], { windowsHide: true, stdio: 'inherit' });
   if (res.status !== 0) throw new Error('unzip falhou');
 }
 

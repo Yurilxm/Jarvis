@@ -13,7 +13,7 @@ const CLOSE_WAIT_MS = 8000;
 export async function closeThunderbird({ running = thunderbirdRunning, waitMs = CLOSE_WAIT_MS } = {}) {
   if (handsOff()) return false;
   if (process.platform === 'win32') spawnSync('taskkill', ['/IM', 'thunderbird.exe'], { windowsHide: true, stdio: 'ignore' });
-  else spawnSync('pkill', ['-TERM', '-x', 'thunderbird'], { stdio: 'ignore' });
+  else spawnSync('pkill', ['-TERM', '-x', 'thunderbird'], { windowsHide: true, stdio: 'ignore' });
   const limit = Date.now() + waitMs;
   while (Date.now() < limit) {
     if (!running()) return true;

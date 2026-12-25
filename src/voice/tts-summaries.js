@@ -293,6 +293,8 @@ const SUMMARIES = {
   'email-clean': summarizeEmail,
   painel: () => 'Abri o painel.',
   workspace: (lines) => field(lines, /Resumo: (.+)/),
+  'auditoria-todos': (lines) => field(lines, /Resumo: (.+)/),
+  'pull-todos': (lines) => field(lines, /Resumo: (.+)/),
   auditoria: (lines) => field(lines, /Resumo: (.+)/),
   checkup: (lines) => field(lines, /Resumo: (.+)/),
   'voice-status': summarizeVoiceStatus,

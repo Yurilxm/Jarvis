@@ -88,6 +88,16 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 - Estado em `~/.jarvis-dev/`: `voice-state.json` (pausa), `voice-live.json` (atividade), `voice-control.json` (pedidos de `--cancelar` e `--parar`).
 - Teste a sessão com dependências falsas, como em `tests/voice/session.test.js`. Não grave o microfone real.
 
+### Conversa e análise de projetos
+
+- `src/voice/followup.js`: o fio da conversa. `noteRequest` guarda o último pedido e a resposta; `retryOf` ("pronto, permiti") só repete o que está em `SAFE`; `movedToPhone` refaz no celular. O assunto do celular fica em `phoneSubject` (`src/phone/requests.js`); parte nova das configurações entra em `SECTIONS` e em `TELAS` (`Aparelho.kt`).
+- Mensagem sai direto só com `sure` (`runChat`): a pessoa disse para quem e o quê, sem dúvida no nome. Marque `duvida: true` em todo pedido montado ou corrigido pelo Jarvis; vindo da IA, sempre pergunta.
+- `src/audit/`: `stack` (partes do projeto e a linguagem de cada uma), `tests`, `dependencies` (npm audit ou osv.dev: só nomes e versões), `repository`, `secrets`, `all`. Usa o ambiente do próprio projeto e não instala nada. O que não deu para verificar é "atenção", nunca "ok".
+- `src/ai/project-prompts.js`: pedidos de analyze, ux e check conforme `detectKinds`. Tipo novo entra em `CHECKLISTS`, `LABELS` e `ARCHITECTURE`.
+- Análise não escreve no projeto: em `cli.js`, comando que só lê entra em `onlyReads`.
+- Todo `spawn`/`execFile` leva `windowsHide: true`, senão pisca um terminal na tela (o painel roda sem um). `tests/auditoria-por-tipo.test.js` cobra.
+- `src/workspace/pull-all.js`: só `merge --ff-only`, e pula projeto com alteração da pessoa.
+
 ## Regras de segurança
 
 - Processo externo: `execFile`/`spawn` com array, nunca texto montado em shell. Nome de branch passa por `assertBranchName()`.

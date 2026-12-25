@@ -293,10 +293,12 @@ export async function runCommitFlow() {
   try {
     if (body) {
       execFileSync('git', ['commit', '-m', title, '-m', body], {
+        windowsHide: true,
         stdio: 'inherit',
       });
     } else {
       execFileSync('git', ['commit', '-m', title], {
+        windowsHide: true,
         stdio: 'inherit',
       });
     }
@@ -311,7 +313,7 @@ export async function runCommitFlow() {
 
   let commitHash = null;
   try {
-    commitHash = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim();
+    commitHash = execFileSync('git', ['rev-parse', 'HEAD'], { windowsHide: true, encoding: 'utf-8' }).trim();
   } catch {
     // ignore
   }
@@ -344,9 +346,10 @@ export async function runCommitFlow() {
     try {
       const pushRemote = getPushRemote(currentBranchAfterCommit);
       if (pushRemote) {
-        execFileSync('git', ['push'], { stdio: 'inherit' });
+        execFileSync('git', ['push'], { windowsHide: true, stdio: 'inherit' });
       } else {
         execFileSync('git', ['push', '--set-upstream', 'origin', currentBranchAfterCommit], {
+          windowsHide: true,
           stdio: 'inherit',
         });
       }
@@ -359,6 +362,7 @@ export async function runCommitFlow() {
       const remoteUrl = (() => {
         try {
           return execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+            windowsHide: true,
             encoding: 'utf-8',
           }).trim();
         } catch {

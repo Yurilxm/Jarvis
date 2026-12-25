@@ -100,6 +100,7 @@ export function startRecording(options) {
   }
 
   const child = spawn(recorderPath, args, {
+    windowsHide: true,
     stdio: ['ignore', 'ignore', 'pipe'],
   });
 

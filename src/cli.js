@@ -96,7 +96,9 @@ async function bootstrap() {
   // Só pula quando o próprio comando é `jarvis history sync` (que faz o sync
   // explícito e mostra o resultado) ou quando `--no-sync` é passado.
   const isHistorySync = command === 'history' && subcommand === 'sync';
-  if (!isHistorySync && command !== 'voz' && !isVoiceRun() && !process.argv.includes('--no-sync')) {
+  // Analisar um projeto não pode escrever nele
+  const onlyReads = /^(check|ux|analyze|review|auditoria|contexto|status|scan|workspace|projeto|pull)$/.test(command);
+  if (!isHistorySync && !onlyReads && command !== 'voz' && !isVoiceRun() && !process.argv.includes('--no-sync')) {
     try {
       const result = syncHistoryFromGit({ limit: 50 });
       if (result.added > 0) {
@@ -150,7 +152,7 @@ async function main() {
     await showLoading('Iniciando merge', { steps: ['Verificando branches', 'Preparando merge', 'Pronto'], durationMs: 700 });
     await runMergeFlow(subcommand || null, arg || null);
   }
-  else if (command === 'pull') await runPull();
+  else if (command === 'pull') await runPull(process.argv.slice(3));
   else if (command === 'update') await runUpdate();
   else if (command === 'status') {
     await showLoading('Lendo repositório', { steps: ['Checando git', 'Coletando status'], durationMs: 500 });
@@ -327,7 +329,7 @@ async function main() {
   else if (command === 'config') await runConfig(subcommand === 'credentials' ? 'credentials' : undefined);
   else if (command === 'analyze') await runAnalyze();
   else if (command === 'ux') await runUX();
-  else if (command === 'check') await runCheck({ noAi: process.argv.includes('--sem-ia') });
+  else if (command === 'check') await runCheck({ noAi: process.argv.includes('--sem-ia'), onlySecrets: process.argv.includes('--so-segredos') });
   else if (command === 'scan' || command === 'projects' || command === 'workspace') {
     const depthArg = [subcommand, arg].find((v) => v && /^\d+$/.test(v));
     await showLoading('Varrendo subpastas', {
@@ -351,7 +353,7 @@ async function main() {
     const { fileURLToPath } = await import('node:url');
     const pathMod = await import('node:path');
     const setupJs = pathMod.join(pathMod.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'postinstall.js');
-    spawnSync(process.execPath, [setupJs], { stdio: 'inherit' });
+    spawnSync(process.execPath, [setupJs], { windowsHide: true, stdio: 'inherit' });
   }
   else if (command === 'projects-manage') {
     printBanner();
@@ -372,6 +374,7 @@ function showHelpText() {
       ['jarvis init', 'Inicializa um repositório Git'],
       ['jarvis status', 'Mostra status do repositório'],
       ['jarvis pull', 'Atualiza a branch atual (git pull)'],
+      ['jarvis pull --todos', 'Atualiza todos os projetos; pula o que tiver alteração sua'],
       ['jarvis update', 'Atualiza o Jarvis (pull + npm install)'],
       ['jarvis config', 'Configura o .jarvis-dev.json do projeto'],
       ['jarvis today', 'Resumo do dia (issues, PRs, status)'],
@@ -443,6 +446,7 @@ function showHelpText() {
       ['jarvis email regras', 'Cria e confere suas regras de classificação'],
       ['jarvis email quarentena', 'Simula tirar o lixo antigo da entrada (--confirmar move, --desfazer devolve)'],
       ['jarvis email watch', 'Avisa quando chega e-mail importante'],
+      ['jarvis auditoria --todos', 'Confere todos os projetos, sem rodar os testes'],
       ['jarvis auditoria [projeto] [--corrigir]', 'Testa tudo: saúde do Jarvis, frases que falharam, testes e segurança'],
       ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],

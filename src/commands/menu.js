@@ -10,6 +10,8 @@ export const COMMAND_CATALOG = [
   { id: 'init', section: 'projeto', label: 'jarvis init', description: 'Inicializa um repositório Git nesta pasta.', keywords: ['git', 'novo'], argv: ['init'] },
   { id: 'status', section: 'projeto', label: 'jarvis status', description: 'Mostra branch e arquivos alterados.', keywords: ['git', 'arquivos'], argv: ['status'] },
   { id: 'pull', section: 'projeto', label: 'jarvis pull', description: 'Atualiza a branch atual (git pull).', keywords: ['git', 'remote'], argv: ['pull'] },
+  { id: 'pull-todos', section: 'projeto', label: 'jarvis pull --todos', description: 'Atualiza todos os projetos de uma vez.', keywords: ['git', 'todos', 'atualizar'], argv: ['pull', '--todos'] },
+  { id: 'auditoria-todos', section: 'projeto', label: 'jarvis auditoria --todos', description: 'Confere todos os projetos, sem rodar os testes.', keywords: ['seguranca', 'todos', 'verificar'], argv: ['auditoria', '--todos'] },
   { id: 'update', section: 'projeto', label: 'jarvis update', description: 'Atualiza o Jarvis (pull + npm install).', keywords: ['upgrade', 'npm'], argv: ['update'] },
   { id: 'config', section: 'projeto', label: 'jarvis config', description: 'Configura o .jarvis-dev.json do projeto.', keywords: ['jira', 'settings'], argv: ['config'] },
   { id: 'today', section: 'projeto', label: 'jarvis today', description: 'Resumo do dia (issues, PRs, status).', keywords: ['resumo', 'dia'], argv: ['today'] },

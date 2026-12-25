@@ -82,7 +82,7 @@ export async function updatePanel({ find = runningPanel, outdated = isOutdated, 
   if (!link || !outdated(link)) return false;
   const had = await count();
   if (had) await closeWindows();
-  await open({ flags: ['--porta', String(link.port)], openWindow: had ? openWindow : async () => true });
+  await open({ flags: ['--porta', String(link.port), ...(link.avisos ? ['--avisos'] : [])], openWindow: had ? openWindow : async () => true });
   return true;
 }
 

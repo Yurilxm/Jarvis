@@ -220,7 +220,7 @@ export async function runPainel(args) {
     if (err.code === 'EADDRINUSE') throw new Error(`A porta ${port} está em uso. Tente: jarvis painel --porta ${port + 1}`);
     throw err;
   }
-  writePanelLink(link);
+  writePanelLink({ ...link, avisos: Boolean(values.avisos) });
   try { refreshExtension(); } catch { /* o --status mostra o que falta */ }
   if (readVoiceConfig().fccAutoStart && usesFcc()) {
     startFcc().then((r) => r === 'iniciado' && success('fcc-server iniciado.'), (err) => warn(err.message));

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 function gitOutput(args) {
   try {
     return execFileSync('git', args, {
+      windowsHide: true,
       encoding: 'utf-8',
       maxBuffer: 10 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -136,6 +137,6 @@ export function stageFiles(files) {
   const chunkSize = 50;
   for (let i = 0; i < files.length; i += chunkSize) {
     const chunk = files.slice(i, i + chunkSize);
-    execFileSync('git', ['add', '--', ...chunk], { stdio: 'inherit' });
+    execFileSync('git', ['add', '--', ...chunk], { windowsHide: true, stdio: 'inherit' });
   }
 }

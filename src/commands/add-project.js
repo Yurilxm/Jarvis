@@ -32,6 +32,7 @@ export function resolveGitProjectRoot(dir) {
 
   try {
     const toplevel = execSync('git rev-parse --show-toplevel', {
+      windowsHide: true,
       cwd: absolute,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],

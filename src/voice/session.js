@@ -3,6 +3,7 @@ import { NoiseMeter, createWindower } from "./capture.js";
 import { rmsLevel } from "./wav.js";
 import { buildListSpeech } from "./handlers.js";
 import { normalize, stripWakeWord } from "./intentMatcher.js";
+import { soundsLikeBye } from "./followup.js";
 import { BargeInDetector, soundsLikeEcho } from "./barge-in.js";
 import { parseVoicePauseDuration, spokenDuration } from "./state.js";
 
@@ -416,6 +417,14 @@ export class VoiceSession {
           continue;
         }
       }
+
+      // O Whisper troca "isso" e "sim" por "tchau": com uma pergunta aberta, confere uma vez antes de ir embora
+      if (waiting && !this.saidBye && soundsLikeBye(heard.text)) {
+        this.saidBye = true;
+        pendingAction = await this._ask({ ...waiting, question: `Entendi tchau, mas ainda não respondi ao pedido. ${waiting.question}` });
+        continue;
+      }
+      this.saidBye = false;
 
       this.interrupted = false;
       const result = await this._execute(heard.text, confirmed, waiting?.match);

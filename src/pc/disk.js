@@ -28,7 +28,7 @@ export function folderSize(dir, { timeout = 60000 } = {}) {
   return new Promise((resolve) => {
     const done = (re, scale) => (_err, out) => resolve(Number(String(out ?? '').match(re)?.[1] ?? 0) * scale);
     if (process.platform === 'win32') execFile('robocopy.exe', [dir, path.join(os.tmpdir(), 'jarvis-medir'), '/L', '/S', '/XJ', '/BYTES', '/NFL', '/NDL', '/NJH', '/NC', '/NS', '/NP', '/R:0', '/W:0', '/MT:8'], { windowsHide: true, timeout, encoding: 'latin1' }, done(/^\s*Bytes\s*:\s*(\d+)/m, 1));
-    else execFile('du', ['-skx', dir], { timeout, encoding: 'utf-8' }, done(/^(\d+)/, 1024));
+    else execFile('du', ['-skx', dir], { windowsHide: true, timeout, encoding: 'utf-8' }, done(/^(\d+)/, 1024));
   });
 }
 

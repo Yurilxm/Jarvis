@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { JARVIS, runAudit } from '../audit.js';
+import { allSummary, auditAll } from '../audit/all.js';
 import { sanitizeDiff } from '../commit/sanitize.js';
 import { clearFailures } from '../voice/failures.js';
 import { saveRequest } from '../workspace/agent-request.js';
@@ -10,11 +11,24 @@ import { printBanner, printBox, spinner, info, success, dim, blank, chalk, muted
 const MARK = { erro: chalk.red('erro   '), atencao: chalk.yellow('atenção'), info: chalk.cyan('info   '), ok: chalk.green('ok     ') };
 const GOAL = 'Corrija os problemas desta auditoria, do mais grave para o menos. Para cada um: reproduza, escreva um teste que falha por causa dele, corrija e rode os testes de novo. Não apague nem afrouxe testes para passar.';
 
+/** jarvis auditoria --todos: um resumo por projeto, sem rodar os testes. */
+async function auditEverything() {
+  const spin = spinner('Conferindo todos os projetos, sem rodar os testes...');
+  spin.start();
+  const results = await auditAll({ onDone: (n, total) => { spin.text = `Conferindo os projetos: ${n} de ${total}...`; } });
+  spin.stop();
+  printBox(results.map((r) => `${chalk.bold(r.name)}\n${r.itens.map((i) => `  ${MARK[i.nivel]}  ${i.titulo}`).join('\n') || `  ${MARK.ok}  nada a corrigir`}`).join('\n'), { title: 'todos os projetos' });
+  info(`Resumo: ${allSummary(results)}`);
+  dim('  Para ver um por inteiro, com os testes: jarvis auditoria <projeto>');
+  blank();
+}
+
 /** jarvis auditoria [projeto] [--rapida] [--corrigir] [--limpar] */
 export async function runAuditoria(args) {
   printBanner();
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { rapida: { type: 'boolean' }, corrigir: { type: 'boolean' }, limpar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { rapida: { type: 'boolean' }, corrigir: { type: 'boolean' }, limpar: { type: 'boolean' }, todos: { type: 'boolean' }, 'no-sync': { type: 'boolean' } } });
   if (values.limpar) { clearFailures(); return success('Esqueci as frases com problema.'); }
+  if (values.todos) return auditEverything();
   let project = { name: 'jarvis', path: JARVIS };
   if (positionals.length && positionals.join(' ').toLowerCase() !== 'jarvis') {
     const found = findProject(positionals.join(' '), listWorkspace());

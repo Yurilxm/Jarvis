@@ -106,13 +106,13 @@ export async function runRelease() {
   let hasChanges = pkgChanged || readmeChanged;
   if (hasChanges) {
     try {
-      execSync('git add package.json README.md', { encoding: 'utf-8', stdio: 'pipe' });
+      execSync('git add package.json README.md', { windowsHide: true, encoding: 'utf-8', stdio: 'pipe' });
     } catch {
       // se git add falhar, mantem flag original
     }
     try {
       // retorna 0 se NADA staged, 1 se algo staged
-      execSync('git diff --cached --quiet package.json README.md', { stdio: 'pipe' });
+      execSync('git diff --cached --quiet package.json README.md', { windowsHide: true, stdio: 'pipe' });
       hasChanges = false;
     } catch {
       hasChanges = true;
@@ -121,7 +121,7 @@ export async function runRelease() {
 
   if (hasChanges) {
     try {
-      execSync(`git commit -m "chore: bump version to ${tagName}"`, { encoding: 'utf-8', stdio: 'inherit' });
+      execSync(`git commit -m "chore: bump version to ${tagName}"`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
       success('Commit criado.');
     } catch (err) {
       error(`Erro ao criar commit: ${err.message}`);
@@ -132,7 +132,7 @@ export async function runRelease() {
   }
 
   try {
-    execSync(`git tag ${tagName}`, { encoding: 'utf-8', stdio: 'inherit' });
+    execSync(`git tag ${tagName}`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
     success(`Tag ${tagName} criada.`);
   } catch (err) {
     error(`Erro ao criar tag: ${err.message}`);
@@ -146,8 +146,8 @@ export async function runRelease() {
 
   if (shouldPush) {
     try {
-      execSync('git push', { encoding: 'utf-8', stdio: 'inherit' });
-      execSync(`git push origin ${tagName}`, { encoding: 'utf-8', stdio: 'inherit' });
+      execSync('git push', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
+      execSync(`git push origin ${tagName}`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
       success('Push realizado com sucesso!');
 
       // Inicia o merge dev → main e volta para dev

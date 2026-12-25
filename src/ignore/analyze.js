@@ -16,6 +16,7 @@ export function collectProjectPaths(cwd = process.cwd(), limit = 250) {
   if (isGitRepo()) {
     try {
       const tracked = execFileSync('git', ['ls-files'], {
+        windowsHide: true,
         cwd,
         encoding: 'utf-8',
         maxBuffer: 5 * 1024 * 1024,
@@ -23,7 +24,7 @@ export function collectProjectPaths(cwd = process.cwd(), limit = 250) {
       const others = execFileSync(
         'git',
         ['ls-files', '--others', '--exclude-standard'],
-        { cwd, encoding: 'utf-8', maxBuffer: 5 * 1024 * 1024 }
+        { windowsHide: true, cwd, encoding: 'utf-8', maxBuffer: 5 * 1024 * 1024 }
       );
 
       const paths = `${tracked}\n${others}`

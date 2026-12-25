@@ -3,13 +3,15 @@ import { soundKey } from '../workspace/mention.js';
 import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
 import { FAMILY, nickOf, rememberNick, shownNick, spelled, teachRequest } from './contacts.js';
+import { readRuntimeVoiceConfig } from '../voice/config.js';
 import { noteFailure } from '../voice/failures.js';
 import { MINUTE, spokenHour, when } from './reminders.js';
 import { cancelScheduled, changeScheduled, listScheduled, schedule } from './scheduled-messages.js';
 
 /**
  * Mensagem e ligação no WhatsApp e no Discord do computador. Nome e texto não
- * vão para a IA. Enviar e ligar sempre perguntam, com o nome achado e o texto.
+ * vão para a IA. O recado sai direto só quando a própria pessoa disse para quem e
+ * o quê, sem dúvida no nome; ligação, imagem, hora marcada e o resto perguntam.
  */
 const NAMES = { whatsapp: 'WhatsApp', discord: 'Discord' };
 const APP = /(?<!\p{L})(?:whats\s?app|whats|wpp|zap(?:\s?zap)?|discord)(?!\p{L})/iu;
@@ -40,6 +42,8 @@ const TEXT = [
   // "Manda lá pra ela um tudo bem com você? Tô aqui"
   re('(?:mand|envi)\\p{L}*\\s+(?:l[áa] |a[íi] )?(?:para|pra|pro) (?:ele|ela|mim)\\s+(?!(?:uma? )?(?:mensagem|msg|recado)|(?:para|pra|pro|no|na|que|l[áa]|a[íi]|por|agora)(?!\\p{L}))(.+)$'),
 ];
+// "Agora manda lá pra ele. Você é um bundão."
+TEXT.splice(-1, 0, re('(?:mand|envi)\\p{L}*\\s+(?:l[áa] |a[íi] )?(?:para|pra|pro) (?:ele|ela)\\s*[.:;!]\\s+(.+)$'));
 export const PANEL_IMAGE = /\b(on ?-?board|onibord|dashboard|painel|interface|jarvis)\b/;
 const CALL = /\b(lig(a|ar|ue|ando)|telefon\w+|chamada|ligacao|video ?chamada|call)\b/;
 const WRITES = /\b(mensagem|msg|recado|escrev\w*|escrit\w*|mand\w*|envi\w*|diz|dizendo|fala|falando|avisa\w*|respond\w*|pergunt\w*|coloc\w*|digit\w*|bot[ae]\w*)\b/;
@@ -51,6 +55,10 @@ let recent = { at: 0 };
 /** O recado pedido por último, enviado ou não. */
 let draft = null;
 const RECENT_MS = 10 * 60 * 1000;
+/** O mesmo recado para a mesma pessoa logo em seguida costuma ser eco ou engano. */
+const REPEAT_MS = 2 * 60 * 1000;
+/** Quem prefere sempre confirmar põe "confirmarMensagens": true no voice.json. */
+const asksBeforeSending = () => { try { return readRuntimeVoiceConfig().confirmarMensagens === true; } catch { return false; } };
 /** O último envio pedido, confirmado ou não: "você não enviou" fala dele. */
 let last = null;
 export const forgetChat = () => { waiting = null; recent = { at: 0 }; draft = null; last = null; };
@@ -101,7 +109,7 @@ export function chatRequest(text, now = Date.now()) {
     // Não achou da primeira vez: a frase seguinte pode ser só o nome certo, ou já outro assunto
     const other = denovo && (/^(que|qual|quais|quem|quant\w+|quando|como|onde)\b/.test(t) || !/\bnome\b|\bsalv[oa]\b|^(e|eh) /.test(t) && (t.split(' ').length > 3 || APP.test(said) || CALL.test(t) || WRITES.test(t) || matchIntent(said).intent || pcRequest(said)));
     if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*)\b|^para$/.test(t)) return { acao: 'desistir', app: pedido.app };
-    if (falta === 'texto') return { ...pedido, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };
+    if (falta === 'texto') return { ...pedido, duvida: true, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };
     if (falta === 'nome' && !other && !said.match(POINTED)) {
       const nome = tidy(spelled(said)).replace(/\s+(?:é|eh|e) (?:[oa] )?(?:nome d[eo] )?(?:meu )?(?:pr[óo]prio )?contato$/iu, '').replace(/^(?:[oa] )?(?:meu )?contato (?:é|eh|e|chama|se chama)\s+/iu, '').replace(/^(?:(?:o )?nome (?:d[eo]l[ea] |d[eo] contato )?(?:[ée]|est[áa])\s+)/iu, '').replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
       if (nome && !EXCLAIM.test(normalize(nome)) && nome.split(' ').length <= 4 && !NOT_PERSON.test(normalize(nome))) return { ...pedido, nome };
@@ -141,6 +149,10 @@ export function chatRequest(text, now = Date.now()) {
   if (known !== recent && draft && now - draft.at < RECENT_MS) known.texto ??= draft.texto;
   const pointed = said.match(POINTED)?.[1]?.trim();
   if (!nome && pronoun && (pointed || known.nome) && (WRITES.test(t) || CALL.test(t))) nome = pointed ?? known.nome;
+  // "Tem como você mandar que ele é um bundão?", logo depois de falar dele
+  const told = !nome && !pronoun && known.nome && now - known.at < 3 * 60 * 1000 && !APP.test(said) && !/\bme mand/.test(t) ? said.match(/(?<!\p{L})(?:mand|envi)\p{L}*\s+(?:l[áa] |a[íi] )?(?:dizendo |falando )?que\s+(.{3,300}?)[?.!]*$/iu)?.[1] : null;
+  // Quem recebe é a mesma pessoa: "ele é" vira "você é". Como mexe no texto, pergunta antes
+  if (told) return { acao: 'enviar', app: known.app ?? 'whatsapp', nome: known.nome, texto: tidy(told.replace(/^(?:ele|ela)\s+(?=(?:é|est[áa]|foi|tem|vai|precisa|pode)(?!\p{L}))/iu, 'você ')).replace(/^./u, (c) => c.toUpperCase()), duvida: true };
   // "Manda só um oi", logo depois de falar da Marisa
   if (!nome && orders && GREETS.test(said) && !IMAGE.test(t) && !/\b(mim|eu)\b/.test(t) && known.nome && now - known.at < 3 * 60 * 1000 && !/\b(alguem|pessoa)\b/.test(t)) nome = known.nome;
   if (!nome && app && IMAGE.test(t) && WRITES.test(t)) return { acao: 'imagem', app, imagem: picture(t) };
@@ -282,8 +294,9 @@ const PROBLEM = {
 };
 
 /** @returns {Promise<{ fala: string }|{ pergunta: string, pedido: object }>} */
-export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now } = {}) {
+export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now, fromAI = false, direct = false, asks = asksBeforeSending() } = {}) {
   let app = NAMES[r.app];
+  const saidName = r.nome;
   waiting = null;
   if (r.acao === 'desistir') return { fala: 'Tudo bem, não enviei nada.' };
   if (r.acao === 'aprender') {
@@ -343,6 +356,8 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   if (!confirmed) {
     let { nome } = r;
     let unico = false;
+    const knownNick = Boolean(r.apelido || nickOf(saidName ?? ''));
+    const justSpoke = recent.nome && now() - recent.at < RECENT_MS && normalize(recent.nome) === normalize(nome);
     if (!r.certo) {
       let res = await drive(r.app, { op: 'buscar', nome, termos: [nome] });
       if (res.estado !== 'ok') return failed(res);
@@ -388,7 +403,11 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     if (r.acao === 'enviar') {
       // Mesmo que a resposta seja "não", a próxima fala pode continuar daqui: "manda só um oi pra ela"
       recent = { at: now(), app: r.app, nome };
+      const repeated = last?.enviado && now() - last.at < REPEAT_MS && last.pedido.nome === nome && last.pedido.texto === r.texto;
       last = { at: now(), pedido, enviado: false };
+      // Pediu com todas as letras, para alguém sem dúvida: manda. Na dúvida, pergunta
+      const sure = r.dito && !r.duvida && !fromAI && !asks && !repeated && (r.certo || knownNick || justSpoke || normalize(nome) === normalize(saidName));
+      if (sure) return { ...(await runChat(pedido, { confirmed: true, direct: true, drive, capture, windows, now })) };
       return { pergunta: `Envio para ${nome}, no ${app}: “${r.texto}”?`, pedido };
     }
     r = pedido;
@@ -408,7 +427,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) last = { at: now(), em: now(), pedido: r, enviado: true };
   if (res.estado !== 'ok') return failed(res);
   if (r.acao === 'abrir') return { fala: `Abri a conversa com ${r.nome} no ${app}.` };
-  if (r.acao === 'enviar') return { fala: `Enviei para ${r.nome}.` };
+  if (r.acao === 'enviar') return { fala: direct ? `Enviei para ${r.nome}: “${r.texto}”.` : `Enviei para ${r.nome}.` };
   if (r.acao === 'imagem') return { fala: `Enviei a imagem para ${r.nome}.` };
   return { fala: `Chamando ${r.nome}.` };
 }

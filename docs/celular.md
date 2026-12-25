@@ -118,6 +118,10 @@ Em **Ver a tela**, toque em **TV**. Funciona com TV Box Android que aceite depur
 
 Com isso ligado, outros aparelhos do seu Wi-Fi podem pedir para controlar a TV Box. Só aceite o pedido que você fez.
 
+## Configurações do celular
+
+"Abre as configurações de som do meu celular" vai direto à parte certa: tela, som, Wi-Fi, Bluetooth, bateria, aplicativos, notificações, armazenamento, localização, segurança, acessibilidade, data, idioma e sobre o telefone. Logo depois de falar do celular, basta "abre as configurações nessa parte" ou "entra na opção tela". O Jarvis abre a tela, mas não toca nos botões dela. Vale da versão 1.8.0 em diante.
+
 ## Notificações e tempo de tela
 
 Em **Ajustes**, toque em **Ver notificações** e em **Mudar o tempo de tela** e permita no Android. O Jarvis diz quantas notificações há e de quem, sem ler o texto. Ele acende a tela, mas desbloquear continua só com a sua digital ou senha.

@@ -39,6 +39,9 @@ describe('painel', () => {
     await updatePanel({ ...deps, count: async () => 0 });
     expect(open.mock.calls[1][0].openWindow).not.toBe('janela');
     expect(await updatePanel({ ...deps, outdated: () => false })).toBe(false);
+    let flags;
+    await updatePanel({ ...deps, count: async () => 0, find: async () => ({ port: 1, avisos: true }), open: async (o) => { flags = o.flags; } });
+    expect(flags).toEqual(['--porta', '1', '--avisos']); // os avisos continuam depois de atualizar
     expect(open).toHaveBeenCalledTimes(2);
   });
   test('o pedido de atualizar exige entrar e espera o que está em andamento', async () => {

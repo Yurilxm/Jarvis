@@ -101,8 +101,8 @@ export async function setupProfile() {
   if (!name) {
     info('Tentando usar a configuração do Git...');
     try {
-      const gitName = execSync('git config user.name', { encoding: 'utf-8' }).trim();
-      const gitEmail = execSync('git config user.email', { encoding: 'utf-8' }).trim();
+      const gitName = execSync('git config user.name', { windowsHide: true, encoding: 'utf-8' }).trim();
+      const gitEmail = execSync('git config user.email', { windowsHide: true, encoding: 'utf-8' }).trim();
 
       if (gitName) {
         blank();

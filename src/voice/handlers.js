@@ -33,7 +33,8 @@ import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
 import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
 import { newProjectRequest } from "../workspace/new-project.js";
-import { findMention } from "../workspace/mention.js";
+import { findAnywhere, findMention } from "../workspace/mention.js";
+import { movedToPhone, noteRequest, retryOf, saidTurnOff } from "./followup.js";
 import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
 import { interpretWithAI, isAssistantEnabled, needsConfirmation, NO_ACTION, NOT_LINKED, rememberTurn } from "./assistant.js";
@@ -354,10 +355,10 @@ export async function executeIntent(match, opts = {}) {
     try {
       const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), fromAI: Boolean(opts.fromAI), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, onOutput: opts.onOutput, fromKeyboard: opts.fromKeyboard, deps: opts.local });
       if (match.local.tipo === "projeto-novo") projectsCache.at = 0;
-      return { ...result, intent, ...(result.match ? { match: { ...result.match, intent } } : {}) };
+      return { ...result, intent, tipo: match.local.tipo, ...(result.match ? { match: { ...result.match, intent } } : {}) };
     } catch (err) {
       await speak(err.message);
-      return { action: "error", intent };
+      return { action: "error", intent, tipo: match.local.tipo };
     }
   }
   if (argv[0] === "__web__") {
@@ -522,6 +523,27 @@ function asksPhone(text) {
   return /\b(celular|telefone|smartphone)\b/.test(t) && /\b(codigo|conect\w*|pare(ar|ia|amento)|emparelh\w*|vincul\w*)\b/.test(t) && !/\b(nao|desconect\w*|projeto|emails?)\b/.test(t);
 }
 
+const POINTS_PROJECT = /\b(nele|nela|dele|dela|n?esse projeto|n?este projeto|desse projeto|deste projeto|nesse mesmo|no mesmo projeto)\b/;
+const ON_PROJECT = /^(auditoria|check|analyze|ux|review|review-project|context|status|history|project-readme|project-detail|docs)/;
+const ASKS_OTHERS = /\b(outr[oa]s?|qualquer|algum|alguns|meus) (dos (meus )?)?projetos?\b/;
+const WHICH_MS = 60 * 1000;
+let which = { at: 0 };
+
+/** "Você pode fazer auditoria de outros projetos?": responde, pergunta qual, e o nome dito em seguida roda. */
+async function whichProject(text, match, speak, projects) {
+  const waiting = Date.now() - which.at < WHICH_MS ? which.match : null;
+  which = { at: 0 };
+  if (waiting && tokenize(text).length <= 7) {
+    const named = findMention(`no projeto ${stripWakeWord(text).replace(/^\s*(?:(?:o|a|do|no|da|na|pode ser|quero|faz|é|e|eh)\s+)+/iu, "")}`, projects).project ?? findAnywhere(text, projects);
+    if (named) return inProject(waiting, named);
+  }
+  if (!ON_PROJECT.test(match.intent ?? "") || !ASKS_OTHERS.test(normalize(text)) || /\btodos\b/.test(normalize(text))) return null;
+  which = { at: Date.now(), match };
+  const some = projects.filter((p) => !/^jarvis$/i.test(p.name)).slice(0, 3).map((p) => p.name.replace(/[_-]+/g, " "));
+  await speak(`Consigo, em qualquer um dos seus projetos. Em qual?${some.length ? ` Por exemplo: ${some.join(", ")}.` : ""} Ou diga: todos os projetos.`);
+  return { asked: true };
+}
+
 const LONG = 12;
 const JIRA_WORDS = /\b(taref\w+|tasks?|jira|issues?|tickets?|cards?|chamados?|sprint|pendenc\w+|pendentes?|(para|a|que) fazer|andamento|atribuid\w+|backlog)\b/;
 /** A IA leu "tudo que eu já trabalhei" numa frase sobre arquivos e escolheu as tarefas. */
@@ -576,8 +598,18 @@ async function runSteps(steps, opts) {
   return result;
 }
 
+/** Anota o que foi falado neste pedido. */
+function followed(opts) {
+  const spoke = [];
+  const speak = opts.speak || speakAndWait;
+  return { ...opts, spoke, speak: (t, o) => { spoke.push(String(t)); return speak(t, o); } };
+}
+
 export async function handleText(text, opts = {}) {
-  const result = await route(text, opts);
+  const { spoke, ...flow } = followed(opts);
+  const result = await route(text, flow);
+  // O fio da conversa: serve para "pronto, permiti" e "tenta de novo" repetirem o pedido certo
+  if (!opts.single && !opts.fromAI && !opts.confirmed && result.intent && !/^(ai-answer|cancel|presence|quiet)$/.test(result.intent)) noteRequest({ texto: result.refeito ?? text, intent: result.intent, tipo: result.tipo, resposta: spoke.join(' ') });
   // Só o que a pessoa disse por inteiro: nem o "sim", nem passos, nem sugestões da IA
   if (!opts.single && !opts.fromAI && !opts.confirmed && !opts.mailRequest) watchPhrase(text, result.action);
   return result;
@@ -595,8 +627,14 @@ async function route(text, opts) {
   if (event) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: event } }, opts);
   const fixed = opts.pending?.local?.tipo === "conversa" ? chatCorrection(text, opts.pending.local.pedido) : null;
   if (fixed?.mesmo) return { action: "confirm", question: opts.pending.pergunta, match: opts.pending };
-  if (fixed) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: fixed.pedido } }, opts);
+  // Corrigiu o que ia ser enviado: confere de novo antes de mandar
+  if (fixed) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: { ...fixed.pedido, duvida: true } } }, opts);
   if (opts.pending) text = afterNo(text) ?? text;
+  if (!opts.single && !opts.fromAI && !dictating()) {
+    const again = movedToPhone(text, opts.pending) ?? retryOf(text);
+    if (again) return { ...(await route(again, { ...opts, pending: undefined, single: true })), refeito: again };
+    if (saidTurnOff(text)) return { action: "cancel", intent: "cancel" };
+  }
   // No ditado, o que se fala é texto: não é comando nem vai para a IA
   if (dictating() && !opts.fromKeyboard) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };
@@ -629,6 +667,17 @@ async function route(text, opts) {
   const said = text;
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
+  // "Agora faz o check nele": o projeto de que se falou por último
+  const about = !project && Date.now() - topic.at < TOPIC_MS ? topic.project : undefined;
+  if (about && POINTS_PROJECT.test(normalize(text))) {
+    const again = matchIntent(normalize(text).replace(POINTS_PROJECT, " ").replace(/\s+/g, " ").trim(), { projectKey });
+    if (ON_PROJECT.test(again.intent ?? "")) return executeIntent(inProject(again, about), opts);
+  }
+  if (!project && !opts.fromAI) {
+    const which = await whichProject(text, match, speak, opts.projects ?? workspaceProjects());
+    if (which?.asked) return { action: "done", intent: "which-project" };
+    if (which) { topic = { at: Date.now(), project: which.project }; return executeIntent(which, opts); }
+  }
   const explained = fresh ? null : explainCommands(text);
   const extension = explained || fresh ? null : extensionRequest(text);
   const phone = explained || extension || fresh ? false : asksPhone(said);

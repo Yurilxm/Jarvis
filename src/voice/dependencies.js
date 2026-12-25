@@ -14,6 +14,7 @@ export function findInPath(name) {
   const cmd = isWin ? 'where' : 'which';
   try {
     const out = execFileSync(cmd, [name], {
+      windowsHide: true,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'], // silencia stderr do `where`
     }).trim();
@@ -212,7 +213,7 @@ export function listAudioDevices(ffmpegPath) {
     const res = spawnSync(
       ffmpegPath,
       ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'],
-      { encoding: 'utf-8', timeout: 15000 }
+      { windowsHide: true, encoding: 'utf-8', timeout: 15000 }
     );
 
     const output = `${res.stdout || ''}\n${res.stderr || ''}`;

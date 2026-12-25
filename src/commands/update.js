@@ -38,7 +38,7 @@ export async function runUpdate() {
     });
 
     try {
-      execSync('git pull', { encoding: 'utf-8', stdio: 'inherit' });
+      execSync('git pull', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
     } catch (err) {
       error(`Falha no git pull: ${err.stderr?.trim() || err.message}`);
       process.exit(1);
@@ -51,7 +51,7 @@ export async function runUpdate() {
   });
 
   try {
-    execSync('npm install', { encoding: 'utf-8', stdio: 'inherit' });
+    execSync('npm install', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
     success('Jarvis atualizado com sucesso!');
     blank();
     printBox(

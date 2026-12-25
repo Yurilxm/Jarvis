@@ -59,7 +59,7 @@ export async function runMergeFlow(sourceArg = null, targetArg = null) {
           switchBranch(source);
         }
         info(`Executando push da branch '${source}'...`);
-        execSync('git push', { encoding: 'utf-8', stdio: 'inherit' });
+        execSync('git push', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
         if (originalBranch !== source) {
           switchBranch(originalBranch);
         }
@@ -149,7 +149,7 @@ export async function runMergeFlow(sourceArg = null, targetArg = null) {
   if (shouldPush) {
     info(`Executando push da branch '${target}'...`);
     try {
-      execSync('git push', { encoding: 'utf-8', stdio: 'inherit' });
+      execSync('git push', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
       success('Push realizado com sucesso!');
     } catch (err) {
       error(`Erro ao executar push: ${err.message}`);

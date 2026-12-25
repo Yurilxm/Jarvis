@@ -95,6 +95,8 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
+- Analisar um projeto não grava nada nele
+- Nenhum comando em segundo plano abre janela na sua tela
 - Proteção da branch `main`
 - Nenhum merge ou push é realizado automaticamente sem autorização
 - Dados sensíveis são sanitizados antes de serem enviados à IA
@@ -104,9 +106,10 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 - Nenhum ID de usuário, projeto ou configuração específica fica hardcoded no código
 
 ### Análise de projeto com IA
+- Reconhece o tipo do projeto e adapta a análise: Django, API, robô em Python, dados, programa de computador, React, React Native, Android, Node.js, Docker, Go, Java, PHP, .NET, Rust e banco de dados
 - Analisa a arquitetura completa do projeto (`jarvis analyze`)
-- Revisa usabilidade e acessibilidade do frontend (`jarvis ux`)
-- Verifica vulnerabilidades em dependências e segredos expostos (`jarvis check`)
+- Revisa usabilidade e acessibilidade das telas (`jarvis ux`); sem telas, avalia o uso pelo terminal, pela API e pelas mensagens
+- Verifica dependências de Node, Python, PHP, Go e Rust, segredos expostos, o que não devia estar no Git e a configuração do Django (`jarvis check`)
 - Scanner de segredos integrado (`secretlint`) com explicação dos achados por IA
 
 ### Interface
@@ -414,6 +417,7 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 | `jarvis init` | Inicializa um repositório Git |
 | `jarvis status` | Mostra o status do repositório |
 | `jarvis pull` | Atualiza a branch atual usando `git pull` |
+| `jarvis pull --todos` | Atualiza todos os projetos. Só avança quando não há nada seu no caminho; o resto ele pula e diz o motivo |
 | `jarvis update` | Atualiza o Jarvis usando `git pull` e `npm install` |
 | `jarvis config` | Configura projeto e preferências (menu, workspace, abertura de pasta) |
 | `jarvis config credentials` | Abre diretamente a configuração das credenciais pessoais (`.env`) |
@@ -454,8 +458,8 @@ Rode `jarvis` sem argumentos para o menu (ou a lista de comandos, conforme a pre
 
 A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do que costuma dar errado na stack (Django, Expo, Android, Node, web) e o número real das linhas. Cada problema precisa de `arquivo:linha` e de uma situação concreta; o que não coube é listado. O changelog usa os commits desde a última versão.
 | `jarvis analyze` | Analisa arquitetura do projeto (somente leitura) |
-| `jarvis ux` | Analisa usabilidade do frontend (somente leitura) |
-| `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
+| `jarvis ux` | Analisa a experiência de uso, com ou sem telas (somente leitura) |
+| `jarvis check` | Verifica dependências, segredos no código, Git e configuração. `--sem-ia` não envia os achados à IA |
 | `jarvis agenda [amanha\|semana\|conectar\|desconectar]` | Compromissos do Google Agenda |
 | `jarvis rotina [nome\|criar\|apagar]` | Vários pedidos com um nome |
 | `jarvis tv [procurar\|usar\|ligar\|desligar]` | Controla a TV ou a TV Box da rede de casa |
@@ -628,6 +632,7 @@ Excluir é mandar para a lixeira da conta: o Jarvis nunca apaga de vez. O Yahoo 
 | Comando | Descrição |
 | :--- | :--- |
 | `jarvis auditoria [projeto]` | Testa de verdade: saúde do Jarvis, frases que falharam, testes e segurança. `--rapida` pula os testes |
+| `jarvis auditoria --todos` | Confere todos os projetos e mostra primeiro os que mais precisam de atenção, sem rodar os testes |
 | `jarvis auditoria --corrigir` | Abre o agente com o que foi achado: ele planeja, cria testes e só altera com a sua aprovação |
 | `jarvis checkup` | O que merece atenção hoje: e-mail, Jira, Git e GitHub |
 | `jarvis checkup --notificar` | Também mostra uma notificação do Windows |
@@ -697,6 +702,21 @@ Por voz, no painel ou pelo celular:
 - **Computador:** "bloqueia o computador", "minimiza tudo". Desligar e reiniciar perguntam antes e dão um minuto: "cancela o desligamento".
 
 ### Falar com naturalidade
+
+**O assunto continua.** Depois de pedir algo no celular, "abre as configurações nessa parte" e "entra na opção tela" seguem no celular. Depois de falar de um projeto, "agora faz o check nele" vale para ele.
+
+| Você diz | O que acontece |
+|---|---|
+| "Pronto, permiti. Vê agora" | Repete o pedido que esperava a permissão |
+| "Tenta de novo" | Repete a última consulta. Mensagem e exclusão nunca se repetem assim |
+| "Isso, no meu celular" | Refaz o pedido no celular, e não no computador |
+| "Você pode fazer auditoria de outros projetos?" | Responde e pergunta qual; diga só o nome |
+| "Faz o git pull em todos os projetos" | Atualiza cada um, sem mexer no que é seu |
+| "Abre o painel", "a interface", "o onboarding", "o assistente pessoal", "abrir Jarvis" | Abre o painel |
+
+**Mensagens sem confirmação à toa.** "Manda pro meu irmão que eu cheguei" envia na hora e conta o que mandou. O Jarvis ainda pergunta quando o nome é parecido com outro, quando o recado foi dito em outra frase, quando é repetição ou ideia da IA, e sempre em ligação, imagem e hora marcada. Para confirmar tudo, ponha `"confirmarMensagens": true` no `voice.json`.
+
+Se ele ouvir "tchau" com uma pergunta em aberto, confere antes de encerrar. "Desligar" encerra a conversa.
 
 | Diga | O que acontece |
 |---|---|

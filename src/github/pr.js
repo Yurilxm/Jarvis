@@ -7,7 +7,7 @@ import { execSync } from 'node:child_process';
  */
 export function getRepoInfo() {
   try {
-    const remote = execSync('git remote get-url origin', { encoding: 'utf-8' }).trim();
+    const remote = execSync('git remote get-url origin', { windowsHide: true, encoding: 'utf-8' }).trim();
     // Suporta HTTPS: https://github.com/owner/repo.git
     // E SSH: git@github.com:owner/repo.git
     const match = remote.match(/github\.com[/:](.+?)\/(.+?)(?:\.git)?$/);

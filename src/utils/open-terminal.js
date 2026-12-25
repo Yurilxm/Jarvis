@@ -13,7 +13,7 @@ function isWindows() {
 export function hasWindowsTerminal() {
   if (!isWindows()) return false;
   try {
-    execFileSync('where.exe', ['wt'], { stdio: 'ignore' });
+    execFileSync('where.exe', ['wt'], { windowsHide: true, stdio: 'ignore' });
     return true;
   } catch {
     return false;

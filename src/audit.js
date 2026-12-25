@@ -4,6 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataPath } from './config/paths.js';
 import { listFailures } from './voice/failures.js';
+import { continuesTalk } from './voice/followup.js';
+import { knownVulnerabilities, listPackages, SEVERITY_PT } from './audit/dependencies.js';
+import { checkDjango, checkRepository } from './audit/repository.js';
+import { KIND_LABEL, projectParts, projectPython } from './audit/stack.js';
+import { testPart } from './audit/tests.js';
 
 /**
  * Auditoria: testa de verdade em vez de opinar. Saúde do Jarvis, frases que
@@ -24,8 +29,8 @@ export function cleanEnv(env = process.env, file = dataPath('.env')) {
 }
 
 /** Guarda a saída mesmo quando o programa termina com erro: é nela que está o motivo. */
-const run = (file, args, { cwd, timeout = TEST_MS } = {}) => new Promise((resolve) => {
-  execFile(file, args, { cwd, timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true, env: { ...cleanEnv(), CI: '1', FORCE_COLOR: '0' } }, (err, out, errOut) => resolve({ ok: !err, tempo: Boolean(err?.killed), saida: strip(`${out}\n${errOut}`) }));
+const run = (file, args, { cwd, timeout = TEST_MS, env = {} } = {}) => new Promise((resolve) => {
+  execFile(file, args, { cwd, timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true, env: { ...cleanEnv(), CI: '1', FORCE_COLOR: '0', ...env } }, (err, out, errOut) => resolve({ ok: !err, tempo: Boolean(err?.killed), falta: err?.code === 'ENOENT', saida: strip(`${out}\n${errOut}`) }));
 });
 /** O npm no Windows é um .cmd, que só abre por shell: chama o arquivo dele com o Node. */
 export function npmCli() {
@@ -33,29 +38,76 @@ export function npmCli() {
   return near.find((f) => f && /npm-cli\.js$/.test(f) && fs.existsSync(f)) ?? null;
 }
 
-export async function checkTests({ cwd, exec = run, npm = npmCli() }) {
+/** Em projeto com mais de uma parte, diz de qual se fala. */
+const label = (items, part, parts) => (parts.length < 2 ? items : items.map((i) => ({ ...i, titulo: `${i.titulo} (${part.rel || KIND_LABEL[part.kind]})` })));
+const UNKNOWN = 'Não reconheci a linguagem deste projeto';
+
+async function nodeTests({ cwd, exec, npm }) {
   let scripts;
-  try { ({ scripts } = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'))); } catch { return [item('info', 'Sem testes para rodar', 'Este projeto não tem package.json')]; }
+  try { ({ scripts } = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'))); } catch { return [item('erro', 'O package.json não abre', 'Ele está com erro de escrita')]; }
   if (!scripts?.test || /no test specified/.test(scripts.test)) return [item('atencao', 'Este projeto não tem testes', 'Diga ao agente quais partes não podem quebrar e peça testes para elas')];
   if (!npm) return [item('atencao', 'Não achei o npm para rodar os testes')];
   const r = await exec(process.execPath, [npm, 'test'], { cwd });
-  if (r.ok) return [item('ok', 'Todos os testes passaram', r.saida.match(/^Tests:\s+(.+)$/m)?.[1] ?? '')];
-  if (r.tempo) return [item('erro', 'Os testes passaram de 4 minutos e foram interrompidos')];
-  const failed = [...new Set([...r.saida.matchAll(/^\s*(?:●|✕|✗|not ok \d+ -?|FAIL) (.+)$/gm)].map((m) => m[1].trim()))].slice(0, 10);
+  if (r.ok) return [item('ok', 'Todos os testes passaram', r.saida.match(/^\s*Tests:?\s+(.+)$/m)?.[1] ?? '')];
+  if (r.tempo) return [item('erro', 'Os testes passaram de 4 minutos e foram interrompidos', 'Se o comando de teste fica esperando mudanças (modo watch), use um que termine')];
+  if (!fs.existsSync(path.join(cwd, 'node_modules')) && /not recognized|não é reconhecido|not found|Cannot find (module|package)/i.test(r.saida)) return [item('atencao', 'Os testes não rodaram: faltam as dependências', 'Na pasta do projeto: npm ci')];
+  const failed = [...new Set([...r.saida.matchAll(/^\s*(?:●|✕|✗|×|not ok \d+ -?|FAIL) (.+)$/gm)].map((m) => m[1].trim()))].slice(0, 10);
   return [item('erro', 'Há testes falhando', failed.join('\n') || r.saida.trim().split('\n').slice(-5).join('\n'))];
 }
 
-export async function checkDependencies({ cwd, exec = run, npm = npmCli() }) {
-  if (!npm || !fs.existsSync(path.join(cwd, 'package-lock.json'))) return [];
+export async function checkTests({ cwd, exec = run, npm = npmCli(), parts = projectParts(cwd) }) {
+  if (!parts.length) return [item('atencao', UNKNOWN, 'Sem isso, não sei como testar')];
+  const out = [];
+  // Uma parte por vez: duas suítes juntas brigariam pela máquina e pelo mesmo banco
+  for (const part of parts) out.push(...label(part.kind === 'node' ? await nodeTests({ cwd: part.dir, exec, npm }) : await testPart(part, { root: cwd, exec, item }), part, parts));
+  return out;
+}
+
+const RANK = { critical: 3, high: 2, moderate: 1, low: 0 };
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const cannot = (why) => [item('atencao', 'Não consegui verificar as dependências', why)];
+
+async function nodeDependencies({ cwd, exec, npm }) {
+  if (!npm) return cannot('Não achei o npm');
+  if (!fs.existsSync(path.join(cwd, 'package-lock.json'))) return fs.existsSync(path.join(cwd, 'yarn.lock')) || fs.existsSync(path.join(cwd, 'pnpm-lock.yaml')) ? cannot('O projeto usa yarn ou pnpm. Na pasta dele: yarn audit ou pnpm audit') : cannot('Falta o package-lock.json, que diz as versões exatas. Na pasta do projeto: npm install');
   const { saida } = await exec(process.execPath, [npm, 'audit', '--omit=dev', '--json'], { cwd, timeout: 60000 });
-  let v;
-  try { v = JSON.parse(saida.slice(saida.indexOf('{'), saida.lastIndexOf('}') + 1)).metadata.vulnerabilities; } catch { return [item('atencao', 'Não consegui verificar as dependências', 'Confira a internet')]; }
+  let v; let all;
+  try { const json = JSON.parse(saida.slice(saida.indexOf('{'), saida.lastIndexOf('}') + 1)); v = json.metadata.vulnerabilities; all = Object.values(json.vulnerabilities ?? {}); } catch { return cannot('Confira a internet'); }
   if (v.total === 0) return [item('ok', 'Nenhuma falha conhecida nas dependências em uso')];
-  return [item(v.high + v.critical ? 'erro' : 'atencao', `${v.total} ${v.total === 1 ? 'falha conhecida' : 'falhas conhecidas'} nas dependências`, `${v.critical} críticas e ${v.high} altas. Veja quais: jarvis check`)];
+  // Primeiro as que a pessoa instalou: as outras vêm de carona nelas
+  const roots = all.sort((a, b) => Number(b.isDirect) - Number(a.isDirect) || (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
+  const fix = (f) => (f === true ? 'npm audit fix resolve' : f ? `${f.isSemVerMajor ? 'só com versão que pode quebrar algo: ' : 'atualize: '}${f.name}@${f.version}` : 'ainda sem correção');
+  const lines = roots.slice(0, 6).map((p) => `${p.name} (${SEVERITY_PT[p.severity] ?? p.severity}): ${fix(p.fixAvailable)}`);
+  return [item(v.high + v.critical ? 'erro' : 'atencao', `${count(v.total, 'falha conhecida', 'falhas conhecidas')} nas dependências`, [`${count(v.critical, 'crítica', 'críticas')}, ${count(v.high, 'alta', 'altas')}, ${count(v.moderate, 'média', 'médias')}`, ...lines, ...(roots.length > 6 ? [`e mais ${roots.length - 6}`] : [])].join('\n'))];
+}
+
+async function otherDependencies(part, root, get) {
+  if (part.kind === 'site') return [];
+  const listed = listPackages(part, root);
+  if (!listed.ecosystem) return [item('info', 'Dependências não verificadas', `Ainda não sei conferir ${KIND_LABEL[part.kind]}`)];
+  if (!listed.packages.length) return listed.missing ? [item('atencao', 'Não há lista de dependências', 'Sem ela ninguém sabe o que instalar. No ambiente do projeto: pip freeze > requirements.txt')] : listed.loose ? cannot('As versões não estão fixas e não há ambiente instalado. Fixe com ==, por exemplo: django==5.2.1') : [item('ok', 'Sem dependências externas')];
+  let bad;
+  try { bad = await knownVulnerabilities(listed, { get }); } catch (err) { return cannot(/fetch failed|timeout/i.test(err.message) ? 'Confira a internet' : err.message); }
+  const loose = listed.loose ? [item('info', `${count(listed.loose, 'dependência', 'dependências')} sem versão fixa, que não conferi`, 'Fixe com == no requirements.txt')] : [];
+  if (!bad.length) return [item('ok', `Nenhuma falha conhecida em ${count(listed.packages.length, 'dependência', 'dependências')}`), ...loose];
+  const total = bad.reduce((n, b) => n + b.total, 0);
+  const lines = bad.slice(0, 6).map((b) => `${b.name} ${b.version}${b.severity ? ` (${SEVERITY_PT[b.severity]})` : ''}: ${count(b.total, 'falha', 'falhas')}, ${b.fixed ? `corrigido na ${b.fixed}` : 'ainda sem correção'}`);
+  return [item(bad.some((b) => /^(CRITICAL|HIGH)$/.test(b.severity)) ? 'erro' : 'atencao', `${count(total, 'falha conhecida', 'falhas conhecidas')} em ${count(bad.length, 'dependência', 'dependências')}`, [...lines, ...(bad.length > 6 ? [`e mais ${bad.length - 6}`] : [])].join('\n')), ...loose];
+}
+
+export async function checkDependencies({ cwd, exec = run, npm = npmCli(), get, parts = projectParts(cwd) }) {
+  return (await Promise.all(parts.map(async (part) => label(part.kind === 'node' ? await nodeDependencies({ cwd: part.dir, exec, npm }) : await otherDependencies(part, cwd, get), part, parts)))).flat();
+}
+
+/** Git, arquivos que não deviam estar lá e, no Django, a configuração. */
+export async function checkProject({ cwd, exec = run, parts = projectParts(cwd) }) {
+  const django = parts.filter((p) => p.kind === 'django');
+  const [repo, ...rest] = await Promise.all([checkRepository({ cwd, exec, item }), ...django.map((p) => checkDjango({ dir: p.dir, python: projectPython(p.dir, cwd), exec, item }))]);
+  return [...repo, ...rest.flat()];
 }
 
 export async function checkSecrets({ cwd, exec = run }) {
-  const { saida } = await exec(process.execPath, [path.join(JARVIS, 'src/cli.js'), 'check', '--sem-ia'], { cwd, timeout: 120000 });
+  const { saida } = await exec(process.execPath, [path.join(JARVIS, 'src/cli.js'), 'check', '--sem-ia', '--so-segredos', '--no-sync'], { cwd, timeout: 120000 });
   if (/Nenhum segredo ou chave exposta/.test(saida)) return [item('ok', 'Nenhuma senha ou chave no código')];
   const n = saida.match(/(\d+) segredos? ou chaves? expostas? encontrad/)?.[1];
   return [n ? item('erro', `${n} possíveis senhas ou chaves no código`, 'Veja onde: jarvis check') : item('atencao', 'Não consegui procurar senhas no código')];
@@ -68,7 +120,7 @@ export async function checkPhrases({ list = listFailures(), known } = {}) {
   const { chatRequest } = await import('./pc/chat.js');
   // "Não deu certo" é o resultado, não o entendimento: vale por uma semana
   const failed = list.filter((f) => /^(você|não deu certo)/.test(f.motivo) && Date.now() - f.em < WEEK_MS);
-  const open = list.filter((f) => !/^(você|não deu certo)/.test(f.motivo) && !known(f.frase) && !chatRequest(f.frase));
+  const open = list.filter((f) => !/^(você|não deu certo)/.test(f.motivo) && !continuesTalk(f.frase) && !known(f.frase) && !chatRequest(f.frase));
   if (!open.length && !failed.length) return [item('ok', 'Nenhum pedido com problema')];
   return [
     ...(open.length ? [item('atencao', `${open.length} ${open.length === 1 ? 'frase que eu ainda não entendo' : 'frases que eu ainda não entendo'} sozinho`, open.slice(-12).map((f) => `“${f.frase}” (${f.motivo})`).join('\n'))] : []),
@@ -103,12 +155,13 @@ export async function checkHealth({ parts } = {}) {
 }
 
 /** @param {{ cwd: string, quick?: boolean }} opts @returns {Promise<{ grupos: { titulo: string, itens: object[] }[], resumo: string }>} */
-export async function runAudit({ cwd, quick = false, checks = { checkHealth, checkPhrases, checkTests, checkDependencies, checkSecrets } }) {
+export async function runAudit({ cwd, quick = false, checks = { checkHealth, checkPhrases, checkTests, checkDependencies, checkSecrets, checkProject } }) {
   const own = path.resolve(cwd) === JARVIS;
   const plan = [
     ...(own ? [['Saúde do Jarvis', checks.checkHealth], ['Pedidos que falharam', checks.checkPhrases]] : []),
     ...(quick ? [] : [['Testes', checks.checkTests]]),
     ['Segurança', async (o) => (await Promise.all([checks.checkDependencies(o), checks.checkSecrets(o)])).flat()],
+    ...(checks.checkProject ? [['Projeto', checks.checkProject]] : []),
   ];
   const grupos = await Promise.all(plan.map(async ([titulo, check]) => {
     try { return { titulo, itens: (await check({ cwd })).sort((a, b) => ORDER[a.nivel] - ORDER[b.nivel]) }; } catch (err) { return { titulo, itens: [item('erro', 'Não consegui verificar', strip(err.message).slice(0, 200))] }; }
@@ -118,5 +171,8 @@ export async function runAudit({ cwd, quick = false, checks = { checkHealth, che
   const warn = all.filter((i) => i.nivel === 'atencao');
   const part = (list, one, many) => (list.length ? `${list.length} ${list.length === 1 ? one : many}` : '');
   const resumo = [part(bad, 'problema', 'problemas'), part(warn, 'ponto de atenção', 'pontos de atenção')].filter(Boolean).join(' e ');
-  return { grupos, resumo: resumo ? `${resumo}. ${[...bad, ...warn].slice(0, 3).map((i) => i.titulo).join('; ')}.` : `Tudo certo nas ${all.length} verificações.` };
+  const only = all.filter((i) => i.nivel === 'info');
+  const good = all.length - only.length;
+  // O que não foi verificado não conta como certo
+  return { grupos, resumo: resumo ? `${resumo}. ${[...bad, ...warn].slice(0, 3).map((i) => i.titulo).join('; ')}.` : `Tudo certo ${good === 1 ? 'na única verificação' : `nas ${good} verificações`}${only.length ? `. Saiba também: ${only.slice(0, 2).map((i) => i.titulo).join('; ')}` : ''}.` };
 }

@@ -1,42 +1,11 @@
-import { execSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { askAI } from '../ai/client.js';
-import {
-  printBanner,
-  printBox,
-  info,
-  success,
-  warn,
-  error,
-  dim,
-  blank,
-  spinner,
-  chalk,
-} from '../ui.js';
-
-const SCAN_IGNORE = [
-  '**/.git/**', '**/node_modules/**', '**/venv/**', '**/.venv/**', '**/__pycache__/**',
-  '**/migrations/**', '**/staticfiles/**', '**/media/**', '**/dist/**', '**/coverage/**',
-  '**/*.jpg', '**/*.jpeg', '**/*.png', '**/*.gif', '**/*.ico', '**/*.webp', '**/*.woff*', '**/*.ttf', '**/*.eot',
-  '**/*.zip', '**/*.onnx', '**/*.bin', '**/package-lock.json',
-];
-
-/**
- * Executa um comando e devolve o stdout mesmo com exit code 1, que é como
- * npm audit e secretlint sinalizam que ENCONTRARAM algo.
- */
-function captureFindings(command, options) {
-  try {
-    return execSync(command, options);
-  } catch (err) {
-    const stdout = String(err.stdout || '').trim();
-    if (stdout) return stdout;
-    throw err;
-  }
-}
+import { buildProjectBrief, describeKinds } from '../ai/project-brief.js';
+import { buildCheckPrompt } from '../ai/project-prompts.js';
+import { checkDependencies, checkProject } from '../audit.js';
+import { scanSecrets } from '../audit/secrets.js';
+import { sanitizeDiff } from '../commit/sanitize.js';
+import { printBanner, printBox, info, warn, error, dim, blank, spinner } from '../ui.js';
 
 /**
  * Achata a saída JSON do secretlint: um item por segredo encontrado.
@@ -54,169 +23,71 @@ export function parseSecretlintOutput(raw) {
   })));
 }
 
-/** @param {{ noAi?: boolean }} [opts] - noAi: só as ferramentas, sem mandar os achados à IA */
-export async function runCheck({ noAi = false } = {}) {
+const text = (items) => items.map((i) => `- [${{ erro: 'problema', atencao: 'atenção', info: 'saiba', ok: 'certo' }[i.nivel]}] ${i.titulo}${i.detalhe ? `\n  ${i.detalhe.replace(/\n/g, '\n  ')}` : ''}`).join('\n');
+
+/** @param {{ noAi?: boolean, onlySecrets?: boolean }} [opts] - noAi: não manda os achados à IA; onlySecrets: a auditoria já conferiu o resto */
+export async function runCheck({ noAi = false, onlySecrets = false } = {}) {
   printBanner();
   info('Executando verificações de segurança...\n');
-
-  const __filename = fileURLToPath(import.meta.url);
-  const __dirname = path.dirname(__filename);
   const cwd = process.cwd();
-  const hasPackageJson = fs.existsSync(path.join(cwd, 'package.json'));
-  
-  // Caminho absoluto para o binário do secretlint no Jarvis
-  const jarvisRoot = path.resolve(__dirname, '..', '..');
-  const secretlintBin = path.join(jarvisRoot, 'node_modules', '.bin', 'secretlint');
-  const secretlintCmd = process.platform === 'win32' ? `${secretlintBin}.cmd` : secretlintBin;
-  
-  // Caminho absoluto para a regra recomendada
-  const rulesPath = path.join(jarvisRoot, 'node_modules', '@secretlint', 'secretlint-rule-preset-recommend');
-  
-  let toolOutputs = '';
-
-  // 1. npm audit (apenas em projetos Node.js)
-  if (hasPackageJson) {
-    const spinAudit = spinner('Executando npm audit...');
-    spinAudit.start();
+  const found = [];
+  const step = async (title, waiting, check) => {
+    const spin = spinner(waiting);
+    spin.start();
     try {
-      const auditOutput = captureFindings('npm audit --json', { encoding: 'utf-8', stdio: 'pipe', cwd, maxBuffer: 20 * 1024 * 1024 });
-      const auditJson = JSON.parse(auditOutput);
-      if (auditJson.error) throw new Error(auditJson.error.summary || 'npm audit falhou');
-      if (auditJson.vulnerabilities && Object.keys(auditJson.vulnerabilities).length > 0) {
-        toolOutputs += `\n\n### npm audit (vulnerabilidades em dependências)\n`;
-        for (const [pkg, details] of Object.entries(auditJson.vulnerabilities)) {
-          toolOutputs += `- **${pkg}** (${details.severity}): ${details.title || details.name}\n`;
-          if (details.via && Array.isArray(details.via)) {
-            for (const via of details.via) {
-              if (typeof via === 'object' && via.title) {
-                toolOutputs += `  - ${via.title}\n`;
-              }
-            }
-          }
-        }
-        spinAudit.succeed(`${Object.keys(auditJson.vulnerabilities).length} vulnerabilidades encontradas.`);
-      } else {
-        spinAudit.succeed('Nenhuma vulnerabilidade conhecida encontrada.');
-        toolOutputs += '\n\n### npm audit\nNenhuma vulnerabilidade conhecida em dependências.';
-      }
+      const items = await check({ cwd });
+      const bad = items.filter((i) => i.nivel === 'erro' || i.nivel === 'atencao');
+      if (bad.length) spin.warn(bad.map((i) => i.titulo).join('; ')); else spin.succeed(items.map((i) => i.titulo).join('; ') || 'Nada a verificar.');
+      found.push(`### ${title}\n${text(items)}`);
     } catch (err) {
-      spinAudit.fail('Falha ao executar npm audit. O projeto pode não ter dependências instaladas.');
-      toolOutputs += '\n\n### npm audit\nFalha na execução.';
+      spin.fail(`Não consegui verificar: ${title.toLowerCase()}.`);
+      found.push(`### ${title}\nNão foi verificado: ${err.message}`);
     }
-  }
+  };
+  if (!onlySecrets) await step('Dependências', 'Conferindo as dependências...', checkDependencies);
 
-  // 2. secretlint (scanner de segredos)
-  const spinSecret = spinner('Executando scanner de segredos (secretlint)...');
+  const spinSecret = spinner('Procurando senhas e chaves no código...');
   spinSecret.start();
-  
-  // Configuração temporária fora do projeto analisado (o comando é somente leitura).
-  const userConfigPath = path.join(cwd, '.secretlintrc.json');
-  const userIgnorePath = path.join(cwd, '.secretlintignore');
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-check-'));
-
   try {
-    let configPathToUse = userConfigPath;
-    if (!fs.existsSync(userConfigPath)) {
-      configPathToUse = path.join(tempDir, 'secretlintrc.json');
-      fs.writeFileSync(configPathToUse, JSON.stringify({ rules: [{ id: rulesPath }] }), 'utf-8');
-    }
-
-    let ignorePathToUse = userIgnorePath;
-    if (!fs.existsSync(userIgnorePath)) {
-      ignorePathToUse = path.join(tempDir, 'secretlintignore');
-      fs.writeFileSync(ignorePathToUse, SCAN_IGNORE.join('\n'), 'utf-8');
-    }
-
-    let rawOutput;
-    let realFailure = false;
-    let failureDetail = '';
-
-    try {
-      rawOutput = captureFindings(`"${secretlintCmd}" "**/*" --format json --secretlintrc "${configPathToUse}" --secretlintignore "${ignorePathToUse}"`, {
-        encoding: 'utf-8',
-        stdio: 'pipe',
-        cwd,
-        maxBuffer: 64 * 1024 * 1024,
-        windowsHide: true,
-      });
-    } catch (execErr) {
-      realFailure = true;
-      failureDetail = execErr.stderr || execErr.message || 'motivo desconhecido';
-    }
-
-    if (realFailure) {
-      spinSecret.fail('Scanner de segredos não pôde ser executado.');
-      toolOutputs += `\n\n### secretlint\nFalha real na execução (não foi possível verificar segredos): ${failureDetail}`;
+    const secrets = parseSecretlintOutput(await scanSecrets(cwd));
+    if (secrets.length > 0) {
+      found.push(`### Senhas e chaves no código\n${secrets.map((f) => `- ${path.relative(cwd, f.filePath)}${f.line ? `:${f.line}` : ''}: ${f.message} (regra: ${f.ruleId})`).join('\n')}`);
+      spinSecret.warn(`${secrets.length} segredos ou chaves expostas encontrados.`);
     } else {
-      try {
-        const realFindings = rawOutput.trim() ? parseSecretlintOutput(rawOutput) : [];
-        
-        if (realFindings.length > 0) {
-          toolOutputs += `\n\n### secretlint (possíveis segredos no código)\n`;
-          for (const finding of realFindings) {
-            toolOutputs += `- **${path.relative(cwd, finding.filePath)}${finding.line ? `:${finding.line}` : ''}**: ${finding.message} (regra: ${finding.ruleId})\n`;
-          }
-          spinSecret.warn(`${realFindings.length} segredos ou chaves expostas encontrados.`);
-        } else {
-          spinSecret.succeed('Nenhum segredo ou chave exposta encontrada.');
-          toolOutputs += '\n\n### secretlint\nNenhum segredo ou chave exposta encontrado.';
-        }
-      } catch (parseErr) {
-        spinSecret.fail('Erro ao processar resultados do scanner.');
-        toolOutputs += '\n\n### secretlint\nErro ao analisar a saída da ferramenta.';
-      }
+      spinSecret.succeed('Nenhum segredo ou chave exposta encontrada.');
+      found.push('### Senhas e chaves no código\nNenhuma encontrada nos arquivos que vão para o Git.');
     }
   } catch (err) {
-    spinSecret.fail('Scanner de segredos não pôde ser executado.');
-    toolOutputs += `\n\n### secretlint\nFalha na execução: ${err.message}`;
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    spinSecret.fail('Não consegui procurar senhas no código.');
+    found.push(`### Senhas e chaves no código\nNão foi verificado: ${err.message}`);
+    process.exitCode = 1;
   }
+  if (!onlySecrets) await step('Git e configuração', 'Conferindo o Git e a configuração...', checkProject);
 
   // Os achados aparecem mesmo que a IA esteja fora do ar.
+  const findings = found.join('\n\n');
   blank();
-  printBox(toolOutputs.trim(), { title: 'achados', borderColor: 'yellow' });
-
-  if (!hasPackageJson) dim('  Dependências não verificadas: só projetos com package.json são cobertos.');
+  printBox(findings, { title: 'achados', borderColor: 'yellow' });
   if (noAi) {
     info('Checagem automática concluída, sem IA. Ela não substitui uma auditoria.');
     return;
   }
 
-  // Montar prompt para a IA contextualizar os achados
-  const prompt = `Você é um especialista em segurança de software. 
-Recebi os seguintes resultados de ferramentas de verificação automática no meu projeto:
-
-${toolOutputs}
-
-Com base APENAS nesses resultados, explique em português claro:
-1. Quais são os riscos mais importantes e por quê.
-2. Se algum dos achados parece ser um falso positivo.
-3. Ações recomendadas para resolver os problemas (priorize os mais críticos).
-
-Regras:
-- Não sugira ferramentas adicionais.
-- Não faça diagnósticos sem base nos dados fornecidos.
-- Se não houver achados, diga que está tudo limpo.`;
-
+  const brief = buildProjectBrief(cwd, { only: 'nenhum' });
+  dim(`  Tipo: ${describeKinds(brief.kinds)}.`);
   const spinAI = spinner('Consultando a IA para explicar os resultados...');
   spinAI.start();
   try {
-    const analysis = await askAI(prompt);
+    const analysis = await askAI(buildCheckPrompt(sanitizeDiff(findings).sanitized, brief));
     spinAI.succeed('Análise concluída!');
-
     blank();
     printBox(analysis, { title: '🔒 Resultados da Verificação de Segurança', borderColor: 'cyan' });
-    
-    // Aviso obrigatório
     blank();
-    warn('Aviso importante:');
-    dim('Esta análise é baseada em ferramentas automatizadas (npm audit, secretlint) e IA.');
-    dim('Ela NÃO substitui uma auditoria de segurança profissional, especialmente em projetos');
-    dim('que processam pagamentos ou dados sensíveis de clientes.');
+    warn('Esta análise usa ferramentas automáticas e IA. Ela não substitui uma auditoria profissional, principalmente em projetos com pagamentos ou dados de clientes.');
     blank();
   } catch (err) {
     spinAI.fail('Erro ao comunicar com a IA');
     error(err.message);
+    process.exitCode = 1;
   }
 }

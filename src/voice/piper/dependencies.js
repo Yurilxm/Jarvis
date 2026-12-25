@@ -29,7 +29,7 @@ function testPython(candidate) {
     const res = spawnSync(
       candidate.cmd,
       [...candidate.args, '--version'],
-      { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return res.status === 0;
   } catch {
@@ -45,7 +45,7 @@ function testPiperPackage(candidate) {
     const res = spawnSync(
       candidate.cmd,
       [...candidate.args, '-c', 'import piper; print("ok")'],
-      { encoding: 'utf-8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, encoding: 'utf-8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return res.status === 0;
   } catch {

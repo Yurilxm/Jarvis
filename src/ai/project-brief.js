@@ -68,34 +68,98 @@ const CHECKLISTS = {
     'Servidor local sem checar Host e Origin; porta aberta além de 127.0.0.1; pedido sem prazo.',
     'Diferenças entre Windows e Linux: separador de caminho, acentos, fim de linha, processo filho que fica vivo.',
   ],
+  python: [
+    '`except:` ou `except Exception` que esconde a falha; função que devolve `None` em erro e quem chama não confere.',
+    'Arquivo aberto sem `with` ou sem `encoding`; caminho fixo do computador de quem escreveu; valor padrão mutável em função.',
+    'Biblioteca usada que não está no requirements ou está sem versão; código que só roda na pasta certa.',
+    '`subprocess` com `shell=True`, `eval`, `pickle` ou `yaml.load` com dado de fora; pedido de rede sem `timeout`.',
+  ],
+  automacao: [
+    'Passo repetido depois de uma queda: mensagem, publicação, compra ou arquivo em dobro. O robô sabe até onde foi?',
+    'Página ou API que mudou: o robô percebe que não achou o que esperava ou segue com dado vazio?',
+    'Espera fixa em vez de esperar o elemento; navegador ou processo que fica aberto quando dá erro; laço sem limite de tentativas.',
+    'Limite de uso do serviço, bloqueio e nova tentativa com intervalo crescente; sessão ou token que vence.',
+    'Falha que ninguém fica sabendo: onde aparece, com que detalhe, e sem expor senha.',
+    'Duas execuções ao mesmo tempo; horário agendado, fuso e computador que estava desligado.',
+  ],
+  api: [
+    'Rota sem conferir quem está pedindo ou se o registro é dessa pessoa; CORS aberto junto com cookie.',
+    'Entrada sem validação de tipo e tamanho; erro interno devolvido com detalhes; código 200 em caso de falha.',
+    'Chamada bloqueante dentro de rota `async`; conexão de banco ou cliente HTTP criado a cada pedido e não fechado.',
+    'Lista sem paginação, consulta dentro de laço, pedido externo sem prazo.',
+  ],
+  react: [
+    'Efeito com dependência errada: dispara em laço, usa valor antigo ou não cancela a busca quando a tela sai.',
+    'Resposta antiga que chega depois da nova; carregando, vazio e erro sem tela própria.',
+    'Chave secreta em variável `VITE_`, `NEXT_PUBLIC_` ou `REACT_APP_`: tudo isso vai para o navegador.',
+    'Rota protegida só na tela, sem conferência no servidor; `dangerouslySetInnerHTML` com dado de fora; token em `localStorage`.',
+    '`key` por posição em lista que muda; estado duplicado que se desencontra.',
+  ],
+  dados: [
+    'Dado de teste que vazou para o treino; divisão sem semente fixa; métrica que não serve para classes desiguais.',
+    'Linha perdida em junção ou conversão sem ninguém perceber; nulo, duplicado e unidade trocada.',
+    'Tratamento diferente entre treino e uso; modelo salvo sem versão das bibliotecas; arquivo inteiro na memória.',
+  ],
+  desktop: [
+    'Tarefa longa na mesma linha da interface: a janela trava. Interface alterada por outra thread.',
+    'Caminho que funciona no código e quebra no executável; gravação em pasta sem permissão; programa que fica aberto depois de fechar.',
+  ],
+  docker: [
+    'Segredo dentro da imagem, em `ENV` ou em camada antiga; `.dockerignore` ausente; processo rodando como root.',
+    'Dado que se perde ao recriar o contêiner; serviço que sobe antes do banco estar pronto; porta aberta para fora sem precisar; imagem `latest`.',
+  ],
+  go: ['Erro ignorado com `_`; goroutine que nunca termina; mapa compartilhado sem trava; `defer` em laço; pedido sem `context` ou prazo.'],
+  java: ['Recurso sem `try-with-resources`; `Optional` ou nulo sem conferência; transação que não cobre tudo; consulta montada com texto.'],
+  php: ['Consulta montada com texto em vez de parâmetro; saída sem escape; envio de arquivo sem conferir tipo e local; formulário sem proteção CSRF; sessão não renovada no login.'],
+  dotnet: ['`async void`, `.Result` ou `.Wait()` que trava; `IDisposable` sem `using`; consulta do EF em laço; segredo em appsettings.json.'],
+  rust: ['`unwrap` ou `expect` em caminho que recebe dado de fora; bloqueio dentro de código `async`; `unsafe` sem explicação.'],
+  banco: ['Alteração que trava tabela grande; coluna obrigatória nova sem valor padrão; falta de índice no que é filtrado; permissão ampla demais ou RLS desligado.'],
   web: [
     'Cada ação mostra que começou, terminou ou falhou? Botão pode ser clicado duas vezes?',
     'Textos que quebram ou são cortados; tela estreita; contraste; foco visível; uso só pelo teclado; rótulo em campos e botões.',
     'Dado de terceiros inserido como HTML; imagem quebrada sem alternativa; layout que pula ao carregar.',
   ],
 };
-const LABELS = { geral: 'Em qualquer projeto', django: 'Django e loja virtual', mobile: 'React Native e Expo', android: 'Android nativo', node: 'Node.js', web: 'Interface web' };
+const LABELS = { geral: 'Em qualquer projeto', django: 'Django e loja virtual', mobile: 'React Native e Expo', android: 'Android nativo', node: 'Node.js', web: 'Interface web', python: 'Python', automacao: 'Robô ou rotina automática', api: 'API', react: 'React', dados: 'Dados e modelos', desktop: 'Programa de computador', docker: 'Docker', go: 'Go', java: 'Java', php: 'PHP', dotnet: '.NET', rust: 'Rust', banco: 'Banco de dados' };
+export const describeKinds = (kinds) => kinds.filter((k) => k !== 'geral').map((k) => LABELS[k]).join(', ') || 'geral';
 
 /** @returns {string[]} chaves de CHECKLISTS que valem para o projeto */
 export function detectKinds(files, read) {
   const has = (re) => files.some((f) => re.test(f.path));
   const pkg = files.filter((f) => /(^|\/)package\.json$/.test(f.path)).slice(0, 4).map((f) => read(f.path)).join('\n');
   const mobile = /"(expo|react-native)"\s*:/.test(pkg);
+  const django = has(/(^|\/)manage\.py$/);
+  const python = files.filter((f) => /\.py$/.test(f.path) && !TEST.test(f.path));
+  // As bibliotecas dizem o que o programa faz: lista de dependências e os imports de alguns arquivos
+  const lists = files.filter((f) => /(^|\/)(requirements[\w.-]*\.txt|pyproject\.toml|Pipfile)$/.test(f.path)).slice(0, 4).map((f) => read(f.path));
+  const imports = python.sort((a, b) => a.path.split('/').length - b.path.split('/').length || b.size - a.size).slice(0, 25).flatMap((f) => read(f.path).match(/^\s*(?:from|import)\s+[\w.]+/gm) ?? []);
+  const uses = (names) => python.length > 0 && new RegExp(`(?:^|\\b)(?:${names})\\b`, 'im').test([...lists, ...imports].join('\n').replace(/\0/g, ''));
   return [
     'geral',
-    ...(has(/(^|\/)manage\.py$/) ? ['django'] : []),
+    ...(django ? ['django'] : []),
+    // Um script solto em um projeto de outra linguagem não faz dele um projeto Python
+    ...(!django && (python.length && (lists.length || python.some((f) => !f.path.includes('/')))) ? ['python'] : []),
+    ...(uses('fastapi|flask|starlette|aiohttp\\.web|djangorestframework|rest_framework') || /"(express|fastify|koa|@nestjs\/core|hono)"\s*:/.test(pkg) ? ['api'] : []),
+    ...(!django && uses('selenium|playwright|pyautogui|schedule|apscheduler|bs4|beautifulsoup4|scrapy|feedparser|telebot|python-telegram-bot|discord|tweepy|pywhatkit|moviepy|celery|prefect|airflow') ? ['automacao'] : []),
+    ...(uses('scikit-learn|sklearn|tensorflow|torch|keras|xgboost|lightgbm|statsmodels|pyspark') || (!django && uses('pandas|polars')) ? ['dados'] : []),
+    ...(uses('tkinter|customtkinter|PyQt[56]|PySide[26]|kivy|flet|wx') || /"electron"\s*:/.test(pkg) ? ['desktop'] : []),
     ...(mobile ? ['mobile'] : []),
     ...(!mobile && has(/(^|\/)AndroidManifest\.xml$/) ? ['android'] : []),
-    ...(pkg && !mobile ? ['node'] : []),
+    ...(!mobile && /"react"\s*:/.test(pkg) ? ['react'] : []),
+    ...(pkg && !mobile && (!/"(vite|next|react-scripts)"\s*:/.test(pkg) || /"bin"\s*:/.test(pkg)) ? ['node'] : []),
     ...(!mobile && has(/\.(html|jsx|tsx|vue|svelte)$/i) ? ['web'] : []),
+    ...(has(/(^|\/)(Dockerfile|docker-compose[\w.-]*\.ya?ml|compose\.ya?ml)$/i) ? ['docker'] : []),
+    ...(has(/\.go$/) ? ['go'] : []), ...(has(/\.rs$/) ? ['rust'] : []), ...(has(/\.php$/) ? ['php'] : []), ...(has(/\.cs$/) ? ['dotnet'] : []),
+    ...(!mobile && !has(/AndroidManifest\.xml$/) && has(/\.java$/) ? ['java'] : []),
+    ...(has(/\.sql$/) ? ['banco'] : []),
   ];
 }
 
-export const checklistText = (kinds) => kinds.map((k) => `### ${LABELS[k]}\n${CHECKLISTS[k].map((l) => `- ${l}`).join('\n')}`).join('\n\n');
+export const checklistText = (kinds, max = Infinity) => kinds.map((k) => `### ${LABELS[k]}\n${CHECKLISTS[k].slice(0, max).map((l) => `- ${l}`).join('\n')}`).join('\n\n');
 
 function ignoredByGit(root) {
   try {
-    return execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], { cwd: root, encoding: 'utf-8', maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
+    return execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], { windowsHide: true, cwd: root, encoding: 'utf-8', maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
   } catch {
     return [];
   }
@@ -109,7 +173,9 @@ export function clipLines(text, max) {
 }
 
 const numbered = (text) => text.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n');
-const score = (p) => RISK.reduce((s, [re, n]) => s + (re.test(p) ? n : 0), 0) - (TEST.test(p) ? 12 : 0) - p.split('/').length;
+/** Versão antiga guardada ao lado: não é o que roda hoje. */
+const OLD = /(^|\/)(backups?|bkp|old|antig[oa]s?|legacy|copia|deprecated)\/|(^|[/_.-])(backup|old|copia)[._-]?\w*\.\w+$/i;
+const score = (p) => (OLD.test(p) ? -40 : 0) + RISK.reduce((s, [re, n]) => s + (re.test(p) ? n : 0), 0) - (TEST.test(p) ? 12 : 0) - p.split('/').length;
 
 /**
  * @param {string} root
@@ -122,8 +188,9 @@ export function buildProjectBrief(root, { maxChars = 120000, perFile = 16000, on
   const read = (rel) => {
     try {
       const buf = fs.readFileSync(path.join(root, rel));
-      if (buf.includes(0)) return '';
-      const clean = sanitizeText(buf.toString('utf-8').replace(/\r\n?/g, '\n'));
+      const wide = buf[0] === 0xff && buf[1] === 0xfe; // UTF-16, do PowerShell antigo
+      if (!wide && buf.includes(0)) return '';
+      const clean = sanitizeText((wide ? buf.toString('utf16le').slice(1) : buf.toString('utf-8')).replace(/\r\n?/g, '\n'));
       removed += clean.removed;
       return clean.text;
     } catch {
@@ -133,11 +200,16 @@ export function buildProjectBrief(root, { maxChars = 120000, perFile = 16000, on
 
   const guidelines = files.filter((f) => /^(CLAUDE|AGENTS|CONTRIBUTING)\.md$/i.test(f.path) && f.size < MAX_FILE_BYTES)
     .map((f) => `#### ${f.path}\n${clipLines(read(f.path), GUIDELINE_CHARS)}`).join('\n\n');
+  // O script ao lado do HTML faz parte da tela: sem ele, a IA diz que falta o que está lá
+  const pages = files.filter((f) => /\.html?$/i.test(f.path) && !GENERATED.test(f.path)).map((f) => path.posix.dirname(f.path)).map((d) => (d === '.' ? '' : `${d}/`));
+  const beside = (p) => /\.(js|mjs|ts)$/i.test(p) && !TEST.test(p) && pages.some((d) => (d ? p.startsWith(d) : !p.includes('/') || /^(js|scripts?|src)\//.test(p)));
   const wanted = files.filter((f) => f.size > 0 && f.size < MAX_FILE_BYTES && !GENERATED.test(f.path)
-    && ((only === 'interface' ? /(^|\/)package\.json$/ : SETUP).test(f.path) || (only === 'interface' ? MARKUP.test(f.path) || /\.(jsx|tsx)$/i.test(f.path) || /(^|\/)(ui|screens?|components?|web|static|templates)\/.*\.(js|ts|kt)$/i.test(f.path) : CODE.test(f.path) || MARKUP.test(f.path))));
+    && ((only === 'interface' ? /(^|\/)package\.json$/ : SETUP).test(f.path) || (only === 'interface' ? MARKUP.test(f.path) || /\.(jsx|tsx)$/i.test(f.path) || beside(f.path) || /(^|\/)(ui|screens?|components?|web|static|templates)\/.*\.(js|ts|kt)$/i.test(f.path) : CODE.test(f.path) || MARKUP.test(f.path))));
   const rank = (p) => (SETUP.test(p) ? 30 : 0) + (only === 'interface' && !TEST.test(p) ? 5 : 0) + (only === 'codigo' && MARKUP.test(p) ? -6 : 0) + score(p);
   const ordered = only === 'nenhum' ? [] : wanted.sort((a, b) => rank(b.path) - rank(a.path) || a.path.localeCompare(b.path));
 
+  // Projeto pequeno vai inteiro: cortar um arquivo com espaço sobrando esconde justamente o principal
+  if (ordered.reduce((n, f) => n + f.size * 1.2 + 200, 0) < maxChars) perFile = maxChars;
   const seen = [];
   const unseen = [];
   let code = '';

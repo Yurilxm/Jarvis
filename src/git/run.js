@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
  * @returns {string}
  */
 export function git(args, opts = {}) {
-  const out = execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe', ...opts });
+  const out = execFileSync('git', args, { windowsHide: true, encoding: 'utf-8', stdio: 'pipe', ...opts });
   return typeof out === 'string' ? out : '';
 }
 

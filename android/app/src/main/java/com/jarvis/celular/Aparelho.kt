@@ -37,10 +37,19 @@ class Aparelho(private val tela: Context) {
             "notificacoes" -> Notificacoes.resumo(tela, alvo == "whatsapp")
             "tempo-tela" -> tempoDeTela(alvo, naFrente || Settings.canDrawOverlays(tela))
             "acender" -> acender()
+            "ajustes" -> ajustes(alvo, naFrente || Settings.canDrawOverlays(tela))
             else -> "O celular não sabe fazer isso."
         }
     } catch (e: Exception) {
         "O celular não conseguiu fazer isso."
+    }
+
+    /** Uma tela de configuração do Android, de uma lista fechada. */
+    private fun ajustes(alvo: String, direto: Boolean): String {
+        val (acao, nome) = TELAS[alvo] ?: return "Não conheço essa parte das configurações."
+        val pedido = Intent(acao)
+        if (pedido.resolveActivity(tela.packageManager) == null) return mostrar(Intent(Settings.ACTION_SETTINGS), "as configurações, porque este celular não tem uma tela só de $nome,", direto)
+        return mostrar(pedido, "as configurações de $nome", direto)
     }
 
     private fun simples(texto: String) = Normalizer.normalize(texto.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -114,6 +123,22 @@ class Aparelho(private val tela: Context) {
 
     private companion object {
         val TEMPOS = listOf(15, 30, 60, 120, 300, 600, 1800)
+        val TELAS = mapOf(
+            "tela" to (Settings.ACTION_DISPLAY_SETTINGS to "tela"),
+            "som" to (Settings.ACTION_SOUND_SETTINGS to "som"),
+            "wifi" to (Settings.ACTION_WIFI_SETTINGS to "Wi-Fi"),
+            "bluetooth" to (Settings.ACTION_BLUETOOTH_SETTINGS to "Bluetooth"),
+            "bateria" to (Intent.ACTION_POWER_USAGE_SUMMARY to "bateria"),
+            "aplicativos" to (Settings.ACTION_APPLICATION_SETTINGS to "aplicativos"),
+            "notificacoes" to ("android.settings.NOTIFICATION_SETTINGS" to "notificações"),
+            "armazenamento" to (Settings.ACTION_INTERNAL_STORAGE_SETTINGS to "armazenamento"),
+            "localizacao" to (Settings.ACTION_LOCATION_SOURCE_SETTINGS to "localização"),
+            "seguranca" to (Settings.ACTION_SECURITY_SETTINGS to "segurança"),
+            "acessibilidade" to (Settings.ACTION_ACCESSIBILITY_SETTINGS to "acessibilidade"),
+            "data" to (Settings.ACTION_DATE_SETTINGS to "data e hora"),
+            "idioma" to (Settings.ACTION_LOCALE_SETTINGS to "idioma"),
+            "sobre" to (Settings.ACTION_DEVICE_INFO_SETTINGS to "sobre o telefone"),
+        )
     }
 
     /** Pelo canal do alarme: toca mesmo no silencioso. */

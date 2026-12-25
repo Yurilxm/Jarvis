@@ -75,7 +75,7 @@ function testPythonCandidate(candidate) {
     const res = spawnSync(
       candidate.cmd,
       [...candidate.args, '--version'],
-      { encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return res.status === 0;
   } catch {
@@ -259,6 +259,7 @@ export function runLocalOcr(imagePath) {
     python.cmd,
     [...python.args, SCRIPT_PATH, absolute],
     {
+      windowsHide: true,
       encoding: 'utf-8',
       timeout: 120000,
       maxBuffer: 10 * 1024 * 1024,

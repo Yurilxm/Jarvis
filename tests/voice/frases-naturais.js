@@ -9,6 +9,8 @@ export const FRASES = {
   status:['como tá o projeto?','tem alguma coisa pra commitar?','tem alteração no projeto?','quais arquivos eu mudei?'],
   commit:['faz um commit pra mim','quero commitar isso','salva minhas alterações no git'],
   pull:['atualiza o projeto','baixa as atualizações do projeto','puxa as mudanças'],
+  'pull-todos':['atualiza todos os meus projetos','faz o git pull em todos os projetos','roda um pull em todos'],
+  'auditoria-todos':['faz uma auditoria em todos os projetos','verifica todos os meus projetos','tem falha em algum projeto meu?'],
   'pr-list':['tem pull request aberto?','quais prs estão abertas?','tem alguma pr pra revisar?'],
   'branch-list':['quais são as branches?','me mostra as branches','em que branch eu tô?'],
   history:['quais foram os últimos commits?','me mostra o histórico','o que foi feito por último no projeto?'],

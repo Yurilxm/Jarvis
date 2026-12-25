@@ -4,7 +4,35 @@ import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
-export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender']);
+export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender', 'ajustes']);
+/** Telas de configuração do Android que o Jarvis sabe abrir. */
+const SECTIONS = [
+  ['bluetooth', /\bbluetooth\b/], ['wifi', /\bwi ?fi\b|\binternet\b|\bredes?\b|\bconex(ao|oes)\b/], ['notificacoes', /\bnotificac\w+\b/], ['som', /\b(som|sons|volume|toque|audio|vibracao)\b/],
+  ['bateria', /\bbateria\b/], ['armazenamento', /\b(armazenamento|espaco|memoria)\b/], ['localizacao', /\b(localizacao|gps)\b/], ['seguranca', /\b(seguranca|senha|bloqueio|digital|biometria)\b/], ['acessibilidade', /\bacessibilidade\b/],
+  ['data', /\b(data|hora|relogio)\b/], ['idioma', /\b(idioma|lingua|teclado)\b/], ['aplicativos', /\b(apps?|aplicativos?|permiss(ao|oes))\b/], ['sobre', /\b(sobre o (telefone|celular|dispositivo)|versao|sistema)\b/], ['tela', /\b(tela|display|brilho|inatividade|papel de parede)\b/],
+];
+const FROM_ACTION = { 'tempo-tela': 'tela', volume: 'som', bateria: 'bateria', notificacoes: 'notificacoes' };
+const PHONE_SUBJECT_MS = 3 * 60 * 1000;
+/** O último pedido feito ao celular: "agora entra na opção tela" continua nele. */
+let recent = { at: 0 };
+export const forgetPhone = () => { recent = { at: 0 }; };
+export const phoneSubject = (now = Date.now()) => (recent.acao && now - recent.at < PHONE_SUBJECT_MS ? recent : null);
+
+/** "Abre as configurações nessa parte", "clica lá na tela": uma tela de configuração do celular. */
+function settingsRequest(t, phoneSaid) {
+  const before = phoneSubject();
+  if ((!phoneSaid && !before) || /\b(computador|pc|notebook|windows|jarvis|tv|projeto|nao|aument\w+|diminu\w+|mud\w+|coloc\w+|deix\w+|alter\w+)\b/.test(t)) return null;
+  if (!/\b(abr\w+|entr\w+|mostr\w+|clic\w+|toc[ao]\w*|toque|aperta\w*|vai|ir|ver|acess\w+|me leva)\b/.test(t)) return null;
+  const inSettings = before && (before.acao === 'ajustes' || FROM_ACTION[before.acao] || /^(configurac|ajustes)/.test(normalize(before.alvo ?? '')));
+  const named = /\b(configurac\w+|ajustes?|opc(ao|oes)|parte|menu|secao|aba)\b/.test(t);
+  if (!named && !(phoneSaid && /\b(clic\w+|aperta\w*|entr\w+)\b/.test(t)) && !(inSettings && /\b(clic\w+|toc\w+|toque|aperta\w*|entr\w+)\b/.test(t))) return null;
+  // "pra eu ver se está 2 minutos" e "do meu celular" não dizem qual tela
+  const about = t.replace(/\b(para|pra) (eu|mim) .*$/, ' ').replace(new RegExp(`\\b[nd]?o (meu )?${PHONE}\\b`, 'g'), ' ');
+  const section = SECTIONS.find(([, re]) => re.test(about))?.[0];
+  if (section) return { acao: 'ajustes', alvo: section };
+  if (before && /\b(ness[ea]|dess[ea]|nest[ea]|dest[ea]|naquel[ea]|ai|la|nisso|disso|isso)\b/.test(about)) { const same = before.acao === 'ajustes' ? before.alvo : FROM_ACTION[before.acao]; if (same) return { acao: 'ajustes', alvo: same }; }
+  return /\b(configurac\w+|ajustes)\b/.test(about) && !phoneSaid ? { acao: 'abrir', alvo: 'configuracoes' } : null;
+}
 const AMOUNT = { um: 1, dois: 2, tres: 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, meia: 30 };
 /** "Dez minutos", "30 segundos", "meia hora" → segundos. */
 function seconds(t) {
@@ -32,6 +60,8 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   const phoneSaid = new RegExp(`\\b${PHONE}\\b`).test(t);
   const whats = /\b(whats\w*|zap\w*|wpp)\b/.test(t);
   const mine = phoneSaid || fromPhone;
+  const settings = settingsRequest(t, phoneSaid);
+  if (settings) return settings;
   // "Tem mensagem pendente no WhatsApp?": quem sabe é o celular
   if (!/\b(mand|envi|escrev|prepar|agend|program|diz|deslig|ativ|desativ|apag|limp|silenci|coloc)\w*/.test(t) && !/\b(e ?mails?|commits?|github|windows|discord|computador|pc|agendad\w+|chatgpt|gpt)\b/.test(t) && !/\b(o que e|como|por ?que)\b/.test(t)
     && (/\bnotificac\w+\b/.test(t) || ((mine || whats) && /\b(mensage(m|ns)|recados?)\b/.test(t) && /\b(pendente\w*|nov[ao]s?|nao lidas?|cheg\w+|recebi|tem|tenho|verific\w+|ve|ver|olha|mandou|mandaram)\b/.test(t)))) return { acao: 'notificacoes', alvo: whats ? 'whatsapp' : '' };
@@ -51,6 +81,7 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   if (new RegExp(`\\b(perdi|cade|onde (esta|ta|foi|deixei)|ach\\w+|encontr\\w+|localiz\\w+|toc\\w+|apit\\w+|cham\\w+)\\b (?:(?:o|a|meu|esse|no|para|pra) )*${PHONE}\\b`).test(t) || new RegExp(`\\bfaz\\w* .*${PHONE} (tocar|apitar)`).test(t)) return { acao: 'tocar' };
   if (/\bbateria\b/.test(t)) return { acao: 'bateria' };
   if (/\b(volume|som)\b/.test(t)) return { acao: 'volume', alvo: /\b(aument\w+|sobe|mais)\b/.test(t) ? 'mais' : /\b(abaix\w+|diminu\w+|baixa|menos)\b/.test(t) ? 'menos' : t.match(/\b\d{1,3}\b/)?.[0] ?? 'mais' };
+  if (phone && /\b(clic\w+|toque em|toca em|aperta\w*)\b/.test(t)) return { acao: 'nao-clica' };
   const verb = t.match(/\b(abr\w+|entr\w+|inici\w+|coloc\w+|bota)\b\s+(.+)$/);
   if (!verb || !(ON_PHONE.test(t) || here)) return null;
   t = verb[2].replace(ON_PHONE, ' ').replace(/\b(aqui|pra mim|para mim|por favor|agora)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:n?[oa]s?|meus?|minhas?|um|uma|aplicativo|app|jogo|site)(?: d[eoa])? )+/, '');
@@ -63,6 +94,8 @@ const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connecte
 /** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
 export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
+  if (acao === 'nao-clica') return 'No celular eu abro aplicativos e telas de configuração, mas não clico dentro deles. Diga qual tela você quer, por exemplo: abre as configurações de som do celular.';
+  recent = { acao, alvo, at: Date.now() };
   if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
   let answer = await d.send(order);

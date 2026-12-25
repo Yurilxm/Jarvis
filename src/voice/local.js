@@ -16,7 +16,7 @@ import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
-import { phoneAction, phoneRequest } from '../phone/requests.js';
+import { forgetPhone, phoneAction, phoneRequest } from '../phone/requests.js';
 import { runTv, tvRequest } from '../tv/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
@@ -25,7 +25,8 @@ import { countRequest, runCount } from '../workspace/count.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
-import { matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
+import { forgetFollowup } from './followup.js';
+import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
 import { routineRequest, runRoutineRequest } from './routines.js';
 
@@ -37,9 +38,11 @@ export const clearsChat = (text) => {
   if (/\b(whats\w*|discord|zap|\w*gpt|emails?|com o|com a|commits?|branch|nao)\b/.test(t) || t.split(' ').length > 16) return false;
   return /\b(limp|apag|zer|esvazi)\w* .*\b(chat|conversa|historico|mensagens)\b/.test(t) || /\blimp\w* .*\b(terminal|tela|painel|jarvis)\b/.test(t) || /\b(abr|inici|comec|cri)\w* (uma |um )?(outr[ao]|nov[ao]) (conversa|sessao|chat)\b/.test(t) || /\bfech\w* (ess[ae]|est[ae]|a) (sessao|conversa|chat)\b/.test(t);
 };
-const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+) (?:(?:o|a|meu|esse|seu) )*(?:on ?-?board|onibord|dashboard|painel|jarvis)(?: (?:do jarvis|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
+const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+|carreg\w+|vai pro|volta pro) (?:(?:o|a|meu|minha|esse|essa|seu|sua|janela d[oa]|tela d[oa]) )*(?:on ?-?board(?:ing)?|onibord\w*|dashboard|painel(?: de controle do jarvis)?|interface|assistente(?: pessoal| virtual)?|jarvis)(?: (?:do jarvis|do assistente|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
 /** "Abre o on-board", "abre o Jarvis no computador". */
-export const opensPanel = (text) => PANEL.test(normalize(stripPoliteness(stripWakeWord(text)) || text)) || PANEL.test(normalize(text));
+export const opensPanel = (text) => [stripPoliteness(stripWakeWord(text)) || text, text].some((s) => PANEL.test(panelWord(normalize(s))));
+/** O Whisper escreve "pairel", "painéu", "panel". */
+const panelWord = (t) => t.split(' ').map((w) => (w.length >= 5 && w.length <= 7 && w !== 'papel' && editDistance(w, 'painel') <= 1 ? 'painel' : w === 'paineu' ? 'painel' : w)).join(' ');
 
 /** @returns {{ tipo: string, pedido: object, descricao: string }|null} */
 export function localRequest(said, { project, projects = [], fromPhone = false } = {}) {
@@ -74,7 +77,7 @@ const INFO = new Set(['info', 'listar', 'ler']);
 export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'limpar') {
-    forgetTurns(); forgetChat(); forgetSubject(); forgetFavorites();
+    forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites();
     await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
     await speak('Limpei a conversa. Pode falar.');
   } else if (tipo === 'rotina') {
@@ -82,7 +85,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'conversa') {
-    const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
+    const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, fromAI, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'tv') {

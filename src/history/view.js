@@ -163,7 +163,7 @@ export function peekGitLog(limit = 10) {
     const out = execFileSync(
       'git',
       ['log', `-${limit}`, '--pretty=format:%h|%ad|%s', '--date=short'],
-      { encoding: 'utf-8' }
+      { windowsHide: true, encoding: 'utf-8' }
     ).trim();
 
     if (!out) {

@@ -37,11 +37,11 @@ export async function runReleaseFromCommit(bump) {
   success(`Versão atualizada para ${newVersion} (package.json + README).`);
 
   try {
-    execSync(`git add package.json README.md`, { encoding: 'utf-8', stdio: 'inherit' });
-    execSync(`git commit -m "chore: bump version to ${tagName}"`, { encoding: 'utf-8', stdio: 'inherit' });
-    execSync(`git tag ${tagName}`, { encoding: 'utf-8', stdio: 'inherit' });
-    execSync('git push', { encoding: 'utf-8', stdio: 'inherit' });
-    execSync(`git push origin ${tagName}`, { encoding: 'utf-8', stdio: 'inherit' });
+    execSync(`git add package.json README.md`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
+    execSync(`git commit -m "chore: bump version to ${tagName}"`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
+    execSync(`git tag ${tagName}`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
+    execSync('git push', { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
+    execSync(`git push origin ${tagName}`, { windowsHide: true, encoding: 'utf-8', stdio: 'inherit' });
     success(`Release ${tagName} concluída!`);
 
     // Após o release, fazer merge dev → main e voltar para dev
