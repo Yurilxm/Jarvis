@@ -1,11 +1,11 @@
-import { closeApp, closeWindow, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
 import { normalize } from './intentMatcher.js';
 import { rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -24,7 +24,25 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
     case 'proxima': case 'anterior': case 'tocar': await d.mediaKey(r.acao); return say('Pronto.');
     case 'minimizar': await d.showDesktop(); return say('Minimizei tudo.');
     case 'bloquear': return (await d.lockScreen()) ? say('Bloqueei o computador.') : say('Não consegui bloquear.', 'error');
-    case 'nao-desligar': await d.power('cancelar'); return say('Cancelei. O computador continua ligado.');
+    case 'vai-desligar': { const p = d.pendingPower(); return { ...(await say(p ? `Sim, vai ${p.acao} em ${Math.max(1, Math.round((p.em - Date.now()) / 1000))} segundos. Para desistir, diga: cancela o desligamento.` : 'Não. Não há nenhum desligamento marcado.')), aside: true }; }
+    case 'nao-desligar': { const p = d.pendingPower(); await d.power('cancelar'); return say(p ? 'Cancelei. O computador continua ligado.' : 'Não vou desligar. O computador continua ligado, sem nenhum desligamento marcado.'); }
+    case 'fechar-tudo': {
+      if (confirmed && r.janelas) {
+        const left = await d.closeWindows(r.janelas.map((w) => w.h));
+        const names = [...new Set(r.janelas.filter((w) => left.includes(w.h)).map((w) => w.nome))];
+        return say(names.length ? `Fechei o que dava. Ainda ${names.length === 1 ? 'está aberto' : 'estão abertos'}: ${names.join(', ')}. Veja se há algo para salvar.` : 'Fechei tudo. O painel e o terminal continuam abertos.');
+      }
+      const keep = (w) => (r.menos ?? []).some((m) => [w.nome, w.p, w.t].some((x) => normalize(x ?? '').includes(m)));
+      const janelas = (await d.openWindows()).filter((w) => !keep(w));
+      if (!janelas.length) return say('Não há nenhum programa aberto para fechar.');
+      const names = [...new Set(janelas.map((w) => w.nome))];
+      return { action: 'confirm', question: `Fecho ${names.length === 1 ? 'este programa' : `estes ${names.length} programas`}: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` e mais ${names.length - 10}` : ''}? O painel e o terminal ficam.`, match: { argv: ['__pc__'], request: { ...r, janelas }, description: 'Fecha os programas abertos' } };
+    }
+    case 'fechar-terminal': {
+      if (confirmed && r.janelas) return say((await d.closeWindows(r.janelas)).length ? 'Pedi para fechar, mas o terminal está perguntando algo.' : 'Fechei o terminal.');
+      const janelas = await d.terminalWindows();
+      return janelas.length ? { action: 'confirm', question: 'Fecho o terminal? O que estiver rodando nele para.', match: { argv: ['__pc__'], request: { ...r, janelas }, description: 'Fecha o terminal' } } : say('Não há terminal aberto.');
+    }
     case 'desligar': case 'reiniciar':
       if (!confirmed) return { action: 'confirm', question: `${r.acao === 'desligar' ? 'Desligo' : 'Reinicio'} o computador em um minuto? Salve o que estiver aberto.`, match: { argv: ['__pc__'], request: r, description: `${capital(r.acao)} o computador` } };
       return (await d.power(r.acao)) ? say('Combinado: um minuto. Para desistir, diga: cancela o desligamento.') : say('Não consegui.', 'error');
@@ -54,6 +72,12 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   if (r.tipo === 'site') return (await d.openUrl(r.url)) ? say(`Abri o ${capital(r.alvo)}.`) : say('Não consegui abrir o navegador.', 'error');
 
   if (r.acao === 'fechar') {
+    if (r.mais?.length) {
+      const said = [];
+      const { mais, ...one } = r;
+      for (const alvo of [...new Set([r.alvo, ...mais])]) await pcAction({ ...one, alvo }, { speak: async (t) => said.push(t), projects, pc, confirmed });
+      return say(said.join(' '));
+    }
     const [app] = findApp(r.alvo, await d.listApps());
     const names = [...new Set([app?.nome, r.alvo].filter(Boolean))];
     for (const name of names) {

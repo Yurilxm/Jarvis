@@ -12,6 +12,13 @@ const TAIL = /\s*\b(por favor|(ai )?(para|pra) (mim|eu (ver|usar|jogar))|agora|a
 /** Isto é do Jarvis, do git ou do e-mail, não um programa. */
 const NOT_APP = /\b(emails?|branch(es)?|commits?|prs?|pull|tasks?|tarefas?|issues?|jira|readme|comandos?|resumo|relatorio|painel|agente|quarentena|contexto|servidor|projetos?|janela|tela|sessao|escuta|microfone|isso|ele|ela|esse|essa|extensao|site)\b/;
 
+/** "Fecha agora o WhatsApp": a palavrinha antes do nome não é o nome. */
+const lead = (s) => { let t = s; for (let p = ''; p !== t;) { p = t; t = t.replace(/^(agora|ai|la|logo|tambem|entao|ja|so|por favor|(para|pra) mim|o|a|os|as|meu|minha)\s+(?=\S)/, ''); } return t; };
+/** Desligar só vale se a frase for só isso. "Desligar o PC. E aí eu ia tentar…" é alguém contando uma história. */
+const ALONE = '(?: (?:agora|ja|de vez|ai|mesmo|por favor|(?:para|pra) mim|em um minuto|daqui a um minuto))*$';
+const OTHER_THING = /\b(tv|televisao|monitor|tela|luz|celular|telefone|microfone|servidor|bluetooth|mouse|som|escuta|jarvis)\b/;
+const ALL = /^(?:tudo|(?:todos )?(?:os )?(?:meus )?(?:programas|aplicativos|apps)|todas (?:as )?(?:minhas )?(?:janelas|telas))(?: (?:que )?(?:(?:esta|ta|estao|tao|estiver\w*) )?(?:abert[oa]s?)?(?: (?:no|do) (?:meu )?(?:pc|computador))?)?(?: (?:menos|exceto|tirando|so nao) (.+))?$/;
+
 const clean = (s) => { let t = s.trim(); for (let p = ''; p !== t;) { p = t; t = t.replace(TAIL, '').trim(); } return t; };
 
 /** O que se diz antes do pedido: "tá, você consegue agora…". */
@@ -25,6 +32,20 @@ export const rememberOpen = (alvo, now = Date.now()) => { lastOpen = { alvo, at:
 export const lastOpened = (now = Date.now()) => (now - lastOpen.at < LAST_MS ? lastOpen.alvo : null);
 /** Só corrige o lugar: "não, no computador", "era para abrir no PC". */
 const WRONG_PLACE = /^(nao )?((eu )?(quero|queria|quis dizer|falei|disse|era)( (que|para) (voce )?)?( ?(abr\w+|isso))? ?)?(e )?n?[oa] (meu )?(pc|computador)( nao no (celular|telefone))?$/;
+
+/** "Eu não quero que desligue", "cancela o desligamento". */
+const stops = (t) => t.split(' ').length <= 25 && !OTHER_THING.test(t.replace(/^jarvis /, '')) && (/\b(cancela\w*|desist\w*|nao)\b.*\b(desligamento|reinicio|de desligar|reinicializacao)\b/.test(t)
+  || new RegExp(`\\bnao (?:(?:eu )?(?:quero|e|era|precisa|vai|pode|me)(?: (?:que|para|pra|mais|voce))* )?(?:deslig|reinici)\\w*(?: ${COMPUTER})?(?: (?:nao|por favor|ta|agora|mais))*$`).test(t));
+
+/** "Fecha o Google pra mim. O Chrome", "fecha o Discord e o WhatsApp": os nomes, na ordem. */
+function closingList(text) {
+  const after = stripWakeWord(String(text)).match(/(?<!\p{L})(?:fech|encerr)\p{L}*\s+(.+)$/iu)?.[1] ?? '';
+  const parts = after.split(/[.,;]+\s*|\s+e\s+(?=[oa]s?\s)/iu).map((p) => lead(clean(normalize(p)))).filter((p) => p && !/^(por favor|obrigad[oa]|valeu|(para|pra) mim)$/.test(p));
+  if (parts.some((p) => p.split(' ').length > 3 || NOT_APP.test(p))) return [];
+  // "O Google. O Chrome": é o mesmo programa, dito duas vezes
+  const names = parts.map((p) => (/^(google|chrome)$/.test(p) ? 'google chrome' : p));
+  return [...new Set(names)].length === 1 && names.length > 1 ? [names[0], names[0]] : [...new Set(names)];
+}
 
 /** @returns {{ acao: string, alvo?: string, tipo?: 'pasta'|'jogo'|'app', url?: string, valor?: number, claro?: boolean }|null} */
 export function pcRequest(text) {
@@ -46,7 +67,8 @@ export function pcRequest(text) {
   if (lastOpened() && /\babr\w+ (ele|ela|isso)\b.*\b(internet|navegador|site|web)\b/.test(t)) { const alvo = normalize(lastOpened()); return SITES[alvo] ? { acao: 'abrir', tipo: 'site', alvo, url: SITES[alvo], claro: true } : pcRequest(`abre o site ${alvo}`); }
   // "Verifica para mim e abre ele": o último programa citado
   if (lastOpened() && /(^|\be )abr\w+ (ele|ela|isso)( (pra|para) mim| ai| la| agora)?$/.test(t)) return pcRequest(`abre ${lastOpened()}`);
-  if (/\bnao\b/.test(t)) return null;
+  if (stops(plain)) return { acao: 'nao-desligar' };
+  if (/\bnao\b/.test(t) && !/^(fech|encerr)\w* .*\bso nao\b/.test(t)) return null;
 
   if (/\b(musica|video|faixa)\b/.test(t) && t.split(' ').length <= 6) {
     if (/\b(proxim\w+|pula\w*|passa\w*|avanca)\b/.test(t)) return { acao: 'proxima' };
@@ -54,16 +76,25 @@ export function pcRequest(text) {
     if (/^(paus\w+|para|pare|continua\w*|despausa|toca|retoma)\b/.test(t)) return { acao: 'tocar' };
   }
   if (new RegExp(`^(bloque\\w+|trav\\w+|tranc\\w+) ${COMPUTER}`).test(t)) return { acao: 'bloquear' };
-  if (/\b(cancela\w*|desist\w*|nao)\b.*\b(desligamento|reinicio|de desligar|reinicializacao)\b/.test(t)) return { acao: 'nao-desligar' };
-  if (new RegExp(`^(desliga\\w*) ${COMPUTER}`).test(t)) return { acao: 'desligar' };
-  if (new RegExp(`^(reinicia\\w*) ${COMPUTER}`).test(t)) return { acao: 'reiniciar' };
+  if (stops(plain)) return { acao: 'nao-desligar' };
+  if (new RegExp(`\\b(vai|ira|esta|ta|va) (mesmo )?(deslig\\w+|reinici\\w+) ${COMPUTER}|\\b${COMPUTER} vai (mesmo )?(deslig|reinici)\\w+`).test(plain) && plain.split(' ').length <= 16) return { acao: 'vai-desligar' };
+  if (new RegExp(`^(desliga\\w*) ${COMPUTER}${ALONE}`).test(t)) return { acao: 'desligar' };
+  if (new RegExp(`^(reinicia\\w*) ${COMPUTER}${ALONE}`).test(t)) return { acao: 'reiniciar' };
   if (/^(minimiza\w* (tudo|as janelas|todas)|mostra\w* a area de trabalho)/.test(t)) return { acao: 'minimizar' };
 
   if (/^((da|de|aperta|faz|usa|manda) )?(um |o )?alt ?(mais )?f ?(4|quatro)\b/.test(t) || /^(fech\w+|encerr\w+) (ess[ae]|est[ae]|a) (janela|programa|tela|aplicativo|jogo)( (aberta|aberto|que (esta|ta) (aberta|aberto|na frente)|da frente|atual))?$/.test(clean(t))) return { acao: 'fechar-frente' };
   const m = t.match(/^(abre|abrir|abra|abri|inicia|iniciar|executa|executar|joga|jogar|entra|entrar|fecha|fechar|feche|encerra|encerrar)\s+(?:(?:n[oa]|em)\s+)?(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas)\s+)*(.+)$/);
   if (!m) return null;
   const closing = /^(fech|encerr)/.test(m[1]);
-  let rest = clean(m[2]);
+  let rest = lead(clean(m[2]));
+  if (closing) {
+    const all = rest.match(ALL);
+    if (all) return { acao: 'fechar-tudo', menos: all[1] ? all[1].split(/\s+e\s+/).map((s) => lead(clean(s))) : [], claro: true };
+    const list = closingList(text);
+    if (list.length > 1) return { acao: 'fechar', alvo: list[0], mais: list.slice(1), claro: false };
+    if (/^google$/.test(rest)) rest = 'google chrome';
+    if (/^(terminal|terminais|powershell|prompt( de comando)?)$/.test(rest)) return { acao: 'fechar-terminal', claro: true };
+  }
   const kind = rest.match(/^(pasta|jogo|programa|aplicativo|app|site|navegador)(?:\s+(?:d[aeo]s?|chamad[oa]))?\s+(.+)$/);
   const tipo = kind && (kind[1] === 'pasta' ? 'pasta' : kind[1] === 'jogo' ? 'jogo' : kind[1] === 'site' ? 'site' : 'app');
   if (kind) rest = clean(kind[2].replace(/^(?:o|a|os|as|meus?|minhas?)\s+/, ''));

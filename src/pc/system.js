@@ -107,9 +107,12 @@ export function systemRequest(text) {
   if (/\b(copi\w+)\b.*\b(print|captura|screenshot)\b/.test(t)) return { acao: 'copiar-print' };
   if (/\b(tira|tirar|tire|bate|faz|salva|captura)\w* .*\b(print|printscreen|captura de tela|foto da (minha )?tela|screenshot)\b/.test(t) || /^(tira|tire|tirar|bate) print\b/.test(t)) return { acao: 'print', ...(PANEL_IMAGE.test(t) ? { valor: 'painel' } : {}) };
   if (/\b(esvazi\w+|limp\w+) .*lixeira\b/.test(t) && MACHINE.test(t)) return { acao: 'esvaziar-lixeira' };
-  if (/\b(suspend\w+|hibern\w+)\b/.test(t) && (MACHINE.test(t) || t.split(' ').length <= 2)) return { acao: 'suspender' };
+  if (/\b(suspend\w+|hibern\w+)\b/.test(t) && t.split(' ').length <= 10 && (MACHINE.test(t) || t.split(' ').length <= 2)) return { acao: 'suspender' };
   if (/\b(coloca|bota|poe|manda)\w* (o |meu |esse )*(computador|pc|notebook) (para|pra) dormir\b/.test(t)) return { acao: 'suspender' };
-  if (/\b(desliga|apaga|desligar|apagar) (a |o )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(t)) return { acao: 'apagar-tela' };
+  const ends = t.replace(/( (por favor|agora|ai|de novo|(para|pra) mim))+$/, '');
+  if (/\b(liga|ligar|ligue|acende|acender|acenda|religa|volta) (a |o )?(meu |minha )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(ends)) return { acao: 'acender-tela' };
+  if (/\b(deslig|lig|desativ|ativ|relig|reativ)(a|ar|ue|e) (o )?(meu )?mouse$/.test(ends)) return { acao: 'mouse' };
+  if (/\b(desliga|apaga|desligar|apagar|desligue|apague) (a |o )?(meu |minha )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(ends)) return { acao: 'apagar-tela' };
   if (/\bbrilho\b/.test(t) && !/\bconfigurac/.test(t)) {
     const n = Number(t.match(/\b(\d{1,3})\b/)?.[1]);
     return { acao: 'brilho', valor: n <= 100 ? String(n) : /\b(aument\w+|sobe|mais)\b/.test(t) ? 'mais' : 'menos' };
@@ -175,7 +178,10 @@ export async function runSystem(r, { confirmed = false, ...deps } = {}) {
     }
     case 'esvaziar-lixeira': await d.run('Clear-RecycleBin -Force -ErrorAction SilentlyContinue'); return { fala: 'Esvaziei a lixeira do Windows.' };
     case 'suspender': d.run('Start-Sleep 4; Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.Application]::SetSuspendState(\'Suspend\',$false,$false)').catch(() => {}); return { fala: 'Boa noite. Dormindo em alguns segundos.' };
-    case 'apagar-tela': await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null"); return { fala: 'Apaguei a tela. Mexa no mouse para voltar.' };
+    // Um toque mínimo no mouse, ida e volta, é o que acorda o monitor
+    case 'acender-tela': await d.run("$k=Add-Type -PassThru -Name N -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,int x,int y,uint d,UIntPtr e); [DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'; [void]$k::SetThreadExecutionState(2); $k::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; $k::mouse_event(1,-1,0,0,[UIntPtr]::Zero)"); return { fala: 'Liguei o monitor.' };
+    case 'mouse': return { fala: 'O mouse eu não consigo ligar nem desligar: isso é no botão dele. O monitor eu consigo.' };
+    case 'apagar-tela': await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null"); return { fala: 'Apaguei a tela. Para voltar, diga: liga o monitor. Mexer no mouse também acende.' };
     case 'brilho': {
       const target = /^\d+$/.test(r.valor) ? r.valor : `([Math]::Max(5,[Math]::Min(100,(Get-CimInstance -Namespace root/wmi WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness ${r.valor === 'mais' ? '+' : '-'} 20)))`;
       try {

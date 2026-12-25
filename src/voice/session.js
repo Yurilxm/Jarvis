@@ -49,6 +49,8 @@ export function parseConfirmation(text, question = "") {
   const turned = question && !/não dá para desfazer/i.test(question) && String(text).match(/^\s*n[ãa]o\s*[,.]\s*(pode\s+.+)$/iu)?.[1];
   if (turned && /^pode (apagar|excluir|mandar|enviar|fazer|jogar|salvar|marcar)\b/.test(normalize(turned)) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|depois)\b/.test(normalize(turned))) return true;
   const t = normalize(text);
+  // "Jarvis, eu quero que cancele. Eu não quero desligar": recusa comprida. Sem "mas" nem outro pedido no meio
+  if (question && !/cancel/i.test(question) && t.split(" ").length <= 20 && /\b(quero que (voce )?cancele|pode cancelar|cancela (isso|tudo|ai)|nao (eu )?(quero|e para|era para|pode|faz|faca|deslig\w+|reinici\w+))\b/.test(t) && !/\b(mas|porem|so|quero que (?!(voce )?(cancele|deslig|reinici|faca))|manda|troca|muda|coloca|abre)\b/.test(t)) return false;
   if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && /\b(mas|porem|antes|depois|outr[oa]|talvez|acho)\b/.test(t)) return null;
   if (question && /^(sim|pode|confirmo|claro|isso|quero)\b/.test(t) && !/\b(nao|nunca|cancela\w*|espera|deixa|mas|porem|antes|depois|outr[oa]|errado|talvez|acho|parar|desist\w*)\b|\b(para|pare)$/.test(t)) {
     // Frase longa vale se só repete a pergunta: "sim, pode abrir o agente nesse projeto".

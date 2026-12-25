@@ -92,6 +92,7 @@ Não há lint. O CI roda os testes em Ubuntu (Node 20 e 22): nada pode depender 
 
 - `src/voice/followup.js`: o fio da conversa. `noteRequest` guarda o último pedido e a resposta; `retryOf` ("pronto, permiti") só repete o que está em `SAFE`; `movedToPhone` refaz no celular. O assunto do celular fica em `phoneSubject` (`src/phone/requests.js`); parte nova das configurações entra em `SECTIONS` e em `TELAS` (`Aparelho.kt`).
 - Mensagem sai direto só com `sure` (`runChat`): a pessoa disse para quem e o quê, sem dúvida no nome. Marque `duvida: true` em todo pedido montado ou corrigido pelo Jarvis; vindo da IA, sempre pergunta.
+- Ação que derruba trabalho (desligar, `fechar-tudo`, `fechar-terminal`) só vale com a frase inteira sendo o pedido (`ALONE`, `ALL` em `src/pc/requests.js`): o microfone pega conversa e ditado. Recusa comprida é "não" (`parseConfirmation`). `src/pc/shutdown.js` guarda o desligamento marcado, lido pela voz e pelo painel.
 - `src/audit/`: `stack` (partes do projeto e a linguagem de cada uma), `tests`, `dependencies` (npm audit ou osv.dev: só nomes e versões), `repository`, `secrets`, `all`. Usa o ambiente do próprio projeto e não instala nada. O que não deu para verificar é "atenção", nunca "ok".
 - `src/ai/project-prompts.js`: pedidos de analyze, ux e check conforme `detectKinds`. Tipo novo entra em `CHECKLISTS`, `LABELS` e `ARCHITECTURE`.
 - Análise não escreve no projeto: em `cli.js`, comando que só lê entra em `onlyReads`.

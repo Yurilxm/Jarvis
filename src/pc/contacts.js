@@ -22,7 +22,15 @@ export function rememberNick(nick, name) {
 }
 
 /** "Ivo, Y V O": o que foi soletrado é a grafia certa. */
-export const spelled = (text) => String(text).replace(/(?:\p{L}+[\s,]+(?:com |soletrando:? |[ée] )?)?(?<!\p{L})(\p{Lu}(?:[\s.-]+\p{Lu}){2,})(?!\p{L})\.?/gu, (_, l) => { const w = l.replace(/[^\p{L}]/gu, ''); return w[0] + w.slice(1).toLowerCase(); });
+const LETTER = { l: 'l', ele: 'l', n: 'n', ene: 'n', t: 't', te: 't', s: 's', esse: 's', r: 'r', erre: 'r', m: 'm', eme: 'm', p: 'p', pe: 'p', f: 'f', efe: 'f', c: 'c', ce: 'c', b: 'b', be: 'b', d: 'd', de: 'd', a: 'a', e: 'e', i: 'i', o: 'o', z: 'z' };
+const SWAP = { y: /i/i, ph: /f/i, k: /c|qu/i, w: /v/i, th: /t(?!h)/i, z: /s/i };
+const sameCase = (from, to) => (from === from.toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to);
+/** "Felipe com dois L's" é Fellipe; "Felipe com PH" é Phelipe. */
+export const doubled = (text) => String(text)
+  .replace(/(\p{L}{3,}),?\s+(?:se escreve |escrito |[ée] )?com\s+(?:dois|duas|2)\s+(\p{L}{1,4}?)(?:['’]?s)?(?!\p{L})/giu, (all, name, said) => { const l = LETTER[normalize(said)]; const at = l ? name.toLowerCase().indexOf(l, 1) : -1; return at < 0 || name.toLowerCase()[at + 1] === l ? (at < 0 ? all : name) : name.slice(0, at) + l + name.slice(at); })
+  .replace(/(\p{Lu}\p{L}{2,}),?\s+(?:se escreve |escrito |[ée] )?com\s+(Y|PH|K|W|TH|Z)(?!\p{L})/gu, (all, name, l) => { const re = SWAP[l.toLowerCase()]; return re.test(name) ? name.replace(re, (x) => sameCase(x[0], l.toLowerCase())) : name.toLowerCase().includes(l.toLowerCase()) ? name : all; });
+
+export const spelled = (text) => doubled(text).replace(/(?:\p{L}+[\s,]+(?:com |soletrando:? |[ée] )?)?(?<!\p{L})(\p{Lu}(?:[\s.-]+\p{Lu}){2,})(?!\p{L})\.?/gu, (_, l) => { const w = l.replace(/[^\p{L}]/gu, ''); return w[0] + w.slice(1).toLowerCase(); });
 
 const PART = /[,;.]\s*(?=(?:e\s+)?(?:[oa]\s+)?(?:minha|meu)\s)|\s+e\s+(?=(?:[oa]\s+)?(?:minha|meu)\s)/iu;
 const NAME = "(\\p{Lu}[\\p{L}'-]*(?:\\s+\\p{Lu}[\\p{L}'-]*){0,2})[.!]?$";

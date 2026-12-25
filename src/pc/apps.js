@@ -5,6 +5,7 @@ import path from 'node:path';
 import { editDistance, normalize } from '../voice/intentMatcher.js';
 import { noteOpened } from './opened.js';
 import { WINDOW_LIST } from './window-list.js';
+import { notePower, pendingPower } from './shutdown.js';
 import { handsOff } from '../utils/hands-off.js';
 import { soundKey } from '../workspace/mention.js';
 
@@ -141,6 +142,21 @@ const closed = (out) => { const { achou, ficou } = JSON.parse(out); return !acho
 export const closeApp = async (name, { run = powershell } = {}) => (name.trim().length < 3 || TOO_BROAD.test(normalize(name)) ? 0
   : closed(await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { $_.p -ne 'explorer' -and (Casa $_ $env:JARVIS_ALVO) });${CLOSE}`, { JARVIS_ALVO: name.replace(/[*?[\]`]/g, '') }, 30000)));
 
+/** Os programas com janela aberta. O painel, a área de trabalho e o terminal ficam de fora: no terminal pode haver algo rodando. */
+const TERMINAL = '^(WindowsTerminal|conhost|powershell|pwsh|cmd|OpenConsole)$';
+export async function openWindows({ run = powershell } = {}) {
+  const out = await run(`${WINDOW_LIST}ConvertTo-Json -Compress @($janelas | Where-Object { !$_.painel -and $_.p -notmatch '${TERMINAL}' -and !($_.p -match '^(TextInputHost|SystemSettings)$' -and !$_.t) } | ForEach-Object { $nome=$_.d; if ($_.p -eq 'ApplicationFrameHost' -or !$nome) { $nome=$_.t }; if ($_.p -eq 'explorer') { $nome='Explorador de Arquivos' }; @{ h="$($_.h)"; nome=$nome; p=$_.p; t=$_.t } })`);
+  const list = JSON.parse(out || '[]');
+  return Array.isArray(list) ? list : [list];
+}
+/** Pede para fechar, como no X, e conta o que ficou aberto. Quem tem algo a salvar pergunta e fica. @returns {Promise<string[]>} */
+export async function closeWindows(handles, { run = powershell } = {}) {
+  const out = await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { ($env:JARVIS_ALVO -split ',') -contains "$($_.h)" }); foreach ($w in $alvos) { [void][JarvisLista.L]::Close($w.h) }; for ($i=0; $i -lt 20 -and @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) }).Count; $i++) { Start-Sleep -Milliseconds 300 }; ConvertTo-Json -Compress @($alvos | Where-Object { [JarvisLista.L]::Open($_.h) } | ForEach-Object { "$($_.h)" })`, { JARVIS_ALVO: handles.filter((h) => /^\d+$/.test(h)).join(',') }, 40000);
+  const left = JSON.parse(out || '[]');
+  return Array.isArray(left) ? left : [left];
+}
+export const terminalWindows = async ({ run = powershell } = {}) => { const l = JSON.parse(await run(`${WINDOW_LIST}ConvertTo-Json -Compress @($janelas | Where-Object { $_.p -match '${TERMINAL}' } | ForEach-Object { "$($_.h)" })`) || '[]'); return Array.isArray(l) ? l : [l]; };
+
 /** A janela que a pessoa está usando, sem contar o painel. @returns {Promise<{ h: string, nome: string }|null>} */
 export const frontWindow = async ({ run = powershell } = {}) => JSON.parse(await run(`${WINDOW_LIST}$w=Frente; if ($w) { $nome=$w.d; if ($w.p -eq 'ApplicationFrameHost') { $nome=$w.t }; if (!$nome) { $nome=$w.p }; ConvertTo-Json -Compress @{ h="$($w.h)"; nome=$nome } } else { 'null' }`));
 export const closeWindow = async (h, { run = powershell } = {}) => closed(await run(`${WINDOW_LIST}$alvos=@($janelas | Where-Object { "$($_.h)" -eq $env:JARVIS_ALVO });${CLOSE}`, { JARVIS_ALVO: String(h) }, 30000));
@@ -153,7 +169,8 @@ export const mediaKey = (name, { run = powershell } = {}) => run(KEY(MEDIA[name]
 export const lockScreen = ({ run = start } = {}) => run('rundll32.exe', ['user32.dll,LockWorkStation']);
 export const showDesktop = ({ run = powershell } = {}) => run('(New-Object -ComObject Shell.Application).MinimizeAll()');
 /** Com um minuto para desistir: "cancela o desligamento". */
-export const power = (what, { run = start } = {}) => run('shutdown.exe', what === 'cancelar' ? ['/a'] : [what === 'reiniciar' ? '/r' : '/s', '/t', '60']);
+export const power = async (what, { run = start } = {}) => { const ok = await run('shutdown.exe', what === 'cancelar' ? ['/a'] : [what === 'reiniciar' ? '/r' : '/s', '/t', '60']); if (ok) notePower(what); return ok; };
+export { pendingPower };
 
 /** Deixa a imagem pronta para colar em outro programa. */
 export const copyImage = (file, { run = powershell } = {}) => run("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=[Drawing.Image]::FromFile($env:JARVIS_ARQUIVO); [Windows.Forms.Clipboard]::SetDataObject($i,$true); $i.Dispose()", { JARVIS_ARQUIVO: file });

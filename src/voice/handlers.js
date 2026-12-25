@@ -687,6 +687,8 @@ async function route(text, opts) {
   if (opts.fromAI && /^(ditado|rotina)$/.test(local?.tipo ?? "")) return { action: "unknown" };
   const site = explained || extension || phone || panel || local ? null : webRequest(said);
   const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
+  // Uma conversa comprida não desliga nem fecha tudo por palpite da IA
+  if (opts.fromAI && /^(desligar|reiniciar|fechar-tudo|fechar-terminal)$/.test(asked?.acao ?? "") && tokenize(opts.dito ?? "").length > LONG) return { action: "unknown" };
   // "Abre o painel" e outras frases prontas ganham de um programa de nome parecido
   const pc = asked && (!/^(abrir|fechar)$/.test(asked.acao) || !match.intent || match.matchedBy !== "phrase" || asked.claro) ? asked : null;
   const mail = explained || extension || phone || site || pc || panel || local ? null : mailRequest(correctMishearing(text), { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });

@@ -2,7 +2,7 @@ import { matchIntent, normalize, stripWakeWord } from '../voice/intentMatcher.js
 import { soundKey } from '../workspace/mention.js';
 import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
-import { FAMILY, nickOf, rememberNick, shownNick, spelled, teachRequest } from './contacts.js';
+import { doubled, FAMILY, nickOf, rememberNick, shownNick, spelled, teachRequest } from './contacts.js';
 import { readRuntimeVoiceConfig } from '../voice/config.js';
 import { noteFailure } from '../voice/failures.js';
 import { MINUTE, spokenHour, when } from './reminders.js';
@@ -93,7 +93,7 @@ const OTHER = /\b(e ?mails?|commit\w*|branch|main|projetos?|arquivos?|relatorio|
 /** @returns {{ acao: 'enviar'|'ligar'|'abrir'|'imagem'|'sair'|'desistir', app: 'whatsapp'|'discord', nome?: string, texto?: string, video?: boolean }|null} */
 export function chatRequest(text, now = Date.now()) {
   // "Para o... pro... pra uma pessoa": quem fala procura a palavra
-  const said = placed(stripWakeWord(String(text)).trim()).replace(/\b(?:(?:pro|pra|para o|para a|para|ao)\s*(?:\.{2,}|…|,)\s*)+(?=(?:pro|pra|para|ao)\b)/giu, '')
+  const said = placed(doubled(stripWakeWord(String(text)).trim())).replace(/\b(?:(?:pro|pra|para o|para a|para|ao)\s*(?:\.{2,}|…|,)\s*)+(?=(?:pro|pra|para|ao)\b)/giu, '')
     .replace(/\b(pr[ao]|para o|ao|do|com o) (?:meu )?contato (?=\p{L})/giu, '$1 ')
     .replace(/\b(?:pra|para) mim,?\s+(?:l[áa]\s+)?(?=(?:pra|para|pro|ao)\s+\p{L})/giu, '') // "manda pra mim, pra Ana"
     .replace(/\b(?:pra|para|pro) (?:ela|ele),?\s+(?:l[áa]\s+)?(?=(?:pra|para|pro|ao)\s+\p{L})/giu, '')
@@ -108,6 +108,9 @@ export function chatRequest(text, now = Date.now()) {
     const { falta, pedido, opcoes = [], denovo } = waiting;
     // Não achou da primeira vez: a frase seguinte pode ser só o nome certo, ou já outro assunto
     const other = denovo && (/^(que|qual|quais|quem|quant\w+|quando|como|onde)\b/.test(t) || !/\bnome\b|\bsalv[oa]\b|^(e|eh) /.test(t) && (t.split(' ').length > 3 || APP.test(said) || CALL.test(t) || WRITES.test(t) || matchIntent(said).intent || pcRequest(said)));
+    // "Nenhum desses três, é o Felipe com dois L's": é outra pessoa, e o recado é o mesmo
+    const another = opcoes.length && spelled(said).match(/^(?:[Nn]enhum\p{L}*|[Nn][ãa]o)(?!\p{L}).*?(?<!\p{L})(?:[ée]|quero|seria|procuro)\s+(?:para |pra |pro |[oa] )*(\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})[.!]?$/u)?.[1];
+    if (another) return { ...pedido, nome: another, certo: false };
     if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*)\b|^para$/.test(t)) return { acao: 'desistir', app: pedido.app };
     if (falta === 'texto') return { ...pedido, duvida: true, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };
     if (falta === 'nome' && !other && !said.match(POINTED)) {
@@ -252,6 +255,10 @@ export function chatCorrection(text, pedido, now = Date.now()) {
   // "Não, é pro meu pai"
   const quem = said.match(/^(?:(?:[ée]|era|manda|mande|envia)\s+)?(?:para|pra|pro)\s+(?:[oa]\s+)?((?:(?:minha|meu)\s+)?[\p{L}][\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})[.!]?$/u)?.[1];
   if (quem && !NOT_PERSON.test(normalize(quem)) && !/^(amanha|hoje|depois|meia|meio)\b/.test(normalize(quem))) return { pedido: { ...pedido, nome: quem, certo: false, unico: undefined, apelido: undefined } };
+  // "É o Felipe com dois L", com a pergunta aberta para outro Felipe
+  const wrote = spelled(said);
+  const outra = wrote !== said && wrote.match(/(?:[ée]|era|nome|contato)\s+(?:para |pra |pro |[oa] )*(\p{Lu}[\p{L}'-]*)[.!]?$/u)?.[1];
+  if (outra && !` ${normalize(pedido.nome)} `.includes(` ${normalize(outra)} `)) return { pedido: { ...pedido, nome: outra, certo: false, unico: undefined, apelido: undefined, dito: said } };
   const novo = said.match(/^(?:n[ãa]o,?\s+)?(?:[ée]|era|eu (?:falei|disse)|quis dizer)\s+(?:para |pra |pro |com |[oa] )*(?!s[óo]\s)([\p{L}][\p{L}\d_.'-]*(?:\s+(?!com\b|que\b|mesmo\b)[\p{L}\d][\p{L}\d_.'-]*){0,2})/iu)?.[1];
   if (novo && !NOT_PERSON.test(normalize(novo))) return similarNames([pedido.nome], novo).hits.length ? { pedido, mesmo: true } : { pedido: { ...pedido, nome: novo, certo: false } };
   const later = pedido.acao === 'enviar' && t.split(' ').length <= 10 && /\b(agend\w*|program\w*|so|meia[- ]noite|meio[- ]dia|as \d+|amanha|em \d+)\b/.test(normalize(spokenHour(said))) ? when(normalize(spokenHour(said)), now) : null;
@@ -338,7 +345,10 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     if (!confirmed) return { pergunta: `Mudo a mensagem agendada para ${m.nome}: ${moment(r.em ?? m.em)}, “${r.texto ?? m.texto}”?`, pedido: { ...r, id: m.id } };
     return { fala: changeScheduled(m.id, { ...(r.em ? { em: r.em } : {}), ...(r.texto ? { texto: r.texto } : {}) }) ? `Mudei. Vai ${moment(r.em ?? m.em)}, para ${m.nome}.` : 'Essa mensagem já saiu ou foi cancelada.' };
   }
-  if (r.texto) draft = { texto: r.texto, at: now() };
+  // Repetiu o pedido sem o recado, logo depois de não achar a pessoa: vale o que já foi dito, com pergunta
+  if (r.acao === 'enviar' && r.nome && !r.texto && draft && !draft.enviado && draft.nome && now() - draft.at < 3 * 60 * 1000 && similarNames([draft.nome], r.nome).hits.length) r = { ...r, texto: draft.texto, duvida: true };
+  const written = r.dito && spelled(r.dito) !== r.dito ? normalize(r.nome ?? '') : '';
+  if (r.texto) draft = { texto: r.texto, nome: r.nome, at: now() };
   if (r.nome && !r.certo && !r.apelido) {
     const known = nickOf(r.nome);
     if (known) r = { ...r, nome: known };
@@ -388,9 +398,12 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
         waiting = { at: now(), falta: 'nome', denovo: true, pedido: r };
         return { fala: r.apelido === normalize(nome) ? `Não achei ${nome} no ${app}. Como essa pessoa está salva lá? Diga só o nome, e eu guardo para a próxima.` : `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
       }
+      // Disse como se escreve: grafia diferente é outra pessoa
+      const exact = written ? names.filter((n) => ` ${normalize(n)} `.includes(` ${written} `)) : [];
+      if (exact.length) { names = exact; best = exact.length === 1 ? exact[0] : best; }
       if (names.length > 1 && !best) {
         waiting = { at: now(), falta: 'quem', pedido: r, opcoes: names };
-        return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles?` };
+        return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles? Se não for nenhum, diga como se escreve.` };
       }
       nome = best ?? names[0];
       if (res.repetidos?.includes(nome)) return failed({ estado: 'repetido' });
@@ -424,7 +437,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   recent = { at: now(), app: r.app, nome: r.nome };
   const res = await drive(r.app, { op: r.acao, nome: r.nome, ...(r.unico ? { unico: true } : {}), texto: r.texto, video: r.video, imagem });
-  if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) last = { at: now(), em: now(), pedido: r, enviado: true };
+  if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) { last = { at: now(), em: now(), pedido: r, enviado: true }; if (draft) draft.enviado = true; }
   if (res.estado !== 'ok') return failed(res);
   if (r.acao === 'abrir') return { fala: `Abri a conversa com ${r.nome} no ${app}.` };
   if (r.acao === 'enviar') return { fala: direct ? `Enviei para ${r.nome}: “${r.texto}”.` : `Enviei para ${r.nome}.` };

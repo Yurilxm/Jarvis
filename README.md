@@ -714,6 +714,10 @@ Por voz, no painel ou pelo celular:
 | "Faz o git pull em todos os projetos" | Atualiza cada um, sem mexer no que é seu |
 | "Abre o painel", "a interface", "o onboarding", "o assistente pessoal", "abrir Jarvis" | Abre o painel |
 
+**Fechar e desligar.** "Fecha tudo" diz quais programas vai fechar e pergunta; o painel e o terminal ficam. "Fecha tudo menos o Chrome" poupa um. "Fecha o terminal" pergunta à parte. O computador só desliga se a frase for só isso: conversa comprida que cita desligar não conta. "Você vai desligar o PC?" responde sim ou não. "Desliga o monitor" e "liga o monitor" funcionam por voz e pelo celular.
+
+**Nomes que se escrevem diferente.** "Felipe com dois L's" vira Fellipe, e "nenhum desses, é o…" troca a pessoa e mantém o recado.
+
 **Mensagens sem confirmação à toa.** "Manda pro meu irmão que eu cheguei" envia na hora e conta o que mandou. O Jarvis ainda pergunta quando o nome é parecido com outro, quando o recado foi dito em outra frase, quando é repetição ou ideia da IA, e sempre em ligação, imagem e hora marcada. Para confirmar tudo, ponha `"confirmarMensagens": true` no `voice.json`.
 
 Se ele ouvir "tchau" com uma pergunta em aberto, confere antes de encerrar. "Desligar" encerra a conversa.
