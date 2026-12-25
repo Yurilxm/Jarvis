@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { NoiseMeter, createWindower } from "./capture.js";
+import { NoiseMeter, createWindower, voiceLevel } from "./capture.js";
 import { rmsLevel } from "./wav.js";
 import { buildListSpeech } from "./handlers.js";
 import { normalize, stripWakeWord } from "./intentMatcher.js";
@@ -103,6 +103,8 @@ export class VoiceSession {
     this.running = false;
     this.endReason = null;
     this.noise = new NoiseMeter();
+    this.lately = []; // volume dos últimos 3 segundos: é onde está o chamado
+    this.voiceLevel = undefined;
     this.aborts = new Set();
     this.status = null;
     this.mode = "wake";
@@ -133,7 +135,11 @@ export class VoiceSession {
 
   _wire() {
     const { mic, recognizer, state, log } = this.deps;
-    const measure = createWindower(SAMPLE_RATE, (win) => this.noise.push(rmsLevel(win)));
+    const measure = createWindower(SAMPLE_RATE, (win) => {
+      const level = rmsLevel(win);
+      this.noise.push(level);
+      if (this.lately.push(level) > 30) this.lately.shift();
+    });
 
     mic.on("data", (chunk) => {
       if (this.capturing) return; // a captura lê o microfone direto
@@ -153,7 +159,7 @@ export class VoiceSession {
       this._setStatus(this.mode === "resume" ? "pausado" : "aguardando");
     });
 
-    recognizer.on("wake", () => { this.wakePending = true; });
+    recognizer.on("wake", () => { this.wakePending = true; this.voiceLevel = voiceLevel(this.lately) || undefined; });
     recognizer.on("resume", () => { this.resumePending = true; });
     recognizer.on("cancel", () => this.cancelCurrent());
     recognizer.on("down", (err, { delayMs }) =>
@@ -548,6 +554,7 @@ export class VoiceSession {
         silenceMs: cfg.commandSilenceMs ?? 1100,
         threshold: cfg.voiceThreshold,
         noise: this.noise,
+        voiceLevel: this.voiceLevel,
         signal: controller.signal,
         ...(over ? { preRoll: Buffer.concat(over) } : {}),
       });
@@ -564,6 +571,8 @@ export class VoiceSession {
     }
 
     if (!capture.hadVoice) return { end: true, farewell: true };
+    // Quem passa a falar mais baixo continua sendo ouvido
+    if (capture.level) this.voiceLevel = Math.min(this.voiceLevel ?? capture.level, capture.level);
 
     try {
       const text = await this._step("transcrevendo", "", (signal) =>

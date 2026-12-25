@@ -13,11 +13,11 @@ const at = (h, m = 0) => new Date(2026, 11, 25, h, m).getTime();
 describe('mensagem com hora quebrada e recado em duas partes', () => {
   test('meia-noite e onze, desejando… e fala…', () => {
     expect(chatRequest('Manda uma mensagem lá no meu WhatsApp para Marisa, meia-noite e onze, desejando feliz natal e fala essa é uma mensagem do Jarvis.', at(0, 8)))
-      .toMatchObject({ acao: 'enviar', nome: 'Marisa', texto: 'Feliz natal. Essa é uma mensagem do Jarvis', em: at(0, 11) });
+      .toMatchObject({ acao: 'enviar', nome: 'Marisa', texto: 'Feliz natal. Essa é uma mensagem do Jarvis.', em: at(0, 11) });
   });
   test('a hora dentro do recado não agenda', () => {
     const r = chatRequest('manda uma mensagem no WhatsApp pra Marisa dizendo chego meia-noite e dez', at(0, 8));
-    expect(r.texto).toBe('chego meia-noite e dez');
+    expect(r.texto).toBe('Chego meia-noite e dez.');
     expect(r.em).toBeUndefined();
   });
   test.each([['meia noite', 0, 0], ['meia-noite e meia', 0, 30], ['meio dia e vinte e cinco', 12, 25], ['meia noite e 11', 0, 11], ['meia noite e quarenta', 0, 40]])('%s', (said, hora, minuto) => expect(timeOf(said)).toMatchObject({ hora, minuto }));

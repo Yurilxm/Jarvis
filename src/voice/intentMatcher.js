@@ -364,6 +364,8 @@ const MISHEARD = [
   [/\b(camites|comits|comites)\b/giu, 'commits'],
   [/\b(gira|jira?e|dira)\b/giu, 'jira'],
   [/\be meio(?=s? importantes?\b)/giu, 'e-mail'], // "esses dois e meio importante"
+  // "Apague os últimos 5 e meio": em pedido de apagar ou ler, número e "e meio" são e-mails
+  [/(?<=\b(?:apag|exclu|delet|jog|l[êe](?:ia|r)?(?!\p{L})|mostr|limp|tir|mov|mand)\p{L}*\s(?:[\p{L}]+\s){0,4}?(?<!(?:[àa]s|para|pra)\s)(?:\d{1,3}|um|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|[úu]ltimos))\s*,?\s+e[\s-]+meios?\b(?!\s+(?:minut|hor|segund|d[aeo]\s+(?:dia|tarde|noite)))/giu, ' e-mails'],
 ];
 
 /** @param {string} text @returns {string} */

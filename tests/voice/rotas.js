@@ -152,7 +152,7 @@ export const ROTAS = [
   ['testes', 'o workflow do GitHub está passando?', 'verifica no GitHub se o erro já foi corrigido', 'os testes automáticos ainda estão falhando?'],
   ['painel', 'abre a interface', 'abre o onboard aí', 'Consegue abrir o on-board para mim?', 'abre o onboard', 'abre o painel', 'abre o Jarvis no computador', 'abre o dashboard', 'abre o jarvis', 'consegue abrir o painel do Jarvis pra mim?'],
   ['pc:abrir', 'Tá, você consegue agora abrir o WhatsApp pra mim?', 'então abre o Discord aí', 'abre o Brave', 'abre o Valorant', 'consegue abrir a Steam para mim?', 'abre o Discord', 'abre a pasta Downloads', 'inicia o Rocket League', 'eu quero jogar Minecraft', 'quero que você abra o VS Code', 'abre a pasta do projeto'],
-  ['pc:fechar', 'fecha o Chrome', 'fecha o Discord'],
+  ['pc:fechar', 'fecha o Chrome', 'fecha o Discord', 'Fecha agora o WhatsApp, por favor.', 'Fecha o Google pra mim. O Chrome.'],
   ['pc:mais', 'aumenta o volume', 'aumenta o volume em 5', 'aumenta 5 no volume', 'o som tá muito baixo', 'sobe um pouco o som'],
   ['pc:menos', 'abaixa o volume', 'diminui o volume em dez', 'o volume tá muito alto'],
   ['pc:volume', 'coloca o volume em 40', 'aumenta o volume para 70', 'volume no máximo', 'bota o som em trinta', 'deixa o volume em vinte e cinco'],

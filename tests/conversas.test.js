@@ -21,13 +21,13 @@ describe('WhatsApp e Discord', () => {
     const drive = jest.fn(async () => ({ estado: 'ok', nomes: ['Felipe Souza', 'Felipe Trabalho', 'Grupo do Felipe'] }));
     const r = chatRequest('manda mensagem pro Felipe no WhatsApp dizendo oi');
     expect((await go(r, drive)).fala).toMatch(/^Achei 3: .*Qual deles\?/);
-    expect(chatRequest('o segundo')).toMatchObject({ nome: 'Felipe Trabalho', texto: 'oi', certo: true });
+    expect(chatRequest('o segundo')).toMatchObject({ nome: 'Felipe Trabalho', texto: 'Oi', certo: true });
     expect(chatRequest('o do trabalho')).toMatchObject({ nome: 'Felipe Trabalho' });
     expect(chatRequest('nenhum deles')).toMatchObject({ acao: 'desistir' });
     expect((await go(chatRequest('Felipe Souza'), drive)).pergunta).toContain('Felipe Souza');
     // Falado, "Felipe" é igual a "Fellipe": procura outras grafias
     const other = jest.fn(async (app, o) => ({ estado: 'ok', nomes: o.termos.includes('Fe') ? ['Fellipe', 'Fellipe Lima', 'Fernanda', 'Você e Felícia'] : [] }));
-    expect((await go(r, other)).pergunta).toBe('Envio para Fellipe, no WhatsApp: “oi”?');
+    expect((await go(r, other)).pergunta).toBe('Envio para Fellipe, no WhatsApp: “Oi”?');
     expect(similarNames(['Vitor Hugo', 'Thiago', 'Ana Paula', 'Mariana'], 'Victor').hits).toEqual(['Vitor Hugo']);
     expect(similarNames(['Ana Paula', 'Mariana'], 'Ana').hits).toEqual(['Ana Paula']);
     // Nome exato entre vários não precisa perguntar
@@ -36,7 +36,7 @@ describe('WhatsApp e Discord', () => {
 
   test('sem o texto, pergunta o que escrever; depois de um minuto, esquece', async () => {
     expect((await go(chatRequest('manda mensagem pro Felipe'), jest.fn())).fala).toBe('O que eu escrevo para Felipe?');
-    expect(chatRequest('já estou chegando')).toMatchObject({ acao: 'enviar', nome: 'Felipe', texto: 'já estou chegando' });
+    expect(chatRequest('já estou chegando')).toMatchObject({ acao: 'enviar', nome: 'Felipe', texto: 'Já estou chegando' });
     expect(chatRequest('já estou chegando', Date.now() + 61000)).toBeNull();
   });
 
@@ -55,10 +55,10 @@ describe('WhatsApp e Discord', () => {
   test('sem dizer para quem, pergunta; "norte zx" acha nortezx no outro aplicativo', async () => {
     const r = chatRequest('abrir o meu discord e mandar um oi pro... pro... pra uma pessoa');
     expect((await go(r, jest.fn())).fala).toMatch(/^Para quem, no Discord/);
-    expect(chatRequest('é o nortezx')).toMatchObject({ app: 'discord', nome: 'nortezx', texto: 'oi' });
+    expect(chatRequest('é o nortezx')).toMatchObject({ app: 'discord', nome: 'nortezx', texto: 'Oi' });
     const drive = jest.fn(async (app) => ({ estado: 'ok', nomes: app === 'discord' ? ['nortezx', 'mateus'] : ['Ana'] }));
     forgetChat();
-    expect((await go(chatRequest("está vendo esse 'norte zx'? mande um 'oi' para ele"), drive)).pergunta).toBe('Envio para nortezx, no Discord: “oi”?');
+    expect((await go(chatRequest("está vendo esse 'norte zx'? mande um 'oi' para ele"), drive)).pergunta).toBe('Envio para nortezx, no Discord: “Oi”?');
   });
 
   test('corrigir o nome não perde a pergunta', async () => {

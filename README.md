@@ -716,6 +716,12 @@ Por voz, no painel ou pelo celular:
 
 **Fechar e desligar.** "Fecha tudo" diz quais programas vai fechar e pergunta; o painel e o terminal ficam. "Fecha tudo menos o Chrome" poupa um. "Fecha o terminal" pergunta à parte. O computador só desliga se a frase for só isso: conversa comprida que cita desligar não conta. "Você vai desligar o PC?" responde sim ou não. "Desliga o monitor" e "liga o monitor" funcionam por voz e pelo celular.
 
+**Recados bem escritos.** "Manda mensagem pro meu irmão perguntando como ele tá e que horas ele vai voltar" vira duas mensagens: "E aí, mano, tudo bem?" e "Que horas você vai voltar?". Ele põe maiúscula, vírgula, ponto e interrogação. Para ir palavra por palavra, diga "escreve exatamente assim".
+
+**Os últimos e-mails.** "Apaga os últimos cinco e-mails do lixo" mostra quais são e pergunta antes de mandar para a lixeira.
+
+**Televisão ligada.** Ele acompanha o volume de quem chamou e ignora vozes mais baixas ao fundo. Se a TV estiver tão alta quanto você, ainda pode confundir.
+
 **Nomes que se escrevem diferente.** "Felipe com dois L's" vira Fellipe, e "nenhum desses, é o…" troca a pessoa e mantém o recado.
 
 **Mensagens sem confirmação à toa.** "Manda pro meu irmão que eu cheguei" envia na hora e conta o que mandou. O Jarvis ainda pergunta quando o nome é parecido com outro, quando o recado foi dito em outra frase, quando é repetição ou ideia da IA, e sempre em ligação, imagem e hora marcada. Para confirmar tudo, ponha `"confirmarMensagens": true` no `voice.json`.

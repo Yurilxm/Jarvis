@@ -76,8 +76,8 @@ describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa
   test('mãe, nome e recado na mesma fala; "Não. Só o Oi." corrige; "sim" envia', async () => {
     const w = world();
     const r = await talk(w, ['Manda mensagem pra mim lá pra minha mãe. O nome dela é Marisa. Manda um oi lá, por favor.', 'Não. Só o Oi.', 'Sim.']);
-    expect(r[0]).toBe('Envio para Marisa, no WhatsApp: “oi”?');
-    expect(r[1]).toMatch(/^Envio para Marisa, no WhatsApp: “oi”\?$/i);
+    expect(r[0]).toBe('Envio para Marisa, no WhatsApp: “Oi”?');
+    expect(r[1]).toMatch(/^Envio para Marisa, no WhatsApp: “Oi”\?$/i);
     expect(r[2]).toBe('Enviei para Marisa.');
     expect(w.sent).toHaveLength(1);
     expect(nickOf('minha mãe')).toBe('Marisa');
@@ -87,14 +87,14 @@ describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa
     const w = world();
     const r = await talk(w, ['Manda uma mensagem pra Marisa dizendo teste.', 'Não.', 'Eu quero que você mande um oi lá pra ela.', 'pode mandar']);
     expect(r[1]).toBe('Tudo bem, não fiz nada.');
-    expect(r[2]).toBe('Envio para Marisa, no WhatsApp: “oi”?');
-    expect(w.sent).toEqual([['Marisa', 'oi']]);
+    expect(r[2]).toBe('Envio para Marisa, no WhatsApp: “Oi”?');
+    expect(w.sent).toEqual([['Marisa', 'Oi']]);
     expect(w.interpret).not.toHaveBeenCalled();
   });
 
   test('sem citar WhatsApp nem a palavra mensagem', async () => {
     const w = world();
-    expect(await talk(w, ['Manda oi lá para Marisa.', 'sim'])).toEqual(['Envio para Marisa, no WhatsApp: “oi”?', 'Enviei para Marisa.']);
+    expect(await talk(w, ['Manda oi lá para Marisa.', 'sim'])).toEqual(['Envio para Marisa, no WhatsApp: “Oi”?', 'Enviei para Marisa.']);
     expect(w.interpret).not.toHaveBeenCalled();
   });
 
@@ -102,14 +102,14 @@ describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa
     const w = world();
     const r = await talk(w, ['Você consegue mandar mensagem pra mim lá no telefone pra Marisa?', 'manda lá pra ela um tudo bem com você?', 'sim']);
     expect(r[0]).toBe('O que eu escrevo para Marisa?');
-    expect(r[1]).toBe('Envio para Marisa, no WhatsApp: “tudo bem com você?”?');
-    expect(w.sent).toEqual([['Marisa', 'tudo bem com você?']]);
+    expect(r[1]).toBe('Envio para Marisa, no WhatsApp: “Tudo bem com você?”?');
+    expect(w.sent).toEqual([['Marisa', 'Tudo bem com você?']]);
   });
 
   test('"ué, você não enviou não": confere em vez de dizer que não entendeu', async () => {
     const w = world();
     const r = await talk(w, ['manda oi pra Marisa no WhatsApp', 'sim', 'Ué, você não enviou não.']);
-    expect(r[2]).toMatch(/^Enviei sim, às \d\d:\d\d.*Marisa.*“oi”/);
+    expect(r[2]).toMatch(/^Enviei sim, às \d\d:\d\d.*Marisa.*“Oi”/);
     expect(w.sent).toHaveLength(1);
   });
 
@@ -123,14 +123,14 @@ describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa
   test('reclamou antes de confirmar: explica que faltava o sim', async () => {
     const w = world();
     const r = await talk(w, ['manda oi pra Marisa no WhatsApp', 'você não enviou', 'sim']);
-    expect(r[1]).toMatch(/^Ainda não.*Envio para Marisa, no WhatsApp: “oi”\?$/);
+    expect(r[1]).toMatch(/^Ainda não.*Envio para Marisa, no WhatsApp: “Oi”\?$/);
     expect(w.sent).toHaveLength(1);
   });
 
   test('troca a pessoa ou o assunto no meio da pergunta', async () => {
     const w = world();
     rememberNick('pai', 'Carlos');
-    expect((await talk(w, ['manda oi pra Marisa no WhatsApp', 'não, é pro meu pai']))[1]).toBe('Envio para Carlos, no WhatsApp: “oi”?');
+    expect((await talk(w, ['manda oi pra Marisa no WhatsApp', 'não, é pro meu pai']))[1]).toBe('Envio para Carlos, no WhatsApp: “Oi”?');
     expect(w.sent).toEqual([]);
   });
 
@@ -138,7 +138,7 @@ describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa
     const w = world();
     const r = await talk(w, ['A minha mãe, o contato é Marisa, o meu pai é o Carlos e o meu irmão é o Ivo, Y V O', 'manda um bom dia pro meu mano', 'sim', 'manda pra minha mãe que eu já tô chegando', 'sim']);
     expect(r[0]).toMatch(/mãe é Marisa.*pai é Carlos.*irmão é Yvo/);
-    expect(w.sent).toEqual([['Yvo', 'bom dia'], ['Marisa', 'eu já tô chegando']]);
+    expect(w.sent).toEqual([['Yvo', 'Bom dia'], ['Marisa', 'Eu já tô chegando.']]);
   });
 });
 
@@ -146,7 +146,7 @@ describe('a IA pode entender o pedido, mas não inventar', () => {
   const ask = async (steps, said) => { const w = world({ ai: { steps } }); return { w, r: await PANEL(w, [said]) }; };
   test('passo de mensagem com nome que a pessoa disse: pergunta antes', async () => {
     const { w, r } = await ask(['manda mensagem para Felipe dizendo já saí do trabalho'], 'faz o Felipe ficar sabendo que já saí do trabalho');
-    expect(r[0]).toBe('Envio para Felipe Souza, no WhatsApp: “já saí do trabalho”?');
+    expect(r[0]).toBe('Envio para Felipe Souza, no WhatsApp: “Já saí do trabalho.”?');
     expect(w.sent).toEqual([]);
   });
   test('nome ou recado que ninguém falou é recusado', async () => {

@@ -17,7 +17,7 @@ describe('"para quem?" respondido como a pessoa fala', () => {
   const askWho = () => runChat(chatRequest('Manda mensagem pra mim lá no WhatsApp pro meu contato 11 e 49 dizendo oi.', NIGHT), { windows: true });
   test('guarda a hora e o texto, e entende "Eu é o meu contato"', async () => {
     expect((await askWho()).fala).toMatch(/Para quem/);
-    expect(chatRequest('Eu é o meu contato.')).toMatchObject({ acao: 'enviar', nome: 'Eu', texto: 'oi', em: new Date(2026, 11, 24, 23, 49).getTime() });
+    expect(chatRequest('Eu é o meu contato.')).toMatchObject({ acao: 'enviar', nome: 'Eu', texto: 'Oi', em: new Date(2026, 11, 24, 23, 49).getTime() });
   });
   test.each([['meu contato é Marisa', 'Marisa'], ['pra Marisa', 'Marisa'], ['Marisa', 'Marisa']])('%s', async (said, nome) => {
     await askWho();

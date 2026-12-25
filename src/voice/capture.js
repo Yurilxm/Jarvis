@@ -9,6 +9,19 @@ const BASE_THRESHOLD = 0.008;
 const MIN_THRESHOLD = 0.0025; // microfone baixo em quarto silencioso: não é preciso gritar
 const MAX_THRESHOLD = 0.06;
 const ABOVE_NOISE = 2;
+/** Televisão também é voz, mas chega mais baixa que quem fala com o Jarvis. O corte fica logo acima dela, no máximo nesta parte do volume da pessoa. */
+export const NEAR_VOICE = 0.5;
+/** Antes de a pessoa falar só se sabe o volume do chamado, e ela pode falar mais baixo que ao chamar. */
+const NEAR_START = 0.4;
+const ABOVE_OTHERS = 1.8;
+const SUSTAINED = 5;
+
+/** O volume mais alto mantido por meio segundo: a voz da pessoa, e não uma batida. @param {number[]} levels */
+export function voiceLevel(levels) {
+  let best = 0;
+  for (let i = 0; i + SUSTAINED <= levels.length; i++) best = Math.max(best, levels.slice(i, i + SUSTAINED).sort((a, b) => a - b)[SUSTAINED >> 1]);
+  return best;
+}
 
 /**
  * Estima o ruído de fundo a partir do áudio recente e calcula o volume mínimo
@@ -20,12 +33,20 @@ export class NoiseMeter {
   constructor(size = 100) {
     this.size = size;
     this.levels = [];
+    this.others = [];
   }
 
-  /** @param {number} level - RMS de uma janela (0 a 1) */
-  push(level) {
+  /** @param {number} level - RMS de uma janela (0 a 1) @param {boolean} [own] - é a pessoa falando com o Jarvis */
+  push(level, own = false) {
+    if (!own && this.others.push(level) > this.size) this.others.shift();
     this.levels.push(level);
     if (this.levels.length > this.size) this.levels.shift();
+  }
+
+  /** Volume do que toca no ambiente (televisão, conversa), sem a pessoa. */
+  background() {
+    if (this.others.length < 10) return 0;
+    return [...this.others].sort((a, b) => a - b)[Math.floor(this.others.length * 0.75)];
   }
 
   /** @returns {number} RMS a partir do qual é voz */
@@ -88,8 +109,11 @@ export class CaptureError extends Error {
  *   noise?: NoiseMeter,
  *   signal?: AbortSignal,
  *   preRoll?: Buffer,
- * }} [opts] - `preRoll`: áudio já ouvido, quando a pessoa interrompeu uma fala
- * @returns {Promise<{ path: string|null, hadVoice: boolean, durationMs: number, reason: "silence"|"max"|"no-voice" }>}
+ *   voiceLevel?: number,
+ *   near?: number,
+ * }} [opts] - `preRoll`: áudio já ouvido, quando a pessoa interrompeu uma fala;
+ *   `voiceLevel`: volume com que ela chamou; `near`: ver NEAR_VOICE
+ * @returns {Promise<{ path: string|null, level?: number, hadVoice: boolean, durationMs: number, reason: "silence"|"max"|"no-voice" }>}
  *   `path` só existe quando houve voz: áudio sem fala não vai para o disco.
  */
 export function captureCommandPhrase(stream, sampleRate, opts = {}) {
@@ -99,10 +123,17 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
   const minVoiceMs = opts.minVoiceMs ?? 300;
   const stallMs = opts.stallMs ?? 5000;
   const noise = opts.noise ?? new NoiseMeter();
+  const near = opts.near ?? NEAR_VOICE;
+  // Em silêncio o corte é zero: quem baixa a voz no fim da frase não perde o fim
+  const others = noise.background() * ABOVE_OTHERS;
+  const start = near ? Math.min(others, (opts.voiceLevel ?? 0) * NEAR_START) : 0;
   const { signal } = opts;
 
   return new Promise((resolve, reject) => {
     let windows = [];
+    let levels = [];
+    let loud = 0;          // volume de quem está falando
+    const gate = () => Math.min(others, loud * near);
     let totalMs = 0;       // tempo de áudio, não de relógio: chunks chegam em rajadas
     let speechMs = 0;      // duração desde o início da fala
     let voiceMs = 0;
@@ -139,8 +170,11 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
         const dir = path.join(os.tmpdir(), 'jarvis-voz');
         fs.mkdirSync(dir, { recursive: true });
         const outPath = path.join(dir, `cmd-${process.pid}-${Date.now()}.wav`);
-        writeWavFile(outPath, boostQuiet(Buffer.concat(windows)), { sampleRate });
-        resolve({ path: outPath, hadVoice: true, durationMs: totalMs, reason });
+        // O que a televisão disse antes e depois não vai para a transcrição
+        const from = Math.max(0, levels.findIndex((l) => l > gate()) - PRE_ROLL_WINDOWS);
+        const to = levels.findLastIndex((l) => l > gate()) + 1 + PRE_ROLL_WINDOWS;
+        writeWavFile(outPath, boostQuiet(Buffer.concat(gate() > noise.threshold() ? windows.slice(from, to) : windows)), { sampleRate });
+        resolve({ path: outPath, level: loud, hadVoice: true, durationMs: totalMs, reason });
       } catch (err) {
         reject(err);
       }
@@ -152,8 +186,10 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
       windows.push(win);
 
       const level = rmsLevel(win);
-      const threshold = opts.threshold ?? noise.threshold();
-      noise.push(level);
+      levels.push(level);
+      loud = Math.max(loud, voiceLevel(levels.slice(-SUSTAINED)));
+      const threshold = Math.max(opts.threshold ?? noise.threshold(), start, voiceMs >= minVoiceMs ? gate() : 0);
+      noise.push(level, voiceMs >= minVoiceMs && level > threshold);
 
       if (level > threshold) {
         voiceMs += WINDOW_MS;
@@ -173,6 +209,8 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
         voiceMs = 0;
         speechMs = 0;
         windows = windows.slice(-PRE_ROLL_WINDOWS);
+        levels = levels.slice(-PRE_ROLL_WINDOWS);
+        loud = 0;
       }
       if (!spoke && totalMs >= startTimeoutMs) finish('no-voice');
     };

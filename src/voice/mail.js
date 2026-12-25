@@ -117,6 +117,15 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
   const items = d.load();
 
   // Pelo painel: a lixeirinha de um e-mail ou o "Excluir todos" do filtro lixo
+  if (acao === 'lixeira' && (request.recentes || (request.grupo === 'lixo' && request.limite))) {
+    // "Os últimos cinco": os mais novos, ditos um por um para a pessoa conferir
+    const from = items.filter((m) => m.messageId && (request.grupo ? m.category === 'lixo' : true)).sort((a, b) => (b.date ?? 0) - (a.date ?? 0));
+    const selected = from.filter((m) => m.category !== 'importante' && !m.starred).slice(0, Math.min(request.limite, MAX_ORDER));
+    if (!selected.length) return say(request.grupo ? 'Não há e-mails no lixo para excluir.' : 'Não há e-mails não lidos para excluir.');
+    const place = request.grupo ? ' do filtro lixo' : ' não lidos, sem contar os importantes';
+    const list = selected.length <= 5 ? selected.map((m) => `${who(m)}, “${safeText(m.subject, 40) || 'sem assunto'}”`).join('; ') : '';
+    return ask(`Mando ${selected.length === 1 ? 'o e-mail mais recente' : `os ${n(selected.length)} mais recentes`}${place} para a lixeira? ${list ? `São: ${list}.` : topNames(selected)} ${TRASH_NOTE}`, 'Exclui os e-mails mais recentes', { tipo: 'lixeira', ids: selected.map((m) => m.messageId), uids: selected.map((m) => m.uid), de: 'entrada' });
+  }
   if (acao === 'lixeira' && request.grupo === 'lixo') {
     const junk = items.filter((m) => m.category === 'lixo' && m.messageId);
     const selected = junk.filter((m) => !m.starred).slice(0, MAX_ORDER);

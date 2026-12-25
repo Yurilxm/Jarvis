@@ -91,12 +91,12 @@ describe('nome soletrado', () => {
   test('"nenhum desses, é o Felipe com dois L\'s" troca a pessoa e mantém o recado', async () => {
     const say = talk();
     expect(await say('Manda mensagem para o Felipe para mim falando e aí?')).toMatch(/^Achei 3/);
-    expect(await say("Nenhum desses três é o Felipe com dois L's.")).toBe('Enviei para Fellipe: “e aí?”.');
+    expect(await say("Nenhum desses três é o Felipe com dois L's.")).toBe('Enviei para Fellipe: “E aí?”.');
   });
   test('desistiu e pediu de novo sem o recado: lembra dele, e confere', async () => {
     const say = talk();
     await say('Manda mensagem para o Felipe para mim falando e aí?');
     expect(await say('nenhum')).toBe('Tudo bem, não enviei nada.');
-    expect(await say("Eu quero que mande mensagem pro Felipe pra mim. O nome do contato é Felipe com dois L's.")).toBe('Envio para Fellipe, no WhatsApp: “e aí?”?');
+    expect(await say("Eu quero que mande mensagem pro Felipe pra mim. O nome do contato é Felipe com dois L's.")).toBe('Envio para Fellipe, no WhatsApp: “E aí?”?');
   });
 });

@@ -35,6 +35,10 @@ acesso acabou acabei fale perfeito obrigado obrigada legal beleza verdade traduz
 algum alguma alguns algumas quantos quantas quanto traz traga trazer desfaz devolve leva levar leve realmente pro pra lixos serio certeza
 agente claude codar coding programar codigo projeto aplicativo app site repositorio comeca comecar gente abre abrir abra acha achar ache encontra encontrar encontre procura procurar procure busca buscar busque localiza mostra mostrar mostre
 apaga apagar apague exclui excluir exclua deleta deletar delete esvazia esvaziar joga jogar jogue tira tirar tire remove remover remova retira retirar arquiva arquivar limpa limpar limpe move mover mova manda mandar mande coloca colocar coloque bota botar poe`.split(/\s+/));
+const NUMBERS = { dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, quinze: 15, vinte: 20, trinta: 30, cinquenta: 50, cem: 100 };
+const COUNTED = new RegExp(`\\b(${Object.keys(NUMBERS).join('|')})\\b(?= (?:(?:primeiros|ultimos) )?(?:e ?mails|mensagens|propagandas|promocoes))`);
+/** O filtro "lixo" do painel. "Joga no lixo" é o destino, e não de onde tirar. */
+const JUNK = /\b(?:do|de|filtro|pasta|(?:esta\w*|tao|ta) no) (?:filtro )?lixo\b/;
 const FAILURE_WORD = /^(erros?|falh\w*|quebr\w*|errado|workflow)$/;
 
 /** "Tá bom, já li, então apaga": resposta a quem acabou de ouvir um e-mail. */
@@ -60,13 +64,14 @@ export function mailRequest(text, { recent = false, project } = {}) {
   const some = words.length > 0 || failure || Boolean(project);
   const varios = MANY.test(t) && !/\b(esse|este|desse|o) email\b/.test(t);
   const request = (acao, extra = {}) => ({ acao, varios, atual: !some || (THIS.test(t) && !words.length && !project && !failure), busca, ...extra });
-  const limite = Number(t.match(/\b(\d{1,4})\b/)?.[1]) || undefined;
+  const limite = Number(t.match(/\b(\d{1,4})\b/)?.[1]) || NUMBERS[t.match(COUNTED)?.[1]] || undefined;
 
   if (accepts) return request('acesso', { atual: recent && !sender, busca: { ...busca, palavras: words.filter((w) => !ACCESS_WORD.test(w)) } });
   if (UNDO.test(t)) return request('desfazer');
   if (TRANSLATE.test(t)) return request('traduzir', { atual: recent || !some });
   // "Leva esse erro para o agente": é o da conversa, mesmo que sobre alguma palavra na frase
   if (AGENT.test(t)) return request('agente', recent && THIS.test(t) && !project && !sender ? { atual: true } : {});
+  if (TRASH.test(t) && about && !some && !/\bquarentena\b/.test(t) && (JUNK.test(t) || (limite && /\bultimos\b/.test(t)))) return request('lixeira', { varios: true, atual: false, limite, ...(JUNK.test(t) ? { grupo: 'lixo' } : { recentes: true }) });
   if (TRASH.test(t)) return request('lixeira', { limite, naQuarentena: /\bquarentena\b/.test(t) });
   if (about && COMPOSE.test(t)) return null;
   if (/\bquarentena\b/.test(t) && !AWAY.test(t) && /\b(como|quantos|status|tem|esta)\b/.test(t)) return request('estado');

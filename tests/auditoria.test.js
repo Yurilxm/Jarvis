@@ -76,16 +76,16 @@ describe('WhatsApp: "minha mãe" e hora marcada', () => {
   const go = (r, x) => runChat(r, { drive, windows: true, ...x });
   test('o nome dito depois vale, e fica guardado', async () => {
     const said = 'Abre o whatsapp. Na verdade o whatsapp já tá aberto, né? Manda mensagem pra minha mãe. O nome do contato é Marisa. Manda, fala: Oi, sou o Jarvis, testando.';
-    expect(chatRequest(said)).toMatchObject({ nome: 'Marisa', apelido: 'mae', texto: 'Oi, sou o Jarvis, testando' });
+    expect(chatRequest(said)).toMatchObject({ nome: 'Marisa', apelido: 'mae', texto: 'Oi, sou o Jarvis, testando.' });
     expect((await go(chatRequest('manda mensagem pra minha mãe no WhatsApp dizendo oi'))).fala).toMatch(/Como essa pessoa está salva/);
     const asked = await go(chatRequest('O nome dela é Marisa.'));
-    expect(asked.pergunta).toBe('Envio para Marisa, no WhatsApp: “oi”?');
+    expect(asked.pergunta).toBe('Envio para Marisa, no WhatsApp: “Oi”?');
     await go(asked.pedido, { confirmed: true });
     expect(nickOf('mãe')).toBe('Marisa');
   });
   test('"a mensagem que eu falei" é o recado de antes, não o texto "eu falei"', async () => {
     await go(chatRequest('manda mensagem pra Bia no WhatsApp dizendo bom dia'));
-    expect(chatRequest('Você não enviou a mensagem. Abre lá o contato dela Marisa e manda a mensagem que eu falei.')).toMatchObject({ nome: 'Marisa', texto: 'bom dia' });
+    expect(chatRequest('Você não enviou a mensagem. Abre lá o contato dela Marisa e manda a mensagem que eu falei.')).toMatchObject({ nome: 'Marisa', texto: 'Bom dia' });
   });
   test('depois de não achar, outro assunto não vira nome', async () => {
     await go(chatRequest('manda mensagem pra Bia no WhatsApp dizendo bom dia'));
@@ -95,7 +95,7 @@ describe('WhatsApp: "minha mãe" e hora marcada', () => {
   test('hora no recado não agenda; fora dele, agenda, pergunta e só envia na hora', async () => {
     expect(chatRequest('manda no zap pra Ana dizendo que chego às 9', EVE).em).toBeUndefined();
     const r = chatRequest('agenda uma mensagem no WhatsApp para a Ana amanhã às 9 dizendo bom dia', EVE);
-    expect(r).toMatchObject({ nome: 'Ana', texto: 'bom dia', em: new Date(2026, 11, 25, 9).getTime() });
+    expect(r).toMatchObject({ nome: 'Ana', texto: 'Bom dia', em: new Date(2026, 11, 25, 9).getTime() });
     const asked = await go({ ...r, certo: true });
     expect(asked.pergunta).toMatch(/^Agendo para sexta-feira/);
     drive.mockClear();

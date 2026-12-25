@@ -81,12 +81,12 @@ describe('mensagem pedida com todas as letras', () => {
     rememberNick('irmao', 'Yvo');
     const say = talk();
     expect((await say('manda mensagem pro meu irmão dizendo cheguei')).action).toBe('done');
-    expect(enviadas()).toEqual([['Yvo', 'cheguei']]);
-    expect(said.at(-1)).toBe('Enviei para Yvo: “cheguei”.');
+    expect(enviadas()).toEqual([['Yvo', 'Cheguei']]);
+    expect(said.at(-1)).toBe('Enviei para Yvo: “Cheguei”.');
     await say('Tá, agora manda lá pra ele. Você é um bundão.');
-    expect(enviadas().at(-1)).toEqual(['Yvo', 'Você é um bundão']);
+    expect(enviadas().at(-1)).toEqual(['Yvo', 'Você é um bundão.']);
     // Mudou "ele é" para "você é": confere antes
-    expect((await say('tem como você mandar que ele é um cara legal?')).question).toBe('Envio para Yvo, no WhatsApp: “Você é um cara legal”?');
+    expect((await say('tem como você mandar que ele é um cara legal?')).question).toBe('Envio para Yvo, no WhatsApp: “Você é um cara legal.”?');
     expect(enviadas()).toHaveLength(2);
   });
   test('nome parecido, eco e texto perguntado continuam com pergunta', async () => {

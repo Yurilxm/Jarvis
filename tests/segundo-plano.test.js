@@ -23,12 +23,12 @@ afterEach(() => forgetFavorites());
 
 describe('mensagem como a pessoa fala', () => {
   test.each([
-    ['Manda uma mensagem pra minha mãe. O contato dela é Marisa. Manda um oi lá pra ela. Fala teste Jarvis.', { nome: 'Marisa', texto: 'teste Jarvis' }],
-    ['Quero que você envie para ela, para Marisa. Oi, aqui é um teste do Jarvis.', { nome: 'Marisa', texto: 'Oi, aqui é um teste do Jarvis' }],
-    ['JARVIS, manda mensagem no whatsapp pra mim, pra Marisa, falando: Oi, teste do Jarvis.', { nome: 'Marisa', texto: 'Oi, teste do Jarvis' }],
-    ['manda uma mensagem pra Marisa meia-noite falando feliz natal', { nome: 'Marisa', texto: 'feliz natal', em: MIDNIGHT }],
-    ['quero mandar uma mensagem exatamente meia-noite para a Marisa no WhatsApp: feliz natal', { nome: 'Marisa', texto: 'feliz natal', em: MIDNIGHT }],
-    ['à meia noite manda no whatsapp pra Marisa feliz natal', { nome: 'Marisa', texto: 'feliz natal', em: MIDNIGHT }],
+    ['Manda uma mensagem pra minha mãe. O contato dela é Marisa. Manda um oi lá pra ela. Fala teste Jarvis.', { nome: 'Marisa', texto: 'Teste Jarvis' }],
+    ['Quero que você envie para ela, para Marisa. Oi, aqui é um teste do Jarvis.', { nome: 'Marisa', texto: 'Oi, aqui é um teste do Jarvis.' }],
+    ['JARVIS, manda mensagem no whatsapp pra mim, pra Marisa, falando: Oi, teste do Jarvis.', { nome: 'Marisa', texto: 'Oi, teste do Jarvis.' }],
+    ['manda uma mensagem pra Marisa meia-noite falando feliz natal', { nome: 'Marisa', texto: 'Feliz natal', em: MIDNIGHT }],
+    ['quero mandar uma mensagem exatamente meia-noite para a Marisa no WhatsApp: feliz natal', { nome: 'Marisa', texto: 'Feliz natal', em: MIDNIGHT }],
+    ['à meia noite manda no whatsapp pra Marisa feliz natal', { nome: 'Marisa', texto: 'Feliz natal', em: MIDNIGHT }],
   ])('%s', (said, want) => { expect(chatRequest(said, EVE)).toMatchObject({ acao: 'enviar', ...want }); });
   test('pergunta como agendar em vez de ir à IA', () => {
     expect(chatRequest('Jarvis, você consegue agendar uma mensagem pra mim?', EVE)).toMatchObject({ acao: 'como-agendar' });
