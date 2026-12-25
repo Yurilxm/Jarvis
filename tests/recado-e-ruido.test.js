@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { mailRequest } from '../src/email/requests.js';
 import { chatRequest, forgetChat, runChat } from '../src/pc/chat.js';
+import { nickOf, rememberNick } from '../src/pc/contacts.js';
 import { captureCommandPhrase, NoiseMeter, voiceLevel } from '../src/voice/capture.js';
 import { runTv } from '../src/tv/requests.js';
 import { handleText } from '../src/voice/handlers.js';
@@ -10,6 +11,25 @@ import { correctMishearing } from '../src/voice/intentMatcher.js';
 import { forgetMail, mailAction } from '../src/voice/mail.js';
 
 beforeEach(() => { forgetChat(); forgetMail(); });
+
+describe('como a pessoa está salva, dito no meio do pedido', () => {
+  beforeEach(forgetChat);
+  test.each([
+    ['Manda uma mensagem pra minha avó. No contato dela tá salvado Bia. Fala. Oi, vó. Tudo bem?', 'Bia', 'avó', 'Oi, vó Tudo bem?'],
+    ['Entra no WhatsApp, manda uma mensagem pra minha avó, o nome do contato dela tá escrito Bia, manda... manda... Oi, avó, tudo bem?', 'Bia', 'avó', 'Oi, avó, tudo bem?'],
+    ['Manda mensagem pro meu primo, o contato dele está gravado como Caio. Fala que eu já chego', 'Caio', 'primo', 'Eu já chego'],
+    ['manda mensagem pro meu avô, tá salvo como Davi, falando bom dia', 'Davi', 'avô', 'Bom dia'],
+  ])('%s', (said, nome, apelido, texto) => expect(chatRequest(said)).toMatchObject({ acao: 'enviar', nome, apelido, texto }));
+  test('dentro do recado, é só texto', () => expect(chatRequest('manda mensagem pra Bia falando que o nome dele tá escrito errado')).toMatchObject({ nome: 'Bia', texto: 'O nome dele tá escrito errado.' }));
+  test('avó e avô são pessoas diferentes', () => {
+    rememberNick('avó', 'Bia');
+    expect([nickOf('minha vó'), nickOf('avó'), nickOf('avô'), nickOf('meu vô')]).toEqual(['Bia', 'Bia', null, null]);
+  });
+  test('Discord sem resposta não derruba o pedido', async () => {
+    const drive = async (app) => { if (app === 'discord') throw new Error('tempo'); return { estado: 'ok', nomes: [] }; };
+    expect((await runChat({ acao: 'enviar', app: 'whatsapp', livre: true, nome: 'Bia', texto: 'Oi' }, { drive, windows: true })).fala).toMatch(/^Não achei Bia/);
+  });
+});
 
 describe('o recado é escrito como a pessoa escreveria', () => {
   const REAL = 'Consegue mandar uma mensagem pro meu irmão, por favor? Perguntando como ele tá e que horas que ele vai voltar?';

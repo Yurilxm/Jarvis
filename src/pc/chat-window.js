@@ -340,9 +340,9 @@ if ($o.op -eq 'ligar') {
 
 const DISCORD = `${CODE}${PASTE}
 try {
-if (!$c::Find('Discord','Chrome_WidgetWin_1')) {
+if (!$c::Find('Discord','Chrome_WidgetWin_1') -and !($c::quieto -and $c::Hidden('Discord','Chrome_WidgetWin_1'))) {
   $app=Get-StartApps | Where-Object { $_.AppID -like 'com.squirrel.Discord*' } | Select-Object -First 1; if (!$app) { Sair 'sem-programa' }
-  Abre $app 'Discord' 'Chrome_WidgetWin_1'; for ($i=0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if ($c::Find('Discord','Chrome_WidgetWin_1') -and $c::Title() -match ' - Discord$') { Start-Sleep -Seconds 2; break } }
+  Abre $app 'Discord' 'Chrome_WidgetWin_1'; for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500; if ($c::Find('Discord','Chrome_WidgetWin_1') -and $c::Title() -match ' - Discord$') { Start-Sleep -Seconds 2; break } }
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
 if (!$c::Front()) { Sair 'foco' }

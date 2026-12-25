@@ -8,7 +8,10 @@ const file = () => dataPath('contatos.json');
 const read = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf-8')); } catch { return {}; } };
 const SAME = new Map(Object.entries({ mamae: 'mae', mainha: 'mae', papai: 'pai', painho: 'pai', mano: 'irmao', mana: 'irma' }));
 const SHOWN = { mae: 'mãe', irmao: 'irmão', irma: 'irmã', vo: 'vó', avo: 'avó' };
-const key = (s) => { const k = normalize(s).replace(/^(o |a )?(minha|meu) /, ''); return SAME.get(k) ?? k; };
+/** "Avó" e "avô" só diferem no acento: aqui ele fica, senão o recado iria para a pessoa errada. */
+const GRAND = /^(?:(?:o |a )?(?:minha|meu) )?(?:vov|av|v)([óôÓÔ])$/iu;
+export const nickKey = (s) => { const g = String(s).trim().normalize('NFC').match(GRAND)?.[1].toLowerCase(); if (g) return `av${g}`; const k = normalize(s).replace(/^(o |a )?(minha|meu) /, ''); return SAME.get(k) ?? k; };
+const key = nickKey;
 export const shownNick = (k) => SHOWN[k] ?? k;
 /** Quem é da família raramente está salvo assim. */
 export const FAMILY = /(?<!\p{L})(m[ãa]e|mam[ãa]e|mainha|pai|papai|painho|man[oa]|irm[ãa]o?|v[óo]|av[óôo]|tia|tio|prim[oa]|espos[oa]|marido|mulher|namorad[oa]|sogr[oa]|filh[oa]|chefe)(?!\p{L})/iu;

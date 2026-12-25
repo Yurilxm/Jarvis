@@ -2,7 +2,7 @@ import { matchIntent, normalize, stripWakeWord } from '../voice/intentMatcher.js
 import { soundKey } from '../workspace/mention.js';
 import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
-import { doubled, FAMILY, nickOf, rememberNick, shownNick, spelled, teachRequest } from './contacts.js';
+import { doubled, FAMILY, nickKey, nickOf, rememberNick, shownNick, spelled, teachRequest } from './contacts.js';
 import { readRuntimeVoiceConfig } from '../voice/config.js';
 import { noteFailure } from '../voice/failures.js';
 import { LITERAL, punctuate, writeMessage } from './message-text.js';
@@ -37,7 +37,7 @@ const TEXT = [
   re('(?:(?:que (?:est[áa]|esteja) )?escrit[oa]|escrevendo|dizendo|falando|desejando|perguntando|avisando|com (?:o texto|a mensagem|a frase))\\s*:?\\s+(?:assim:? |que |o seguinte:? )?(.+)$'),
   /:\s*(.+)$/su,
   re("(?:fala|diz|avisa|pergunta|escreve|manda|responde)\\p{L}*\\s+(?:para|pra|pro|ao|à|o|a|(?=(?:minha|meu)\\s))\\s*.{2,60}?\\s+que\\s+(.+)$"),
-  /(?:^|[.!?,]\s+|\s+(?=e\s))(?:e\s+)?(?:fala|fale|diz|diga|escreve|escreva)(?:\s+(?:assim|s[óo]|l[áa]|isso))?[,:]?\s+(?!(?:com|para|pra|pro|que voc)\b)([^.]+(?:\.\s*[^.]+)*)\.?$/iu,
+  /(?:^|[.!?,]\s+|\s+(?=e\s))(?:e\s+)?(?:fala|fale|diz|diga|escreve|escreva)(?:\s+(?:assim|s[óo]|l[áa]|isso|que(?!\s+voc)))?[,:]?\s+(?!(?:com|para|pra|pro|que voc)\b)([^.]+(?:\.\s*[^.]+)*)\.?$/iu,
   // "Pergunta pro meu irmão se ele vem"
   re('pergunt\\p{L}*\\s+(?:l[áa] )?(?:para|pra|pro|ao|à|o|a)\\s+[^.?!]{2,40}?\\s+((?:se|como|quando|onde|que horas?|que dia|qual|quais|quant[oa]s?|por ?qu[eê]|o qu[eê]|quem)\\s.+)$'),
   re('(?:mand|envi)\\p{L}*\\s+(?:l[áa] )?((?!(?:uma? )?(?:mensagem|msg|recado)|isso|ess[ea]|l[áa]\\s)[\\p{L}]+(?:\\s+[\\p{L}]+){0,3}?)\\s+(?:l[áa] |a[íi] )?(?:para|pra|pro|ao)\\s+(?!ele|ela|mim).+$'),
@@ -133,9 +133,31 @@ function audioRequest(text, now) {
   return { acao: 'gravar', app, ...(nome ? { nome } : {}) };
 }
 
+/**
+ * "Pra minha avó, no contato dela tá salvado Ana": o destino é a Ana, e o Jarvis
+ * aprende quem é "avó". Só antes do recado: "falando que o nome dele tá escrito errado" é texto.
+ */
+const SAVED_AS = /((?:para|pra|pro|ao|à)\s+(?:(?:a|o)\s+)?)(minha|meu)?\s*(\p{L}[\p{L}' ]{1,30}?)\s*[,.;]?\s+(?:(?:e|que)\s+)?(?:(?:n?[oa]|l[áa])\s+)?(?:(?:nome|contato)\s+)?(?:(?:d[eo]l[ea]|d[eo]|ela|ele)\s+)?(?:(?:contato|nome)\s+)?(?:d[eo]l[ea]\s+)?(?:l[áa]\s+)?(?:que\s+)?(?:est[áa]|t[áa]|[ée]|ficou)\s+(?:(?:salv(?:o|a|ad[oa])|escrit[oa]|gravad[oa]|registrad[oa]|cadastrad[oa]|anotad[oa])(?:\s+(?:como|com o nome(?: de)?|por))?|como|com o nome(?: de)?)\s+(?:[oa]\s+)?["“']?(\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})["”']?(?!\p{L})/iu;
+function savedAs(said) {
+  const m = said.match(SAVED_AS);
+  if (!m || !/^\p{Lu}/u.test(m[4]) || /(?<!\p{L})(?:dizendo|falando|que|fala|diz)(?!\p{L})|:/iu.test(said.slice(0, m.index))) return null;
+  // "Ana Manda": a palavra seguinte pode ser a ordem, com maiúscula depois do ponto
+  const nome = m[4].replace(/\s+(?:Fala|Manda|Diz|Escreve|Envia|Oi|Ol[áa])$/u, '');
+  const rest = said.slice(m.index + m[0].length - (m[4].length - nome.length));
+  return { said: `${said.slice(0, m.index)}${m[1]}${nome}${rest}`, quem: m[3].match(FAMILY)?.[1] };
+}
+/** "Pra Ana. Fala. Oi, vó" e "pra Ana, manda... manda... Oi, vó": o recado começa depois. */
+const stutter = (said) => said.replace(/((?:para|pra|pro|ao)\s+(?:(?:minha|meu|a|o)\s+)?\p{L}[\p{L}' ]{1,40}?)\s*[.,…]+\s*(?:(?:e\s+)?(?:manda|mande|fala|fale|diz|diga|escreve|escreva)\s*[.…,:]+\s*)+(?=\S)/iu, '$1: ');
+
 function understand(text, now) {
   const audio = audioRequest(text, now);
   if (audio) return audio;
+  const saved = savedAs(stripWakeWord(String(text)).trim());
+  if (saved) {
+    const r = understand(saved.said, now);
+    return r?.nome && saved.quem ? { ...r, apelido: nickKey(saved.quem) } : r;
+  }
+  text = stutter(String(text));
   const missed = forgotten(text, now);
   if (missed) return missed;
   // "Para o... pro... pra uma pessoa": quem fala procura a palavra
@@ -191,7 +213,10 @@ function understand(text, now) {
   // "Manda mensagem no Discord pro Bruno": o programa também pode vir no meio
   const away = said.replace(/\s+(?:l[áa] )?(?:n[oa]|pel[oa]) (?:meu )?(?:whats\s?app|whats|zap|discord)(?=\s+(?:para|pra|pro|ao|à|com)(?!\p{L}))/iu, '');
   for (const s of [said, away, said.replace(TIME, ' ').replace(/\s+/g, ' ')]) for (const pattern of PERSON) {
-    const who = nome ? null : s.match(pattern)?.[1]?.trim();
+    const hit = nome ? null : s.match(pattern);
+    // "Falando que o nome dele tá errado": isso já é o recado
+    const told = s.search(/(?<!\p{L})(?:falando|dizendo|avisando|escrevendo) que(?!\p{L})/iu);
+    const who = hit && !(told >= 0 && hit.index > told) ? hit[1]?.trim() : null;
     if (who && !NOT_PERSON.test(normalize(who))) nome = who;
   }
   const pronoun = /\b(para|pra|pro|com|d)\s?(ele|ela)\b/.test(t);
@@ -231,7 +256,7 @@ function understand(text, now) {
   // "Pra Ana feliz natal": nome com maiúscula e o recado logo depois
   const joined = nome.match(/^(\p{Lu}[\p{L}'-]*(?:\s+(?:(?:d[aeo]s?)\s+)?\p{Lu}[\p{L}'-]*)*)\s+(\p{Ll}.*)$/u) ?? nome.match(new RegExp(`^(${FAMILY.source})\\s+(\\p{Ll}.*)$`, 'iu'))?.toSpliced(1, 1);
   const family = said.match(FAMILY)?.[1];
-  if (family && normalize(family) !== normalize(nome) && pattern_.test(said)) base.apelido = normalize(family);
+  if (family && normalize(family) !== normalize(nome) && pattern_.test(said)) base.apelido = nickKey(family);
   const texto = SAME_TEXT.test(t) ? known.texto : textOf(spoken, nome)
     ?? (joined && WRITES.test(t) ? tidy(said.slice(said.indexOf(joined[2]))) : undefined)
     // "Envia para a Ana. Oi, tudo bem?": o que vem depois do nome
@@ -337,6 +362,7 @@ async function captureFor(what) {
 }
 
 const PROBLEM = {
+  parado: (a) => `O ${a} não respondeu a tempo. Não enviei nada. Veja se ele abre normalmente e peça de novo.`,
   'sem-programa': (a) => `O ${a} não está instalado neste computador.`,
   'nao-abriu': (a) => `O ${a} demorou para abrir. Peça de novo em instantes.`,
   'sem-login': (a) => `O ${a} abriu, mas não achei suas conversas. Veja se ele está conectado à sua conta.`,
@@ -367,6 +393,9 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     return { fala: `Guardei: ${r.pares.map(([nick, name]) => `${shownNick(nick)} é ${name}`).join(', ')}.` };
   }
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
+  // Um programa que não respondeu não pode derrubar o pedido inteiro
+  const reach = drive;
+  drive = (which, order) => reach(which, order).catch(() => ({ estado: 'parado' }));
   const failed = (res) => {
     const fala = (PROBLEM[res.estado] ?? ((a) => `Não consegui mexer no ${a} agora. Não enviei nada.`))(app, r.nome);
     if (r.dito) noteFailure(r.dito, `não deu certo: ${fala}`); // aparece na auditoria
@@ -415,7 +444,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   if (r.nome && !r.certo && !r.apelido) {
     const known = nickOf(r.nome);
     if (known) r = { ...r, nome: known };
-    else if (FAMILY.test(r.nome) && r.nome.split(' ').length === 1) r = { ...r, apelido: normalize(r.nome) };
+    else if (FAMILY.test(r.nome) && r.nome.split(' ').length === 1) r = { ...r, apelido: nickKey(r.nome) };
   }
   if (!r.nome) {
     waiting = { at: now(), falta: 'nome', pedido: r };
@@ -452,14 +481,14 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
         if (res.estado === 'ok') ({ hits: names, best } = similarNames(res.nomes ?? [], nome));
         if (!names.length) {
           waiting = { at: now(), falta: 'nome', denovo: true, pedido: r };
-          return { fala: `Não achei ${nome} no WhatsApp nem no Discord. ${r.apelido === normalize(nome) ? 'Como essa pessoa está salva? Diga só o nome, e eu guardo para a próxima.' : 'Diga o nome como está salvo lá.'}` };
+          return { fala: `Não achei ${nome} no WhatsApp nem no Discord. ${r.apelido === nickKey(nome) ? 'Como essa pessoa está salva? Diga só o nome, e eu guardo para a próxima.' : 'Diga o nome como está salvo lá.'}` };
         }
         r = { ...r, app: other };
         app = NAMES[other];
       }
       if (!names.length) {
         waiting = { at: now(), falta: 'nome', denovo: true, pedido: r };
-        return { fala: r.apelido === normalize(nome) ? `Não achei ${nome} no ${app}. Como essa pessoa está salva lá? Diga só o nome, e eu guardo para a próxima.` : `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
+        return { fala: r.apelido === nickKey(nome) ? `Não achei ${nome} no ${app}. Como essa pessoa está salva lá? Diga só o nome, e eu guardo para a próxima.` : `Não achei ${nome} no ${app}. Diga o nome como está salvo lá.` };
       }
       // Disse como se escreve: grafia diferente é outra pessoa
       const exact = written ? names.filter((n) => ` ${normalize(n)} `.includes(` ${written} `)) : [];
@@ -486,7 +515,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
       // Pediu com todas as letras, para alguém sem dúvida: manda. Na dúvida, pergunta
       const sure = r.dito && !r.duvida && !fromAI && !asks && !repeated && (r.certo || knownNick || justSpoke || normalize(nome) === normalize(saidName));
       if (sure) return { ...(await runChat(pedido, { confirmed: true, direct: true, drive, capture, windows, now })) };
-      return { pergunta: `Envio para ${nome}, no ${app}: “${r.texto}”?`, pedido };
+      return { pergunta: `Envio para ${nome}, no ${app}: “${r.partes?.join(' ') === r.texto ? r.partes.join('” e “') : r.texto}”?`, pedido };
     }
     r = pedido;
   }
