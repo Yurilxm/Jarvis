@@ -17,6 +17,7 @@ import { volumeRequest } from '../pc/volume.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { phoneAction, phoneRequest } from '../phone/requests.js';
+import { runTv, tvRequest } from '../tv/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
 import { gameRequest, runGame } from '../pc/games.js';
@@ -47,6 +48,7 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   const gpt = chatGptRequest(said);
   if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
+    ?? make('tv', tvRequest(said), 'Controla a TV')
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
     ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
     ?? make('contagem', countRequest(said), 'Conta os projetos da pasta')
@@ -82,6 +84,11 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
   } else if (tipo === 'conversa') {
     const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
+    await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'tv') {
+    if (pedido.acao === 'procurar') await speak('Vou procurar na rede. Leva uns dez segundos.', { bargeIn: false });
+    const { fala, linhas } = await runTv(pedido, deps.tv);
+    if (linhas?.length) onOutput?.('Aparelhos na rede', linhas);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'contagem') await speak(runCount(pedido, deps.contagem), { maxChars: 700 });
   else if (tipo === 'chatgpt') {

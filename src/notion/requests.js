@@ -2,6 +2,7 @@ import { launchApp, listApps } from '../pc/apps.js';
 import { rememberOpen } from '../pc/requests.js';
 import { openWeb } from '../pc/web.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { dateOf } from '../pc/dates.js';
 import { setSubject, subject } from '../pc/subject.js';
 import { soundKey } from '../workspace/mention.js';
 import { connectNotion, createTask, disconnectNotion, hasNotion, listTasks, setDone, taskHome, TOKENS_URL, trashTask, waitForToken } from './client.js';
@@ -30,7 +31,23 @@ const tidy = (s) => {
   return t.slice(0, 300);
 };
 
-/** @returns {{ acao: string, texto?: string }|null} */
+const two = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const spoken = (day) => new Date(`${day.slice(0, 10)}T00:00`).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+/** "Pagar a luz até sexta com prioridade alta" → texto, prazo e prioridade. */
+function details(raw, now) {
+  let texto = raw;
+  const level = texto.match(/[\s,]*(?:com |de )?(?:prioridade|urg[êe]ncia)\s+(alta|m[ée]dia|baixa|urgente|m[áa]xima)/iu);
+  if (level) texto = texto.replace(level[0], ' ');
+  const due = texto.match(/[\s,]+(?:(?:com )?(?:o )?prazo(?: (?:de|para|at[ée]|é))?|at[ée]|para|pra|que vence(?: em)?)\s+(.+)$/iu);
+  const day = due && dateOf(normalize(due[1]), now);
+  // Só quando a data é o fim da frase: em "comprar presente para o Natal da Ana" ela faz parte da tarefa
+  if (day && normalize(due[1]).replace(/^(o|a) /, '').replace(/[.!?]+$/, '') === day.trecho.replace(/^(n?[oa]|para o|para a|para|em|ate) /, '')) texto = texto.slice(0, due.index);
+  else return { texto: tidy(texto), ...(level ? { prioridade: normalize(level[1]) } : {}) };
+  return { texto: tidy(texto), prazo: ymd(day.data), ...(level ? { prioridade: normalize(level[1]) } : {}) };
+}
+
+/** @returns {{ acao: string, texto?: string, prazo?: string, prioridade?: string }|null} */
 export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {}) {
   const said = stripWakeWord(String(text)).trim().replace(/^legal(?=\s+(?:o )?(?:meu |mil ?)notion)/iu, 'liga'); // "liga meu Notion"
   const t = normalize(said).replace(/[.!?]+$/, '');
@@ -64,7 +81,7 @@ export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {
   const trash = rest.match(/(?<!\p{L})(?:apag|exclu|delet|remov|tir[ae]|elimin)\p{L}*\s+(.+)$/iu);
   if (trash && (named || /\btarefa\b/.test(t) || /\b(ela|ele|essa|esse)\b/.test(t))) return { acao: 'apagar', texto: tidy(trash[1]) };
   const create = rest.match(new RegExp(`(?<!\\p{L})(?:cri|adicion|acrescent|coloc|bot[ae]|anot|escrev|inclu|registr|p[õo]e|salv|marc)\\p{L}*\\s+(.+)$`, 'iu'));
-  if (create && (named || /\b(tarefa)\b/.test(t))) { const texto = tidy(create[1]); return texto ? { acao: 'criar', texto } : { acao: 'criar' }; }
+  if (create && (named || /\b(tarefa)\b/.test(t))) { const { texto, ...extra } = details(create[1], now); return texto ? { acao: 'criar', texto, ...extra } : { acao: 'criar' }; }
   if (named && /\b(abr\w+|entr\w+|mostr\w+ o)\b/.test(t) && !/\b(tarefas?|tenho|falta)\b/.test(t)) return { acao: 'abrir', ...(/\b(site|internet|navegador|web)\b/.test(t) ? { site: true } : {}) };
   if ((named && /\b(tarefas?|lista|tenho|falta|pendente|le|leia|ler|mostra|quais|o que|ver)\b/.test(t)) || (linked() && close && /\b(quais|minhas|lista\w*|falta\w*) .*\btarefas?\b/.test(t))) return { acao: 'listar', ...(/\b(conclu\w+|feitas?|prontas?)\b/.test(t) ? { feitas: true } : {}) };
   if (named && /\b(consegue|acess\w+|tem acesso|pode|verific\w+|funciona\w*|esta ligado)\b/.test(t)) return { acao: 'situacao' };
@@ -116,16 +133,19 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
   if (r.acao === 'listar') {
     const list = (await api.listTasks()).filter((x) => x.feita === Boolean(r.feitas));
     if (!list.length) return { fala: r.feitas ? 'Não achei tarefas concluídas no Notion.' : 'Não achei nenhuma tarefa em aberto no Notion.' };
-    return { fala: `${list.length === 1 ? 'Uma tarefa' : `${list.length} tarefas`} ${r.feitas ? (list.length === 1 ? 'concluída' : 'concluídas') : 'em aberto'} no Notion: ${list.slice(0, 8).map((x) => x.texto).join('; ')}${list.length > 8 ? `; e mais ${list.length - 8}` : ''}.` };
+    return { fala: `${list.length === 1 ? 'Uma tarefa' : `${list.length} tarefas`} ${r.feitas ? (list.length === 1 ? 'concluída' : 'concluídas') : 'em aberto'} no Notion: ${list.slice(0, 8).map((x) => `${x.texto}${x.prazo && !r.feitas ? `, até ${spoken(x.prazo)}` : ''}`).join('; ')}${list.length > 8 ? `; e mais ${list.length - 8}` : ''}.` };
   }
   if (r.acao === 'criar') {
     if (!r.texto) return { fala: 'Qual tarefa? Diga, por exemplo: coloca comprar café no Notion.' };
     const texto = r.texto.replace(/^./u, (c) => c.toUpperCase());
     if (!confirmed) {
       const home = await api.taskHome();
-      return home ? { pergunta: `Crio “${texto}” em ${home.nome}, no Notion?`, pedido: { ...r, texto, home } } : { fala: 'Não achei uma lista de tarefas no seu Notion. Crie uma página chamada Tarefas e peça de novo.' };
+      const prioridade = r.prioridade && home?.prioridade?.opcoes.find((o) => normalize(o).includes(r.prioridade));
+      const parts = [r.prazo && home?.prazo ? `até ${spoken(r.prazo)}` : '', prioridade ? `com prioridade ${prioridade}` : ''].filter(Boolean);
+      const missing = [r.prazo && !home?.prazo ? 'coluna de data' : '', r.prioridade && !prioridade ? 'essa opção de prioridade' : ''].filter(Boolean);
+      return home ? { pergunta: `Crio “${texto}”${parts.length ? `, ${parts.join(' e ')},` : ''} em ${home.nome}, no Notion?${missing.length ? ` A lista não tem ${missing.join(' nem ')}, então isso fica de fora.` : ''}`, pedido: { ...r, texto, home, prioridade: prioridade || undefined } } : { fala: 'Não achei uma lista de tarefas no seu Notion. Crie uma página chamada Tarefas e peça de novo.' };
     }
-    await api.createTask(r.home, texto);
+    await api.createTask(r.home, texto, undefined, { prazo: r.prazo, prioridade: r.prioridade });
     recent = { at: now(), texto };
     return { fala: `Criei no Notion: ${texto}.` };
   }

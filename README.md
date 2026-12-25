@@ -458,6 +458,7 @@ A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do q
 | `jarvis check` | Verifica vulnerabilidades e segredos no código. `--sem-ia` não envia os achados à IA |
 | `jarvis agenda [amanha\|semana\|conectar\|desconectar]` | Compromissos do Google Agenda |
 | `jarvis rotina [nome\|criar\|apagar]` | Vários pedidos com um nome |
+| `jarvis tv [procurar\|usar\|ligar\|desligar]` | Controla a TV ou a TV Box da rede de casa |
 | `jarvis disco` | O que mais ocupa o disco, sem apagar nada |
 | `jarvis celular enviar` | Atualiza o aplicativo no celular sem cabo, pelo Tailscale |
 | `jarvis celular instalar` | Gera o aplicativo Android, instala pelo cabo e mostra o código para parear |
@@ -728,6 +729,11 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | :--- | :--- |
 | "O que eu tenho amanhã?", "Qual é meu próximo compromisso?" | Lê o Google Agenda e os lembretes do Jarvis |
 | "Modo trabalho" | Faz os passos da rotina, em ordem |
+| "Cheguei em casa", "modo cinema", "tô saindo de casa" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
+| "Procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
+| "Muda a reunião de amanhã para segunda às 15 horas" | Cria no horário novo e só depois apaga o antigo, com pergunta |
+| "Coloca pagar a luz até sexta no Notion com prioridade alta" | Usa as colunas de data e de prioridade, se a tabela tiver |
+| "Cancela (ou muda) a mensagem agendada para a Ana" | Mexe só na mensagem dessa pessoa |
 | "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 8 passos |
 | "Modo ditado" … "fim do ditado" | Escreve o que você fala onde o cursor estiver |
 | "Digita: bom dia, tudo bem?" | Escreve só essa frase |

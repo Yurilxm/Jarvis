@@ -120,6 +120,8 @@ describe('aceitar acesso por e-mail', () => {
 (process.platform === 'win32' ? test : test.skip)('o código das janelas compila no PowerShell do Windows', async () => {
   const { powershell } = await import('../src/pc/apps.js');
   const { CODE } = await import('../src/pc/chat-window.js');
-  // Só compila: não procura nem mexe em janela nenhuma
+  // Só compila: não procura nem mexe em janela nenhuma. Por isso pode passar pela trava
+  delete process.env.JARVIS_SEM_JANELAS;
   expect(String(await powershell(`${CODE}\n[JarvisConversa.C].Name; Simples 'João  D''Ávila'`, { JARVIS_CONVERSA: '{}' }, 20000)).trim().split(/\r?\n/)).toEqual(['C', 'joao d avila']);
 }, 20000);
+afterEach(() => { process.env.JARVIS_SEM_JANELAS = '1'; });

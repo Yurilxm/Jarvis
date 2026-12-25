@@ -28,7 +28,7 @@ import { maybeSelectProjectOnLaunch, manageProjectsInteractive, selectProjectInt
 import { runAddProject } from './commands/add-project.js';
 import { runShellSetup } from './commands/shell-setup.js';
 import { runInteractiveMenu } from './commands/menu.js';
-import { resolveCommand } from './cli-routing.js';
+import { closestCommand, resolveCommand } from './cli-routing.js';
 import { getLaunchMode } from './config/preferences.js';
 import { runReport } from './report/flow.js';
 import { runTranscribe } from './transcribe/flow.js';
@@ -60,7 +60,8 @@ try {
 
 async function bootstrap() {
   const wantsMenu = command === 'menu';
-  const wantsHelp = command === 'help';
+  // "jarvis commit --help" mostra a ajuda, nunca roda o comando
+  const wantsHelp = command === 'help' || command === '-h' || process.argv.slice(2).includes('--help');
   const noArgs = !command;
 
   // Lista de comandos (modo CLI / help explícito)
@@ -216,6 +217,10 @@ async function main() {
     const { runAgenda } = await import('./commands/agenda.js');
     await runAgenda(process.argv[2] === 'agenda' ? process.argv.slice(3) : []);
   }
+  else if (command === 'tv') {
+    const { runTvCommand } = await import('./commands/tv.js');
+    await runTvCommand(process.argv[2] === 'tv' ? process.argv.slice(3) : []);
+  }
   else if (command === 'rotina') {
     const { runRotina } = await import('./commands/rotina.js');
     await runRotina(process.argv[2] === 'rotina' ? process.argv.slice(3) : []);
@@ -353,8 +358,10 @@ async function main() {
     await manageProjectsInteractive();
   }
   else {
-    warn(`Comando desconhecido: ${command}`);
-    dim('Rode jarvis sem argumentos para o menu interativo.');
+    const near = closestCommand(command);
+    error(`Comando desconhecido: ${command}`);
+    dim(near ? `Você quis dizer: jarvis ${near}? A lista completa: jarvis --help` : 'A lista completa: jarvis --help');
+    process.exitCode = 1;
   }
 }
 
@@ -444,6 +451,7 @@ function showHelpText() {
       ['jarvis projeto <nome> <ação>', 'detalhes, situacao, contexto, checagem, auditoria ou agente'],
       ['jarvis celular [instalar|enviar|parear]', 'Usa o Jarvis pelo celular (enviar: atualiza sem cabo)'],
       ['jarvis agenda [amanha|semana|conectar]', 'Lê o seu Google Agenda (conectar uma vez só)'],
+      ['jarvis tv [procurar|usar|ligar|desligar]', 'Controla a TV ou a TV Box da rede de casa'],
       ['jarvis rotina [listar|<nome>|criar|apagar]', 'Vários pedidos com um nome: "modo trabalho"'],
       ['jarvis disco', 'Mostra o que mais ocupa o disco, sem apagar nada'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],

@@ -30,6 +30,7 @@ class Aparelho(private val tela: Context) {
             "bateria" -> bateria()
             "volume" -> volume(alvo)
             "lanterna" -> lanterna(alvo != "desligar")
+            "mensagem" -> mensagem(alvo, naFrente || Settings.canDrawOverlays(tela))
             else -> "O celular não sabe fazer isso."
         }
     } catch (e: Exception) {
@@ -67,6 +68,14 @@ class Aparelho(private val tela: Context) {
         val aviso = Notification.Builder(tela, Avisos.RECADOS).setSmallIcon(R.drawable.icone_aviso).setContentTitle("Abrir $nome").setContentText("Pedido no computador. Toque para abrir.").setContentIntent(toque).setAutoCancel(true).build()
         (tela.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7, aviso)
         return "Deixei um aviso no celular: toque nele para abrir $nome. Para eu abrir direto, permita em Ajustes, no aplicativo do Jarvis."
+    }
+
+    /** Só deixa o texto pronto no WhatsApp: escolher a pessoa e enviar é com quem está com o celular. */
+    private fun mensagem(texto: String, direto: Boolean): String {
+        if (texto.isBlank()) return "Qual mensagem?"
+        val pedido = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto.take(500)).setPackage("com.whatsapp")
+        if (pedido.resolveActivity(tela.packageManager) == null) return "Não achei o WhatsApp no celular."
+        return mostrar(pedido, "o WhatsApp com a mensagem pronta", direto)
     }
 
     /** Pelo canal do alarme: toca mesmo no silencioso. */

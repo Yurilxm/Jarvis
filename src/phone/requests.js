@@ -4,7 +4,7 @@ import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
-export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna']);
+export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem']);
 const PHONE = '(?:celular|telefone|smartphone)';
 const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHONE}\\b`);
 
@@ -18,6 +18,9 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   const wrong = normalize(stripWakeWord(text)).match(/^(?:nao |era |eu ){1,2}(?:(?:quero|queria|quis dizer|falei|disse) )?(?:(?:que|para) )?(?:voce )?(?:abr\w+ )?(?:isso )?(?:n?o) (?:meu )?(?:celular|telefone)$/);
   if (wrong && lastOpened()) return { acao: 'abrir', alvo: lastOpened() };
   let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
+  // "Prepara no celular uma mensagem dizendo chego às 9": abre o WhatsApp de lá com o texto; quem escolhe a pessoa e envia é ela
+  const note = stripWakeWord(text).match(/\b(?:prepar|escrev|deix|coloc|mont)\p{L}*\b(?=.*\b(?:mensagem|whatsapp|zap)\b)(?=.*\b(?:celular|telefone)\b).*?(?:\b(?:dizendo|falando|escrito|com o texto)(?: que)?[:,]?\s+|:\s*)(.+)$/iu)?.[1]?.replace(/[\s,]+(?:l[áa] )?no (?:meu )?(?:celular|telefone)[.!]?$/iu, '').trim();
+  if (note) return { acao: 'mensagem', alvo: note.slice(0, 500) };
   if (/\bnao\b|\b(projetos?|emails?|codigo|pare(ar|ia)|conect\w+)\b/.test(t) || /\bn[oa] (meu )?(computador|pc|notebook)\b/.test(t)) return null;
   const here = fromPhone && /\baqui$/.test(t);
   const torch = /\blanterna\b/.test(t);

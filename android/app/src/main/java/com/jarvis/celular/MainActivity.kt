@@ -4,13 +4,19 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -47,6 +53,7 @@ class MainActivity : Activity() {
     private var recemPareado = false
     @Volatile private var naFrente = false
     private var tentativas = 0
+    private var cheia = false
     private var falarAoAbrir = false // chamado como assistente: já abre ouvindo
     private val aparelho by lazy { Aparelho(this) }
     private var pedidoMicrofone: PermissionRequest? = null
@@ -226,6 +233,7 @@ class MainActivity : Activity() {
     private fun desconectado() {
         falhou = true
         aberta = false
+        if (cheia) mudarTelaCheia(false)
         pagina.visibility = View.GONE
         conexao.visibility = View.VISIBLE
         mostrarLigar()
@@ -261,6 +269,40 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Voltou o Wi-Fi ou os dados: não espera a próxima tentativa. */
+    private val redeVoltou = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(rede: Network) = runOnUiThread { if (falhou && naFrente) procurar() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(redeVoltou)
+    }
+
+    /** A tela do computador é deitada: gira, esconde as barras e não deixa apagar. */
+    private fun mudarTelaCheia(ligar: Boolean) {
+        cheia = ligar
+        requestedOrientation = if (ligar) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (ligar) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(!ligar)
+            window.insetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (ligar) hide(WindowInsets.Type.systemBars()) else show(WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (ligar) View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+
+    @Deprecated("Continua valendo nesta versão do Android")
+    override fun onBackPressed() {
+        if (cheia) return pagina.evaluateJavascript("window.sairDaTelaCheia?.()", null)
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
     override fun onResume() {
         super.onResume()
         naFrente = true
@@ -273,6 +315,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(redeVoltou)
         voz?.stop()
         super.onStop()
     }
@@ -311,6 +354,9 @@ class MainActivity : Activity() {
         /** A página ficou sem resposta: o cabo saiu ou a rede mudou. */
         @JavascriptInterface
         fun perdeuContato() = runOnUiThread { if (naFrente) procurar() }
+
+        @JavascriptInterface
+        fun telaCheia(ligar: Boolean) = runOnUiThread { mudarTelaCheia(ligar) }
 
         /** A página está pronta: foi aberta para falar? */
         @JavascriptInterface

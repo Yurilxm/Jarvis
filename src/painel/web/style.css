@@ -268,6 +268,25 @@ form .erro:not(:empty) { margin-top: 6px; }
 .moldura { overflow: auto; }
 .tela { display: block; width: 100%; }
 .tela.grande { width: 300%; }
+.tela { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tela.gestos { touch-action: none; }
+.teclas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
+.teclas button { min-height: 44px; padding: 0 4px; margin: 0; }
+.escrever { flex-wrap: wrap; }
+.escrever input { flex-basis: 60%; }
+/* Tela cheia: só a imagem, com os controles numa faixa ao lado */
+#gaveta.cheia { width: 100vw; height: 100dvh; border: 0; background: #000; }
+#gaveta.cheia > header, #gaveta.cheia .ao-vivo, #gaveta.cheia .teclas, #gaveta.cheia .escrever, #gaveta.cheia .corpo > .nota { display: none; }
+#gaveta.cheia .corpo { display: flex; gap: 6px; padding: 0; overflow: hidden; }
+#gaveta.cheia .moldura { flex: 1; min-width: 0; display: grid; place-items: center; }
+#gaveta.cheia .tela:not(.grande) { width: auto; max-width: 100%; max-height: 100dvh; }
+#gaveta.cheia .controles { flex: none; flex-direction: column; flex-wrap: nowrap; width: 92px; margin: 0; padding: 6px 6px 6px 0; }
+#gaveta.cheia .controles button { flex: 1; min-height: 0; padding: 2px; margin: 0; font-size: 13px; }
+/* Navegador em pé: gira o conjunto, e o dedo continua acertando o lugar */
+@media (orientation: portrait) {
+  #gaveta.cheia.girar .corpo { position: absolute; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform: rotate(90deg); transform-origin: 0 0; }
+  #gaveta.cheia.girar .tela:not(.grande) { max-height: 100vw; }
+}
 .controles { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .controles button { flex: 1 1 40%; min-height: 48px; }
 .controles button:first-child { flex-basis: 100%; }

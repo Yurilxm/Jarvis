@@ -33,7 +33,7 @@ export const FRASES = {
   'jira-export':['exporta minhas tarefas'],
   'history-sync':['sincroniza o histórico'],
   merge:['faz o merge'],'branch-create':['cria uma branch nova','quero criar uma branch'],'branch-switch':['troca de branch','muda pra outra branch'],
-  'profile-setup':['configura meu perfil'],'profile-edit':['edita meu perfil'],config:['abre as configurações','configura o jarvis'],
+  'profile-setup':['configura meu perfil'],'profile-edit':['edita meu perfil'],config:['abre as configurações do Jarvis','configura o jarvis'],
   ignore:['quais arquivos estão ignorados?'],update:['se atualiza','atualiza o jarvis'],init:['inicializa o repositório'],'add-project':['adiciona esse projeto'],
   context:['gera o contexto do projeto','faz um contexto do projeto'],'copy-last':['copia o contexto','copia pra mim'],
   painel:['abre o painel','abre a tela'],'painel-close':['fecha o painel','fecha a tela'],

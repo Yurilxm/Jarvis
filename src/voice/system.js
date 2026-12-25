@@ -3,12 +3,14 @@ import { startFcc, stopFcc, fccStatus } from '../ai/fcc.js';
 import { buildExtension, registerHost } from '../email/extension-setup.js';
 import { diagnose, openThunderbird, thunderbirdRunning } from '../email/extension-status.js';
 import { connectPhone } from '../phone/connect.js';
+import { handsOff } from '../utils/hands-off.js';
 import { closePanelWindow } from '../painel/link.js';
 
 const CLOSE_WAIT_MS = 8000;
 
 /** Pede para fechar, como clicar no X. Sem /F: forçar poderia perder um rascunho. */
 export async function closeThunderbird({ running = thunderbirdRunning, waitMs = CLOSE_WAIT_MS } = {}) {
+  if (handsOff()) return false;
   if (process.platform === 'win32') spawnSync('taskkill', ['/IM', 'thunderbird.exe'], { windowsHide: true, stdio: 'ignore' });
   else spawnSync('pkill', ['-TERM', '-x', 'thunderbird'], { stdio: 'ignore' });
   const limit = Date.now() + waitMs;
@@ -21,6 +23,7 @@ export async function closeThunderbird({ running = thunderbirdRunning, waitMs = 
 
 /** Tudo o que dá para fazer sem a pessoa. O clique em "Adicionar" o Thunderbird só aceita dela. */
 function prepareExtension() {
+  if (handsOff()) return;
   const { xpi, manifest } = buildExtension();
   registerHost(manifest);
   if (process.platform === 'win32') spawn('explorer.exe', [`/select,"${xpi}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();

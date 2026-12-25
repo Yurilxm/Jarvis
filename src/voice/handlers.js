@@ -36,7 +36,7 @@ import { newProjectRequest } from "../workspace/new-project.js";
 import { findMention } from "../workspace/mention.js";
 import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
-import { interpretWithAI, isAssistantEnabled, needsConfirmation, NO_ACTION, rememberTurn } from "./assistant.js";
+import { interpretWithAI, isAssistantEnabled, needsConfirmation, NO_ACTION, NOT_LINKED, rememberTurn } from "./assistant.js";
 import {
   printBox,
   info,
@@ -654,6 +654,7 @@ async function route(text, opts) {
       info("Jarvis (IA): " + reply.answer);
       if (reply.provider) dim("[voz] Respondido por: " + reply.provider);
       if (/\b(nao (tenho|posso|consigo) (acesso|um comando|como|fazer|realizar|executar|abrir|enviar|apagar)|nao e possivel)\b/.test(normalize(reply.answer))) noteFailure(text, "a IA respondeu que não dá");
+      else if ((reply.answer === NO_ACTION || reply.answer === NOT_LINKED) && looksLikeOrder(text)) noteFailure(text, "não entendi");
       await speak(reply.answer, { maxChars: 1000 });
       return { action: "done", intent: "ai-answer" };
     }
@@ -661,6 +662,7 @@ async function route(text, opts) {
       // "Abre o WhatsApp" sem falar do celular é aqui: a IA às vezes acrescenta
       if (!opts.fromPhone && !/\b(celular|telefone|smartphone|aparelho|android)\b/.test(normalize(said))) reply.steps = reply.steps.map((s) => s.replace(/\s+(?:l[aá] )?no (?:meu )?(?:celular|telefone)\b/i, ""));
       if (reply.steps.every((s) => isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true });
+      if (looksLikeOrder(text)) noteFailure(text, "não entendi");
       await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };
     }

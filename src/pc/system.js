@@ -86,7 +86,10 @@ const PAGES = [
 const TOOLS = [[/\bgerenciador de tarefas\b/, 'Taskmgr.exe', 'Gerenciador de Tarefas'], [/\bpainel de controle\b/, 'control.exe', 'Painel de Controle'], [/\bgerenciador de dispositivos\b/, 'devmgmt.msc', 'Gerenciador de Dispositivos']];
 
 const MACHINE = /\b(computador|pc|windows|maquina|notebook)\b/;
-const OPEN = /\b(abr\w+|entr\w+|mostr\w+|vai|va|mex\w+|mud\w+|alter\w+|troc\w+|configur\w+|ajust\w+|ver)\b/;
+// "Configurações" não é verbo: com configur\w+ aqui, qualquer conversa com essa palavra abria a janela do Windows
+const OPEN = /\b(abr\w+|entr\w+|mostr\w+|vai|va|mex\w+|mud\w+|alter\w+|troc\w+|configur(a|ar|e|em)|ajust\w+|ver)\b/;
+const OPENS = /\b(abr(e|a|ir|am)|entr(a|e|ar)|mostr(a|e|ar)|vai|va|mex(e|a|er)|mud(a|e|ar)|troc(a|ar|que)|configur(a|ar|e)|ver) (?:\w+ ){0,4}configurac(ao|oes)\b/;
+const ELSEWHERE = /\b(discord|whats ?app|zap|google|agenda|chrome|brave|navegador|notion|spotify|steam|valorant|jogos?|youtube|site|tv|televisao|thunderbird|vs ?code|roteador|conta)\b/;
 const PROJECT = /\b(projetos?|repositorio|branch(es)?|jarvis|codigo|commits?|emails?|tarefas?|celular|telefone)\b/;
 
 /** @returns {{ acao: string, assunto?: string, valor?: string }|null} */
@@ -115,7 +118,7 @@ export function systemRequest(text) {
     const tool = TOOLS.find(([re]) => re.test(t));
     if (tool) return { acao: 'ferramenta', valor: tool[1], assunto: tool[2] };
     const page = PAGES.find(([re]) => re.test(t));
-    if (/\bconfigurac(ao|oes)\b/.test(t) && about && !/\b(qual|quais|me (fala|diz))\b/.test(t)) return page ? { acao: 'configuracoes', valor: page[1], assunto: page[2] } : { acao: 'configuracoes', valor: '', assunto: '' };
+    if (OPENS.test(t) && about && !ELSEWHERE.test(t) && t.split(' ').length <= 14 && !/\b(qual|quais|me (fala|diz)|quando|depois que|eu (abri|entrei|mudei))\b/.test(t)) return page ? { acao: 'configuracoes', valor: page[1], assunto: page[2] } : { acao: 'configuracoes', valor: '', assunto: '' };
     if (page?.[2] === 'resolução da tela' && about) return { acao: 'configuracoes', valor: page[1], assunto: page[2] };
     if (page && /^(bluetooth|network-wifi|windowsupdate|printers|personalization-background)$/.test(page[1]) && about && t.split(' ').length <= 9 && !/\b(como|qual|quanto|baixar|pesquis\w+)\b/.test(t)) return { acao: 'configuracoes', valor: page[1], assunto: page[2] };
   }
@@ -146,7 +149,7 @@ const DEFAULTS = {
 
 const ASK = {
   'esvaziar-lixeira': 'Esvazio a lixeira do Windows? O que está nela é apagado de vez, sem volta.',
-  suspender: 'Coloco o computador para dormir? Enquanto ele dorme, eu não respondo nem no celular. Para acordar, é preciso mexer nele.',
+  suspender: 'Coloco o computador para dormir? Enquanto ele dorme, eu não respondo nem no celular. Para acordar, mexa no mouse ou no teclado, ou use Ligar o computador no aplicativo, em casa.',
 };
 const THEME = (light) => `$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'; Set-ItemProperty $p AppsUseLightTheme ${light}; Set-ItemProperty $p SystemUsesLightTheme ${light}`;
 

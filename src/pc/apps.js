@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editDistance, normalize } from '../voice/intentMatcher.js';
+import { noteOpened } from './opened.js';
 import { WINDOW_LIST } from './window-list.js';
+import { handsOff } from '../utils/hands-off.js';
 import { soundKey } from '../workspace/mention.js';
 
 /**
@@ -15,6 +17,7 @@ const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Com
 
 /** Roda um script fixo. Dado de fora entra só por variável de ambiente. */
 export function powershell(script, env = {}, timeout = 20000) {
+  if (handsOff()) return Promise.reject(new Error('Desligado nos testes.'));
   return new Promise((resolve, reject) => {
     execFile('powershell.exe', [...PS, `[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ErrorActionPreference='Stop';${script}`], { windowsHide: true, timeout, encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } },
       (err, stdout) => (err ? reject(new Error('O Windows não respondeu a esse pedido.')) : resolve(stdout.trim())));
@@ -89,6 +92,7 @@ export function findApp(said, list) {
 
 const GAME_URI = /^(?:(steam|com\.epicgames\.launcher):\/\/[\w%./?=&:-]+|notion:\/\/www\.notion\.so\/[\w/]*)$/i;
 const start = (file, args) => new Promise((resolve) => {
+  if (handsOff()) { resolve(false); return; }
   const child = spawn(file, args, { detached: true, stdio: 'ignore' });
   child.once('error', () => resolve(false));
   child.once('spawn', () => { child.unref(); resolve(true); });
@@ -154,8 +158,14 @@ export const power = (what, { run = start } = {}) => run('shutdown.exe', what ==
 /** Deixa a imagem pronta para colar em outro programa. */
 export const copyImage = (file, { run = powershell } = {}) => run("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=[Drawing.Image]::FromFile($env:JARVIS_ARQUIVO); [Windows.Forms.Clipboard]::SetDataObject($i,$true); $i.Dispose()", { JARVIS_ARQUIVO: file });
 
+/** Telas do Windows, de uma lista fixa. Cada abertura fica anotada: se uma janela aparecer do nada, dá para saber se foi o Jarvis. */
+export function launchUri(uri, { run = start, note = noteOpened } = {}) {
+  if (!/^(ms-settings:[a-z-]*|Taskmgr\.exe|control\.exe|devmgmt\.msc)$/.test(uri)) return Promise.resolve(false);
+  note(uri);
+  return run('explorer.exe', [uri]);
+}
+
 /** Foto da tela, só quando a pessoa pede. Não é gravada em disco. @returns {Promise<Buffer>} JPEG */
-export const launchUri = (uri, { run = start } = {}) => (/^(ms-settings:[a-z-]*|Taskmgr\.exe|control\.exe|devmgmt\.msc)$/.test(uri) ? run('explorer.exe', [uri]) : Promise.resolve(false));
 export async function screenshot({ run = powershell } = {}) {
   const data = await run(`
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing;

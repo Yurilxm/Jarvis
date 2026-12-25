@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries>
+        <package android:name="com.whatsapp" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <!-- Para achar pelo nome o aplicativo que a pessoa pediu -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>

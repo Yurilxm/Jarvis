@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { handsOff } from '../utils/hands-off.js';
 import { dataPath } from '../config/paths.js';
 import { openUrl } from '../voice/open-url.js';
 import { CLI_PATH } from '../voice/terminal-output.js';
@@ -56,6 +57,7 @@ const BROWSERS = [
 export function openAppWindow(url, { env = process.env, exists = fs.existsSync, run = spawn, fallback = openUrl } = {}) {
   const browser = BROWSERS.filter(([base]) => env[base]).map(([base, file]) => path.join(env[base], file)).find((f) => exists(f));
   if (!browser) return fallback(url);
+  if (run === spawn && handsOff()) return Promise.resolve(false);
   return new Promise((resolve) => {
     const child = run(browser, [`--app=${url}`, '--window-size=1440,900'], { detached: true, stdio: 'ignore' });
     child.once('error', () => resolve(fallback(url)));

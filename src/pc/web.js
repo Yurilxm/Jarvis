@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { handsOff } from '../utils/hands-off.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
@@ -27,6 +28,7 @@ export function findBrowser(id, { env = process.env, exists = fs.existsSync } = 
 }
 
 const launch = (file, args) => new Promise((resolve) => {
+  if (handsOff()) { resolve(false); return; }
   const child = spawn(file, args, { detached: true, stdio: 'ignore' });
   child.once('error', () => resolve(false));
   child.once('spawn', () => { child.unref(); resolve(true); });

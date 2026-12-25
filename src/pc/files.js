@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { handsOff } from '../utils/hands-off.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,6 +67,7 @@ export async function searchFiles({ palavras, tipo, ultimo }, { home = os.homedi
 }
 
 const start = (args) => new Promise((resolve) => {
+  if (handsOff()) { resolve(false); return; }
   const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true });
   child.once('error', () => resolve(false));
   child.once('spawn', () => { child.unref(); resolve(true); });

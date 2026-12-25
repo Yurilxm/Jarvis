@@ -1107,10 +1107,8 @@ export const SIMPLE_INTENTS = [
     window: true,
     description: 'Configurações do Jarvis',
     phrases: [
-      'configuracoes',
-      'abrir configuracoes',
-      'abre as configuracoes',
       'configurar o jarvis',
+      'configuracoes do jarvis',
       'configurar jarvis',
     ],
   },
@@ -1182,7 +1180,6 @@ export const SIMPLE_INTENTS = [
     description: 'Copia o último arquivo gerado para a área de transferência',
     phrases: [
       'copia para mim',
-      'copia isso',
       'copia o resultado',
       'area de transferencia',
       'na area de transferencia',

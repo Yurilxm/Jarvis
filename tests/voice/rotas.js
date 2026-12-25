@@ -5,6 +5,14 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // casa e TV
+  ['tv:tecla', 'liga a TV', 'desliga a televisão', 'abaixa o volume da TV', 'coloca a TV no mudo'], ['tv:abrir', 'abre a Netflix na TV'], ['tv:procurar', 'procura a TV na rede'],
+  ['pc:volume', 'coloca o volume em 30'], ['sistema:apagar-tela', 'desliga a tela'],
+  ['ia', 'as configurações ficaram boas', 'essas configurações do jogo estão ruins'], ['config', 'abre as configurações do Jarvis'],
+  ['conversa:whatsapp:mudar-agendada', 'muda a mensagem agendada para a Ana para amanhã às 9'],
+  ['agenda:remarcar', 'passa a consulta de amanhã para segunda às 10', 'remarca a reunião de sexta para as 15 horas'],
+  ['celular:mensagem', 'prepara uma mensagem no WhatsApp do celular dizendo já chego'],
+  ['copy-last', 'copia para mim'], ['tela:atalho', 'copia isso'],
   // reais, 25/12 de madrugada
   ['contagem', 'Na minha pasta de projetos, quantos projetos tem no total e quantos deles tem Readme?'],
   ['conversa:whatsapp:enviar', 'Manda uma mensagem lá no meu WhatsApp para Marisa, meia-noite e onze, desejando feliz natal e fala essa é uma mensagem do Jarvis.'],

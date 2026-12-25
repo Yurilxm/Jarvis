@@ -245,6 +245,7 @@
   };
 
   let semContato = null;
+  function ligarEventos() {
   const eventos = new EventSource('/api/eventos');
   eventos.addEventListener('inicio', (e) => {
     const { mensagens, status, info } = JSON.parse(e.data);
@@ -294,6 +295,8 @@
   eventos.addEventListener('fechar', () => window.close());
   eventos.addEventListener('status', (e) => mostrarEstado(JSON.parse(e.data)));
   eventos.onerror = () => {
+    // Resposta de erro (computador ligado, painel fechado) encerra o canal de vez: abre outro
+    if (eventos.readyState === EventSource.CLOSED) setTimeout(ligarEventos, 3000);
     // O aplicativo procura o computador pelo outro caminho: rede ou cabo
     semContato ??= setTimeout(() => { semContato = null; window.JarvisApp?.perdeuContato?.(); }, 5000);
     $('voz').setAttribute('class', 'voz problema');
@@ -302,6 +305,8 @@
     $('microfone').disabled = true;
     $('cancelar').hidden = true;
   };
+  }
+  ligarEventos();
 
   // ─── No celular: falar pelo aparelho e ver a tela do computador ───────
 
@@ -469,32 +474,99 @@
     const respostas = el('ol', { classe: 'ao-vivo', ariaLabel: 'Última resposta do Jarvis' });
     respostas.setAttribute('aria-live', 'polite');
     const falar = el('button', { type: 'button', texto: 'Falar', onclick: () => $('falar').click() });
-    const texto = el('input', { type: 'text', maxLength: 500, placeholder: 'Clica em Entrar', autocomplete: 'off', ariaLabel: 'Escreva um pedido' });
-    const escrever = el('form', { classe: 'escrever' }, texto, el('button', { type: 'submit', classe: 'contorno', texto: 'Enviar' }));
+    const texto = el('input', { type: 'text', maxLength: 500, placeholder: 'Pedido ou texto', autocomplete: 'off', ariaLabel: 'Escreva um pedido' });
+    const escrever = el('form', { classe: 'escrever' }, texto, el('button', { type: 'submit', classe: 'contorno', texto: 'Pedir ao Jarvis' }));
     escrever.onsubmit = (e) => { e.preventDefault(); if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; }, (err) => { aviso.textContent = err.message; }); };
-    let tocando = false;
+    let tocando = localStorage.getItem('tela-mouse') !== 'nao';
+    let arrastando = false;
     let grande = false;
-    const dica = () => (tocando ? 'Toque na imagem para clicar no computador.' : 'Toque na imagem para ampliar. Fale, por exemplo: clica em Entrar.');
-    const mouse = el('button', { type: 'button', classe: 'contorno', texto: 'Usar como mouse', ariaPressed: 'false' });
-    mouse.onclick = () => { tocando = !tocando; mouse.setAttribute('aria-pressed', String(tocando)); aviso.textContent = dica(); };
-    const toque = (corpo) => pedir('/api/toque', corpo).then(() => { aviso.textContent = dica(); }, (err) => { aviso.textContent = err.message; });
-    const ampliar = el('button', { type: 'button', classe: 'contorno', texto: 'Ampliar' });
-    ampliar.onclick = () => { grande = !grande; imagem.classList.toggle('grande', grande); ampliar.textContent = grande ? 'Reduzir' : 'Ampliar'; };
-    const rolar = (nome, quanto) => el('button', { type: 'button', classe: 'contorno', texto: nome, onclick: () => toque({ x: 0.5, y: 0.5, rolar: quanto }) });
-    imagem.onclick = (e) => {
-      if (!tocando) { ampliar.click(); return; }
-      const r = imagem.getBoundingClientRect();
-      aviso.textContent = 'Clicando…';
-      toque({ x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) });
+    const dica = () => (!tocando ? 'Só vendo. Para mexer no computador, ligue Usar como mouse.' : arrastando ? 'Deslize o dedo para arrastar. Depois disso, o toque volta ao normal.' : grande ? 'Toque para clicar. Deslize para andar pela imagem.' : 'Toque: clique. Dois toques: duplo clique. Segure: botão direito. Deslize: rolar.');
+    const contar = (texto) => { aviso.textContent = texto; };
+    const toque = (corpo) => pedir('/api/toque', corpo).then(() => { contar(dica()); return true; }, (err) => { contar(err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message); return false; });
+    const botao = (nome, onclick) => el('button', { type: 'button', classe: 'contorno', texto: nome, onclick });
+    const mouse = botao('Usar como mouse', () => { tocando = !tocando; localStorage.setItem('tela-mouse', tocando ? 'sim' : 'nao'); marcar(); });
+    const arrastar = botao('Arrastar', () => { arrastando = !arrastando; marcar(); });
+    const ampliar = botao('Ampliar', () => { grande = !grande; marcar(); });
+    const moldura = el('div', { classe: 'moldura' }, imagem);
+    function marcar() {
+      mouse.setAttribute('aria-pressed', String(tocando));
+      arrastar.setAttribute('aria-pressed', String(arrastando));
+      arrastar.disabled = !tocando;
+      ampliar.textContent = grande ? 'Reduzir' : 'Ampliar';
+      imagem.classList.toggle('grande', grande);
+      // Com o dedo livre, deslizar anda pela imagem ampliada; senão, o gesto vai para o computador
+      imagem.classList.toggle('gestos', tocando && (arrastando || !grande));
+      contar(dica());
+    }
+
+    // Tela cheia deitada. No aplicativo quem gira é o Android; no navegador, a imagem gira sozinha
+    const cheia = botao('Tela cheia', () => mudarCheia(!$('gaveta').classList.contains('cheia')));
+    function mudarCheia(ligar) {
+      $('gaveta').classList.toggle('cheia', ligar);
+      if (window.JarvisApp?.telaCheia) window.JarvisApp.telaCheia(ligar);
+      else $('gaveta').classList.toggle('girar', ligar);
+      cheia.textContent = ligar ? 'Sair da tela cheia' : 'Tela cheia';
+    }
+    window.sairDaTelaCheia = () => mudarCheia(false); // botão Voltar do Android
+    $('gaveta').addEventListener('close', () => mudarCheia(false), { once: true });
+
+    // Gestos na imagem. offsetX continua certo com a imagem ampliada ou girada
+    const ponto = (e) => ({ x: Math.min(1, Math.max(0, e.offsetX / imagem.clientWidth)), y: Math.min(1, Math.max(0, e.offsetY / imagem.clientHeight)) });
+    const longe = (a, b) => Math.hypot((a.x - b.x) * imagem.clientWidth, (a.y - b.y) * imagem.clientHeight);
+    let inicio = null;
+    let segurar = null;
+    let espera1 = null;
+    let rolado = 0;
+    imagem.draggable = false;
+    imagem.oncontextmenu = (e) => e.preventDefault();
+    imagem.onpointerdown = (e) => {
+      if (!tocando || !e.isPrimary) return;
+      inicio = { ...ponto(e), em: Date.now() };
+      rolado = inicio.y;
+      if (imagem.classList.contains('gestos')) imagem.setPointerCapture(e.pointerId);
+      clearTimeout(segurar);
+      if (!arrastando) segurar = setTimeout(() => { if (inicio) { const p = inicio; inicio = null; contar('Botão direito…'); toque({ x: p.x, y: p.y, botao: 'direito' }); } }, 550);
     };
-    const barra = el('div', { classe: 'controles' }, falar, mouse, ampliar, rolar('Subir', 600), rolar('Descer', -600));
-    abrirGaveta('Tela do computador', aviso, el('div', { classe: 'moldura' }, imagem), respostas, barra, escrever);
+    imagem.onpointermove = (e) => {
+      if (!inicio) return;
+      const p = ponto(e);
+      if (longe(p, inicio) > 12) { clearTimeout(segurar); inicio.moveu = true; }
+      if (!inicio.moveu || arrastando || grande) return;
+      const passo = (p.y - rolado) * imagem.clientHeight;
+      if (Math.abs(passo) >= 24) { rolado = p.y; toque({ x: inicio.x, y: inicio.y, rolar: Math.round(passo * 5) }); }
+    };
+    imagem.onpointercancel = () => { clearTimeout(segurar); inicio = null; };
+    imagem.onpointerup = (e) => {
+      clearTimeout(segurar);
+      if (!inicio) return;
+      const de = inicio;
+      const p = ponto(e);
+      inicio = null;
+      if (de.moveu) {
+        if (arrastando) { arrastando = false; marcar(); contar('Arrastando…'); toque({ x: de.x, y: de.y, x2: p.x, y2: p.y }); }
+        return;
+      }
+      // Dois toques nunca caem no mesmo ponto, e o Windows exige isso: os dois cliques vão juntos, no primeiro
+      if (espera1 && longe(espera1, de) < 44) { clearTimeout(espera1.id); const q = espera1; espera1 = null; contar('Duplo clique…'); toque({ x: q.x, y: q.y, duplo: true }); return; }
+      if (espera1) { clearTimeout(espera1.id); toque({ x: espera1.x, y: espera1.y }); }
+      const um = { x: de.x, y: de.y };
+      um.id = setTimeout(() => { if (espera1 === um) espera1 = null; contar('Clicando…'); toque({ x: um.x, y: um.y }); }, 260);
+      espera1 = um;
+    };
+
+    const digitar = botao('Digitar no computador', async () => { if (texto.value && await toque({ texto: texto.value })) texto.value = ''; });
+    escrever.append(digitar);
+    const teclas = el('div', { classe: 'teclas', role: 'group', ariaLabel: 'Teclas do computador' }, ...[['Enter', 'enter'], ['Apagar', 'apagar'], ['Esc', 'esc'], ['Tab', 'tab'], ['↑', 'cima'], ['↓', 'baixo'], ['←', 'esquerda'], ['→', 'direita']].map(([nome, tecla]) => botao(nome, () => toque({ tecla }))));
+    const barra = el('div', { classe: 'controles' }, falar, cheia, mouse, ampliar, arrastar);
+    abrirGaveta('Tela do computador', aviso, moldura, respostas, barra, teclas, escrever);
+    marcar();
+    contar('Carregando…');
     aoVivo = { mostrar: (m) => respostas.replaceChildren(montar(m)), botao: falar };
     const atualizar = async () => {
       if (!imagem.isConnected || !gaveta.open) { if (aoVivo?.botao === falar) aoVivo = null; URL.revokeObjectURL(imagem.src); return; }
       falar.textContent = $('falar').textContent;
       falar.disabled = $('falar').disabled;
-      let espera = 350;
+      let espera = 120; // a imagem leva uns 100 ms para chegar: parece vídeo, sem acumular pedidos
       try {
         const res = await fetch(`/api/tela${grande ? '?grande=1' : ''}`);
         if (!res.ok) throw new Error((await res.json()).erro);

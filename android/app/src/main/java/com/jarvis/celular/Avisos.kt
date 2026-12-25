@@ -9,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import org.json.JSONObject
@@ -23,6 +25,13 @@ import kotlin.concurrent.thread
 class Avisos : Service() {
     @Volatile private var vivo = false
     @Volatile private var linha: HttpURLConnection? = null
+    private val espera = Object()
+    private var redeMudou = false
+
+    /** Voltou a rede: tenta na hora, em vez de esperar o intervalo inteiro. */
+    private val rede = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(nova: Network) = synchronized(espera) { redeMudou = true; espera.notifyAll() }
+    }
     private val aparelho by lazy { Aparelho(this) }
     private val guardado by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
 
@@ -34,13 +43,16 @@ class Avisos : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(FIXA, fixa, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(FIXA, fixa)
         if (!vivo) {
             vivo = true
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(rede)
             thread(name = "avisos") { escutar() }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        if (vivo) getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(rede)
         vivo = false
+        synchronized(espera) { espera.notifyAll() }
         linha?.disconnect()
         super.onDestroy()
     }
@@ -50,14 +62,17 @@ class Avisos : Service() {
 
     private fun escutar() {
         val conexao = Conexao(this)
-        var espera = MINIMO
+        var intervalo = MINIMO
         while (vivo) {
             val origem = conexao.procurar()
             val chave = origem?.let { conexao.levarChave(); conexao.chave(it) }
-            if (origem != null && chave != null && receber(origem, chave)) espera = MINIMO
-            var falta = espera
-            while (vivo && falta > 0) { Thread.sleep(1000); falta -= 1000 }
-            espera = minOf(espera * 2, MAXIMO) // computador desligado: tenta cada vez menos, para poupar bateria
+            if (origem != null && chave != null && receber(origem, chave)) intervalo = MINIMO
+            val mudou = synchronized(espera) {
+                if (vivo && !redeMudou) espera.wait(intervalo)
+                redeMudou.also { redeMudou = false }
+            }
+            if (mudou) Thread.sleep(2000) // a rede acabou de subir: o Tailscale precisa de um instante
+            intervalo = if (mudou) MINIMO else minOf(intervalo * 2, MAXIMO) // computador desligado: tenta cada vez menos, para poupar bateria
         }
     }
 
@@ -134,7 +149,7 @@ class Avisos : Service() {
         const val RECADOS = "recados"
         private const val FIXA = 1
         private const val MINIMO = 10000L
-        private const val MAXIMO = 300000L
+        private const val MAXIMO = 120000L
 
         fun ligado(contexto: Context) = contexto.getSharedPreferences("conexao", Context.MODE_PRIVATE).getBoolean("avisos", false)
 

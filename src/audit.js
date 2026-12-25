@@ -79,6 +79,7 @@ export async function checkPhrases({ list = listFailures(), known } = {}) {
 async function defaultHealth() {
   const [{ checkVoiceDependencies }, { neuralInstalled }, { hasCalendar, readEvents }, notion, { listApps }, { readPanelLink }, { listPhones }, { findInbox }] = await Promise.all([
     import('./voice/dependencies.js'), import('./voice/neural.js'), import('./pc/calendar-read.js'), import('./notion/client.js'), import('./pc/apps.js'), import('./painel/link.js'), import('./painel/phones.js'), import('./email/thunderbird.js')]);
+  const { listOpened } = await import('./pc/opened.js');
   const windows = process.platform === 'win32';
   return {
     'Escuta': () => { const d = checkVoiceDependencies(); return d.whisper.ok && d.model.ok ? 'pronta' : ['Falta instalar', 'Rode: jarvis voz --setup']; },
@@ -88,6 +89,7 @@ async function defaultHealth() {
     'Notion': async () => { if (!notion.hasNotion()) return ['Não está ligado', 'Diga: liga o meu Notion']; await notion.listTasks(); return 'respondeu'; },
     'E-mail': () => { const f = findInbox(); return f ? 'achei a caixa de entrada' : ['Não achei a caixa de entrada', 'Abra o Thunderbird']; },
     'Celular': () => { const n = listPhones().length; return n ? `${n} ${n === 1 ? 'conectado' : 'conectados'}` : ['Nenhum conectado', 'Rode: jarvis celular']; },
+    'Configurações do Windows abertas pelo Jarvis hoje': () => { const l = listOpened().filter((o) => Date.now() - o.em < 864e5); return l.length ? l.slice(-5).map((o) => `${new Date(o.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} ${o.tela.replace('ms-settings:', '') || 'início'} (${o.parte || 'jarvis'})`).join(', ') : 'nenhuma'; },
     ...(windows ? { 'Programas de conversa': async () => { const names = (await listApps()).map((a) => a.nome.toLowerCase()); const missing = ['whatsapp', 'discord'].filter((n) => !names.includes(n)); return missing.length ? [`Falta: ${missing.join(' e ')}`, ''] : 'WhatsApp e Discord instalados'; } } : {}),
   };
 }

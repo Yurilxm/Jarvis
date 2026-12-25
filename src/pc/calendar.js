@@ -59,6 +59,14 @@ function changeRequest(t, now) {
   const day = dateOf(t, now);
   const span = day ? { de: day.data.getTime(), ate: later(day.data, 1) } : {};
   if (/\b(lembretes?|alarmes?|timers?|tarefas?|mensagem|notion|branch|arquivos?|pastas?)\b/.test(t)) return null;
+  if (/\b(remarc|reagend|adi[ae]|mud|troc|pass|transfer|alter)\w*/.test(t) && (PLACE.test(t) || HINT.test(t) || about)) {
+    const cut = t.match(/^(.*?)\s(?:para|pra|pro)\s(.+)$/);
+    const to = cut && { dia: dateOf(`para ${cut[2]}`, now), hora: timeOf(/^(as?|meio|meia)\b/.test(cut[2]) || /\bas? \d|\bme(io|ia)[- ]/.test(cut[2]) ? cut[2] : `as ${cut[2]}`) };
+    if (to && (to.dia || to.hora)) {
+      const from = dateOf(cut[1], now);
+      return { acao: 'remarcar', palavras: names(from, cut[1]).filter((w) => !/^(remarc|reagend|adi[ae]|mud|troc|pass|transfer|alter)/.test(w)), ...(from ? { de: from.data.getTime(), ate: later(from.data, 1) } : {}), novo: { ...(to.dia ? { dia: to.dia.data.getTime() } : {}), ...(to.hora ? { hora: to.hora.hora, minuto: to.hora.minuto } : {}) } };
+    }
+  }
   if (ERASES.test(t) && (PLACE.test(t) || HINT.test(t) || about)) {
     const palavras = names(day, t);
     // Sem falar da agenda, só o que combina com o assunto: "apaga ela"
@@ -136,10 +144,10 @@ const two = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
 const stamp = (d) => `${ymd(d)}T${two(d.getHours())}${two(d.getMinutes())}00`;
 
-export function eventUrl({ titulo, inicio, diaTodo }) {
+export function eventUrl({ titulo, inicio, fim, diaTodo }) {
   const start = new Date(inicio);
   const end = new Date(inicio);
-  if (diaTodo) end.setDate(end.getDate() + 1); else end.setHours(end.getHours() + 1);
+  if (diaTodo) end.setDate(end.getDate() + 1); else if (fim > inicio) end.setTime(fim); else end.setHours(end.getHours() + 1);
   const dates = diaTodo ? `${ymd(start)}/${ymd(end)}` : `${stamp(start)}/${stamp(end)}`;
   return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: titulo, dates })}`;
 }
@@ -168,10 +176,30 @@ const PROBLEM = {
   'sem-navegador': 'Não achei um navegador em que eu consiga salvar.',
   'nao-abriu': 'A página da agenda demorou demais. Não salvei nada. Tente de novo.',
 };
+/** Cria no novo horário e só depois apaga o antigo: se algo falhar no meio, sobra um a mais, nunca um a menos. */
+async function reschedule(r, e, { confirmed, save, erase, remember, now }) {
+  const { dia, hora, minuto } = r.novo;
+  const old = new Date(e.inicio);
+  const start = new Date(dia ?? e.inicio);
+  if (hora !== undefined) start.setHours(hora, minuto, 0, 0); else if (!e.diaTodo) start.setHours(old.getHours(), old.getMinutes(), 0, 0);
+  const diaTodo = e.diaTodo && hora === undefined;
+  const moved = { titulo: e.titulo, inicio: start.getTime(), diaTodo, ...(e.fim && !e.diaTodo ? { fim: start.getTime() + (e.fim - e.inicio) } : {}) };
+  if (moved.inicio === e.inicio && diaTodo === e.diaTodo) return `${e.titulo} já está marcado para ${dated(e)}.`;
+  if (!diaTodo && moved.inicio <= now) return 'Esse horário já passou. Diga o dia e a hora novos.';
+  if (!confirmed) return { pergunta: `Passo “${e.titulo}” de ${dated(e)} para ${dated(moved)}? Convidados e descrição não vão junto.`, pedido: { ...r, evento: { titulo: e.titulo, inicio: e.inicio, fim: e.fim, diaTodo: e.diaTodo } } };
+  const { estado } = await save(eventUrl(moved), e.titulo);
+  if (estado !== 'ok') return PROBLEM[estado] ?? 'Não consegui salvar no novo horário. O compromisso antigo continua na agenda. Confira a página que abri.';
+  remember(moved);
+  setSubject('agenda', moved, now);
+  if (await erase(e) !== 'ok') return `Criei ${e.titulo} em ${dated(moved)}, mas não consegui tirar o antigo, de ${dated(e)}. Apague por lá.`;
+  forgetEvent(e);
+  return `Pronto. ${e.titulo} passou para ${dated(moved)}.`;
+}
+
 /** @returns {Promise<string|{ pergunta: string }>} a resposta */
 export async function runCalendar(r, { confirmed = false, linked = hasCalendar, save = saveEvent, remember = rememberEvent, events = readEvents, erase = deleteEvent, now = Date.now(), open = openAgenda, connect = connectCalendar, tell = tellAgenda } = {}) {
   if (r.acao === 'ler') return tell(r);
-  if (r.acao === 'apagar' || r.acao === 'avisar') {
+  if (r.acao === 'apagar' || r.acao === 'avisar' || r.acao === 'remarcar') {
     let e = r.evento;
     if (!e) {
       const talked = subject(now)?.nome === 'agenda' ? subject(now).dados : null;
@@ -198,7 +226,8 @@ export async function runCalendar(r, { confirmed = false, linked = hasCalendar, 
       setNotice(e, at);
       return `Certo, aviso ${new Date(at).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}, ${hour}: ${e.titulo}.`;
     }
-    if (repeats(e)) { await open(HOME); return `${e.titulo} se repete em vários dias. Abri a agenda para você escolher se apaga só um ou todos.`; }
+    if (repeats(e)) { await open(HOME); return `${e.titulo} se repete em vários dias. Abri a agenda para você escolher se ${r.acao === 'remarcar' ? 'muda' : 'apaga'} só um ou todos.`; }
+    if (r.acao === 'remarcar') return reschedule(r, e, { confirmed, save, erase, remember, now });
     if (!confirmed) return { pergunta: `Apago “${e.titulo}”, ${dated(e)}, da sua agenda?`, pedido: { ...r, evento: { titulo: e.titulo, inicio: e.inicio, diaTodo: e.diaTodo } } };
     const estado = await erase(e);
     if (estado !== 'ok') return EDIT_PROBLEM[estado] ?? 'Não consegui apagar pela página da agenda. Ela está aberta: apague por lá.';

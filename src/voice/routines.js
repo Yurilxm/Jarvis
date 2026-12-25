@@ -15,15 +15,34 @@ const DEFAULTS = {
   trabalho: ['abre o VS Code', 'abre o navegador', 'abre o painel', 'coloca o volume em 30'],
   descanso: ['minimiza tudo', 'coloca o volume em 40', 'abre o YouTube'],
 };
+/** Rotinas de casa. Entram junto com as da pessoa; apagou ou trocou, vale a escolha dela. */
+const HOME = {
+  'cheguei em casa': ['liga a TV', 'coloca o volume em 30', 'quais são meus lembretes', 'abre o painel'],
+  cinema: ['liga a TV', 'liga o modo escuro', 'coloca o volume em 50', 'abre a Netflix'],
+  'saindo de casa': ['desliga a TV', 'bloqueia o computador'],
+};
+/** Jeitos de pedir sem dizer "modo". A frase inteira: "ontem cheguei em casa tarde" é conversa. */
+const SAID = [
+  [/^(eu )?(ja )?(cheguei|to chegando|estou chegando)( aqui)?( em casa)?( agora)?$/, 'cheguei em casa'],
+  [/^(eu )?(ja )?(to|estou) (saindo|indo embora)( (de|da minha) casa)?( agora)?$|^(eu )?(vou|ja vou) sair de casa( agora)?$/, 'saindo de casa'],
+  [/^(hora d[eo] (filme|cinema)|(eu )?vou (ver|assistir) (um |a um )?(filme|serie)( agora)?|sessao de cinema)$/, 'cinema'],
+];
+const GONE = '_apagadas';
 
 export function listRoutines() {
   try {
     const saved = JSON.parse(fs.readFileSync(file(), 'utf-8'));
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return Object.fromEntries(Object.entries(saved).filter(([, s]) => Array.isArray(s) && s.every((x) => typeof x === 'string')));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      const own = Object.fromEntries(Object.entries(saved).filter(([n, s]) => n !== GONE && Array.isArray(s) && s.every((x) => typeof x === 'string')));
+      const gone = Array.isArray(saved[GONE]) ? saved[GONE] : [];
+      return { ...own, ...Object.fromEntries(Object.entries(HOME).filter(([n]) => !own[n] && !gone.includes(n)).map(([n, s]) => [n, [...s]])) };
+    }
   } catch { /* ainda sem arquivo: valem as de exemplo */ }
-  return structuredClone(DEFAULTS);
+  return structuredClone({ ...DEFAULTS, ...HOME });
 }
 function save(all) {
+  const gone = Object.keys(HOME).filter((n) => !all[n]);
+  if (gone.length) all = { ...all, [GONE]: gone };
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   fs.writeFileSync(file(), JSON.stringify(all, null, 2), { encoding: 'utf-8', mode: 0o600 });
 }
@@ -49,6 +68,8 @@ export function routineRequest(text) {
   if (/\brotinas\b/.test(t) && /\b(quais|qual|list\w+|minhas|mostr\w+|tenho|que)\b/.test(t)) return { acao: 'listar' };
   const gone = t.match(/^(?:apag\w+|exclu\w+|remov\w+|delet\w+) (?:a |minha )?rotina (?:de |do |da )?(.+)$/);
   if (gone) return { acao: 'apagar', nome: findRoutine(gone[1]) ?? gone[1] };
+  const home = SAID.find(([re]) => re.test(t))?.[1];
+  if (home && findRoutine(home)) return { acao: 'rodar', nome: findRoutine(home) };
   const run = t.match(/^(?:(?:ativ|lig|inici|comec|rod|entr|coloc|abr|execut|faz)\w*\s+)?(?:(?:em|no|na|o|a|minha|meu)\s+)*(?:modo|rotina)\s+(?:de |do |da )?(.+?)(?: agora| por favor| ai)?$/);
   if (!run) return null;
   const nome = findRoutine(run[1]);

@@ -1,6 +1,6 @@
 # Jarvis no celular
 
-O aplicativo mostra no Android o mesmo painel do computador: a conversa, os cartões de e-mail, tarefas e projetos, os comandos e as confirmações. O que você faz em um aparece no outro. Só no celular há o botão **Falar**, que responde em voz alta, e **Ver a tela**, que mostra a tela do computador (só para ver).
+O aplicativo mostra no Android o mesmo painel do computador: a conversa, os cartões de e-mail, tarefas e projetos, os comandos e as confirmações. O que você faz em um aparece no outro. Só no celular há o botão **Falar**, que responde em voz alta, e **Ver a tela**, que mostra a tela do computador e deixa usar o mouse e o teclado dele.
 
 O Jarvis continua rodando no computador, onde estão os projetos, o Thunderbird e a voz. **O computador precisa estar ligado.** A janela do painel não: depois de parear, o botão Fechar deixa o Jarvis em segundo plano, e você pode pedir do celular "abre o Jarvis no computador". Para ele subir junto com o Windows: `jarvis voz --instalar-startup`.
 
@@ -22,13 +22,13 @@ A Depuração USB dá bastante controle a quem conecta o celular em um computado
 3. Gere e envie o aplicativo: `jarvis celular instalar --gerar` (cabo) ou `jarvis celular enviar --gerar` (sem cabo). Ele já sai com o endereço dentro e abre direto. Em um aplicativo gerado antes, use **Mudar o endereço**.
 4. Se pedir o código: `jarvis celular parear`, ou diga "Jarvis, conecta meu celular".
 
-Ao abrir, o aplicativo tenta a rede e o cabo ao mesmo tempo e usa o que responder. O celular pareado pelo cabo entra pela rede sem outro código. Se o computador estiver desligado, ele continua tentando.
+Ao abrir, o aplicativo tenta a rede e o cabo ao mesmo tempo e usa o que responder. O celular pareado pelo cabo entra pela rede sem outro código. Se o computador estiver desligado, ele continua tentando, e tenta na hora quando o Wi-Fi ou os dados voltam.
 
 O Tailscale cria uma rede só dos seus aparelhos. Não ative o **Funnel**, que publica na internet.
 
 ## Do computador para o celular
 
-Peça no computador: "abre o YouTube no meu celular", "cadê o meu celular?" (toca mesmo no silencioso), "bateria do celular", "coloca o volume do celular em 30", "liga a lanterna do celular".
+Peça no computador: "prepara uma mensagem no WhatsApp do celular dizendo já chego" (abre o WhatsApp com o texto pronto; você escolhe a pessoa e envia), "abre o YouTube no meu celular", "cadê o meu celular?" (toca mesmo no silencioso), "bateria do celular", "coloca o volume do celular em 30", "liga a lanterna do celular".
 
 Isso funciona com o Jarvis aberto na tela do celular. Para valer também com ele fechado, veja a próxima seção.
 
@@ -71,7 +71,8 @@ Toque em **Ajustes** e ligue os avisos. Chegam lembretes e e-mails importantes, 
 ## O que ainda não faz
 
 - Ouvir "Jarvis" o tempo todo no celular: o microfone ficaria sempre ligado e gastaria bateria. Use o botão de assistente.
-Controlar o mouse e ligar o computador de fora de casa.
+- Ligar o computador de fora de casa.
+- Enviar mensagens pelo WhatsApp do celular sozinho: ele deixa o texto pronto.
 
 ## PhoneBox
 
@@ -81,7 +82,19 @@ Controlar o mouse e ligar o computador de fora de casa.
 
 Toque em **Ver a tela**. A imagem se atualiza sozinha e o botão **Falar** fica junto: diga "clica em Entrar" ou "escreve oi no campo Pesquisar" e acompanhe. A resposta e as perguntas aparecem embaixo da imagem.
 
-**Usar como mouse** faz o toque na imagem clicar naquele ponto, sem perguntar. Com ele desligado, o toque só amplia.
+Com **Usar como mouse** ligado, o gesto vale no computador, sem perguntar:
+
+| Gesto | No computador |
+|---|---|
+| Um toque | Clique |
+| Dois toques | Duplo clique, sempre no mesmo ponto |
+| Segurar | Botão direito |
+| Deslizar | Rolar |
+| **Arrastar** e deslizar | Arrasta, uma vez |
+
+**Tela cheia** deita a imagem e esconde o resto; o botão Voltar do Android sai dela. **Ampliar** aproxima, e aí deslizar anda pela imagem. O campo de texto serve para **Pedir ao Jarvis** ou **Digitar no computador**, onde o cursor estiver. O que você digita ali não vai à conversa, a log nem à IA.
+
+Janelas abertas como administrador não aceitam toque nem teclado de fora: é uma proteção do Windows.
 
 ## Instalar ou atualizar sem cabo
 

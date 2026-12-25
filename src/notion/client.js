@@ -101,9 +101,18 @@ function doneRule(properties) {
   return { coluna: select.name, tipo: 'select', prontos: done, feito: done[0], aberto: select.select.options.find((o) => !DONE.test(o.name))?.name };
 }
 
+/** Colunas de prazo e prioridade, se a tabela tiver. */
+const extras = (properties) => {
+  const all = Object.values(properties);
+  const dates = all.filter((p) => p.type === 'date');
+  const prazo = dates.find((p) => /prazo|venc|entrega|data|due|date|quando|deadline/i.test(p.name)) ?? dates[0];
+  const prioridade = all.find((p) => (p.type === 'select' || p.type === 'status') && /priorid|priority|urg[eê]ncia/i.test(p.name));
+  return { ...(prazo ? { prazo: prazo.name } : {}), ...(prioridade ? { prioridade: { coluna: prioridade.name, tipo: prioridade.type, opcoes: (prioridade[prioridade.type]?.options ?? []).map((o) => o.name) } } : {}) };
+};
+
 async function sources(opts) {
   const { results } = await call('POST', 'search', { filter: { property: 'object', value: 'data_source' }, sort: { timestamp: 'last_edited_time', direction: 'descending' }, page_size: 20 }, opts);
-  return results.filter((s) => !s.in_trash && s.properties).map((s) => ({ id: s.id, nome: plain(s.title) || 'Tabela sem nome', titulo: Object.values(s.properties).find((p) => p.type === 'title')?.name, regra: doneRule(s.properties) }))
+  return results.filter((s) => !s.in_trash && s.properties).map((s) => ({ id: s.id, nome: plain(s.title) || 'Tabela sem nome', titulo: Object.values(s.properties).find((p) => p.type === 'title')?.name, regra: doneRule(s.properties), ...extras(s.properties) }))
     .filter((s) => s.titulo && s.regra).sort((a, b) => Number(TASKS.test(b.nome)) - Number(TASKS.test(a.nome))).slice(0, 4);
 }
 async function pages(opts) {
@@ -124,7 +133,8 @@ export async function listTasks(opts = {}) {
       const texto = plain(p.properties?.[s.titulo]?.title);
       const value = p.properties?.[s.regra.coluna];
       const feita = s.regra.tipo === 'checkbox' ? value?.checkbox === true : s.regra.prontos.includes(value?.[s.regra.tipo]?.name);
-      if (texto && !p.in_trash) out.push({ id: p.id, texto, feita, onde: s.nome, tipo: 'linha', regra: s.regra });
+      const prazo = s.prazo ? p.properties?.[s.prazo]?.date?.start : null;
+      if (texto && !p.in_trash) out.push({ id: p.id, texto, feita, onde: s.nome, tipo: 'linha', regra: s.regra, ...(prazo ? { prazo } : {}) });
     }
   }
   for (const n of notes) {
@@ -137,15 +147,16 @@ export async function listTasks(opts = {}) {
 /** Onde uma tarefa nova entra: a tabela de tarefas ou, sem ela, a página de tarefas. */
 export async function taskHome(opts = {}) {
   const [table] = await sources(opts);
-  if (table) return { id: table.id, nome: table.nome, tipo: 'linha', titulo: table.titulo };
+  if (table) return { id: table.id, nome: table.nome, tipo: 'linha', titulo: table.titulo, ...(table.prazo ? { prazo: table.prazo } : {}), ...(table.prioridade ? { prioridade: table.prioridade } : {}) };
   const list = await pages(opts);
   const page = list.find((p) => TASKS.test(p.nome)) ?? (list.length === 1 ? list[0] : null);
   return page ? { ...page, tipo: 'caixinha' } : null;
 }
 
 const rich = (text) => [{ type: 'text', text: { content: String(text).slice(0, 500) } }];
-export const createTask = (home, texto, opts) => (home.tipo === 'linha'
-  ? call('POST', 'pages', { parent: { type: 'data_source_id', data_source_id: id(home.id) }, properties: { [home.titulo]: { title: rich(texto) } } }, opts)
+/** @param {{ prazo?: string, prioridade?: string }} [extra] - dia (2026-12-31) e opção que existe na coluna */
+export const createTask = (home, texto, opts, extra = {}) => (home.tipo === 'linha'
+  ? call('POST', 'pages', { parent: { type: 'data_source_id', data_source_id: id(home.id) }, properties: { [home.titulo]: { title: rich(texto) }, ...(extra.prazo && home.prazo ? { [home.prazo]: { date: { start: extra.prazo } } } : {}), ...(extra.prioridade && home.prioridade ? { [home.prioridade.coluna]: { [home.prioridade.tipo]: { name: extra.prioridade } } } : {}) } }, opts)
   : call('PATCH', `blocks/${id(home.id)}/children`, { children: [{ object: 'block', type: 'to_do', to_do: { rich_text: rich(texto), checked: false } }] }, opts));
 
 export function setDone(t, feita, opts) {

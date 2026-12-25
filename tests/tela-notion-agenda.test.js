@@ -4,7 +4,7 @@ import { dataPath } from '../src/config/paths.js';
 import { closeApp } from '../src/pc/apps.js';
 import { dueEvents, rememberEvent, withOwn } from '../src/pc/calendar-watch.js';
 import { saveEvent } from '../src/pc/calendar-write.js';
-import { nthItem, pickItem, runScreen, screenRequest, tapScreen } from '../src/pc/screen-control.js';
+import { nthItem, pickItem, runScreen, screenRequest } from '../src/pc/screen-control.js';
 import { createScreenFeed } from '../src/pc/screen-feed.js';
 import { rememberWeb, webRequest } from '../src/pc/web.js';
 import { connectNotion, createTask, hasNotion, listTasks, setDone, trashTask } from '../src/notion/client.js';
@@ -39,14 +39,6 @@ describe('mexer na janela aberta', () => {
     const r = await localAction({ tipo: 'tela', pedido: screenRequest('aperta enter'), descricao: 'x' }, { speak: async () => {}, fromAI: true, deps: { tela } });
     expect(r.action).toBe('confirm');
     expect(tela.drive).not.toHaveBeenCalled();
-  });
-
-  test('toque do celular: só de 0 a 1', async () => {
-    const run = jest.fn(async () => '');
-    for (const p of [null, {}, { x: 2, y: 0 }, { x: '0.5', y: 0.5 }, { x: NaN, y: 0 }]) expect(await tapScreen(p, { run })).toBe(false);
-    expect(run).not.toHaveBeenCalled();
-    expect(await tapScreen({ x: 0.5, y: 1, rolar: 99999 }, { run })).toBe(true);
-    expect(JSON.parse(run.mock.calls[0][1].JARVIS_TOQUE)).toEqual({ x: 0.5, y: 1, rolar: 1200, vezes: 1 });
   });
 
   test('imagens da tela: um processo só; se ele cair, avisa e abre outro', async () => {

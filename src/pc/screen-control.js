@@ -36,6 +36,7 @@ export function screenRequest(text) {
   const key = t.match(/^(?:aperta|aperte|apertar|pressiona|pressione|da|de|tecla)\s+(?:um |o |a |no |na )?(?:tecla |botao )?(?:do teclado )?(enter|esc|escape|tab|espaco|backspace|delete|f5|f11|home|end|seta (?:para |pra )?(?:a )?(?:baixo|cima|direita|esquerda))$/)?.[1];
   if (key) return { acao: 'tecla', tecla: key.replace(/^seta (?:para |pra )?(?:a )?(baixo|cima)$/, 'seta para $1').replace(/^seta (?:para |pra )?(?:a )?(direita|esquerda)$/, 'seta para a $1') };
   if (/^(volta|voltar|volte)( (a|uma|para a) pagina( anterior)?)$/.test(t)) return { acao: 'voltar' };
+  if (/^copi\w+ (isso )?(para|pra) mim$/.test(normalize(said))) return null; // o último arquivo que o Jarvis gerou
   const combo = COMBOS.findIndex(([re]) => re.test(t));
   if (combo >= 0) return { acao: 'atalho', qual: combo };
   const field = said.match(/^(?:.{0,30}?\s)?(?:escrev|digit|coloc|bot|preench)\p{L}*\s+(.+?)\s+(?:n[oa]|dentro d[oa])\s+(?:campo|caixa|barra)(?:\s+(?:de|do|da)(?=\s))?(?:\s+(.+))?$/iu);
@@ -135,20 +136,4 @@ export async function runScreen(r, { confirmed = false, drive = driveScreen, vis
   if (filling) return done(await drive({ op: 'clicar', h: seen.h, tipos: [item.k], item, texto: r.texto }), 'Escrevi. Para enviar, diga: aperta enter.');
   if (RISKY.test(simple(item.n))) return { pergunta: `Clico em “${short(item.n)}”, na janela ${seen.janela}?`, pedido: { ...r, item, h: seen.h } };
   return done(await drive({ op: 'clicar', h: seen.h, tipos: [item.k], item, duplo: r.duplo }), `Cliquei em ${short(item.n)}.`);
-}
-
-const TAP = `
-Add-Type -AssemblyName System.Windows.Forms;
-$u=Add-Type -PassThru -Name T -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, int d, IntPtr e);';
-[void]$u::SetProcessDPIAware(); $p=ConvertFrom-Json $env:JARVIS_TOQUE; $b=[Windows.Forms.SystemInformation]::VirtualScreen;
-[void]$u::SetCursorPos([int]($b.X+$p.x*($b.Width-1)),[int]($b.Y+$p.y*($b.Height-1)));
-if ($p.rolar) { $u::mouse_event(0x800,0,0,[int]$p.rolar,[IntPtr]::Zero) } else { for ($i=0; $i -lt $p.vezes; $i++) { $u::mouse_event(2,0,0,0,[IntPtr]::Zero); $u::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 60 } }`;
-
-const part = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
-/** Toque da pessoa na imagem da tela, pelo celular. @param {{ x: number, y: number, rolar?: number, duplo?: boolean }} p de 0 a 1 */
-export async function tapScreen(p, { run = powershell } = {}) {
-  if (!part(p?.x) || !part(p?.y)) return false;
-  const rolar = Number.isFinite(p.rolar) ? Math.max(-1200, Math.min(1200, Math.round(p.rolar))) : 0;
-  await run(TAP, { JARVIS_TOQUE: JSON.stringify({ x: p.x, y: p.y, rolar, vezes: p.duplo === true ? 2 : 1 }) });
-  return true;
 }

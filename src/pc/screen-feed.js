@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createLineProcess } from './line-process.js';
 
 /**
  * Imagens seguidas da tela, para acompanhar pelo celular. Um processo só, que
@@ -20,41 +21,10 @@ const open = () => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-E
 
 /** @returns {{ (width?: number): Promise<Buffer>, stop: () => void }} */
 export function createScreenFeed({ start = open, idleMs = IDLE_MS, answerMs = ANSWER_MS } = {}) {
-  let child = null;
-  let waiting = [];
-  let text = '';
-  let idle = null;
-  const stop = () => {
-    clearTimeout(idle);
-    const old = child;
-    child = null;
-    text = '';
-    const lost = waiting;
-    waiting = [];
-    lost.forEach((w) => w(null));
-    old?.kill();
-  };
-  const feed = (width = 1280) => new Promise((resolve, reject) => {
-    if (!child) {
-      const mine = start();
-      child = mine;
-      mine.stdout.setEncoding('latin1');
-      mine.stdout.on('data', (d) => {
-        if (child !== mine) return;
-        text += d;
-        for (let n; (n = text.indexOf('\n')) >= 0;) { const line = text.slice(0, n).trim(); text = text.slice(n + 1); waiting.shift()?.(line); }
-      });
-      const gone = () => { if (child === mine) stop(); };
-      mine.once('error', gone);
-      mine.once('exit', gone);
-      mine.stdin.on('error', gone);
-    }
-    clearTimeout(idle);
-    idle = setTimeout(stop, idleMs);
-    idle.unref?.();
-    const timer = setTimeout(stop, answerMs);
-    waiting.push((line) => { clearTimeout(timer); if (line && line !== '-') resolve(Buffer.from(line, 'base64')); else reject(new Error('sem imagem')); });
-    child.stdin.write(`${Math.max(320, Math.min(1920, Math.round(width)))}\n`);
-  });
-  return Object.assign(feed, { stop });
+  const ask = createLineProcess({ start, idleMs, answerMs });
+  return Object.assign(async (width = 1280) => {
+    const line = await ask(String(Math.max(320, Math.min(1920, Math.round(width)))));
+    if (!line || line === '-') throw new Error('sem imagem');
+    return Buffer.from(line, 'base64');
+  }, { stop: ask.stop });
 }

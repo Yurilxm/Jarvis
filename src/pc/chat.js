@@ -5,7 +5,7 @@ import { driveChat } from './chat-window.js';
 import { nickOf, rememberNick } from './contacts.js';
 import { noteFailure } from '../voice/failures.js';
 import { MINUTE, spokenHour, when } from './reminders.js';
-import { cancelScheduled, listScheduled, schedule } from './scheduled-messages.js';
+import { cancelScheduled, changeScheduled, listScheduled, schedule } from './scheduled-messages.js';
 
 /**
  * Mensagem e ligação no WhatsApp e no Discord do computador. Nome e texto não
@@ -91,7 +91,17 @@ export function chatRequest(text, now = Date.now()) {
     const picked = order ? opcoes.at({ primeir: 0, segund: 1, terceir: 2, quart: 3, ultim: -1 }[order]) : opcoes.find((n) => normalize(n) === t.replace(/^(e )?(o|a|com o|com a|para o|para a) /, '')) ?? closest(opcoes, t);
     if (picked) return { ...pedido, nome: picked, certo: true };
   }
-  if (SCHEDULED.test(t)) return { acao: /\b(cancel|apag|exclu|tir|remov|desmarc)\w*/.test(t) ? 'desmarcar' : 'agendadas', app: 'whatsapp' };
+  if (SCHEDULED.test(t)) {
+    const quem = said.match(/[Aa]gendad\p{L}*\s+(?:para|pra|pro|d[aeo])\s+(?:[ao]\s+)?(\p{L}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*)*)/u)?.[1];
+    const nome = quem && !/^(as|hoje|amanha|dia|meia|meio|depois|segunda|terca|quarta|quinta|sexta|sabado|domingo|mim|whats\w*)\b/.test(normalize(quem)) ? { nome: quem } : {};
+    if (/\b(cancel|apag|exclu|tir|remov|desmarc)\w*/.test(t)) return { acao: 'desmarcar', app: 'whatsapp', ...nome, ...(/\b(todas|tudo)\b/.test(t) ? { todas: true } : {}) };
+    if (/\b(mud|troc|alter|remarc|pass|adi|edit|corrig)\w*/.test(t)) {
+      const novo = (quem ? said.replace(new RegExp(`\\s+(?:para|pra|pro|d[aeo])\\s+(?:[ao]\\s+)?${quem}`, 'u'), '') : said).match(/\b(?:texto|dizendo|para dizer)\b.*?(?:\s(?:para|pra|por)\s|:\s*|dizendo\s+|dizer\s+)(.+)$/iu)?.[1];
+      const em = novo ? null : when(normalize(spokenHour(quem ? said.replace(quem, ' ') : said)), now);
+      return { acao: 'mudar-agendada', app: 'whatsapp', ...nome, ...(novo ? { texto: tidy(novo) } : {}), ...(em > now ? { em } : {}) };
+    }
+    return { acao: 'agendadas', app: 'whatsapp' };
+  }
   const app = said.match(APP)?.[0].toLowerCase().startsWith('discord') ? 'discord' : APP.test(said) ? 'whatsapp' : null;
   if (/\b(celular|telefone)\b|\bme (lembr|avis)\w*/.test(t) || (/\b(emails?|print|foto|imagem)\b/.test(t) && !IMAGE.test(t))) return null;
   if (app === 'discord' && /\b(deslog\w+|sai(r)? da (minha )?conta|troc\w+ (de |a )?conta|sair do login|desconect\w+|faz\w* logout)\b/.test(t)) return { acao: 'sair', app };
@@ -233,7 +243,18 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   if (r.acao === 'como-agendar') return { fala: 'Consigo. Diga, por exemplo: agenda uma mensagem no WhatsApp para a Ana à meia-noite dizendo feliz natal. O computador precisa estar ligado e desbloqueado na hora.' };
   if (r.acao === 'agendadas') { const l = listScheduled(); return { fala: l.length ? `${l.length === 1 ? 'Uma mensagem agendada' : `${l.length} mensagens agendadas`}: ${l.slice(0, 5).map((m) => `para ${m.nome}, ${moment(m.em)}`).join('; ')}.` : 'Não há mensagens agendadas.' }; }
-  if (r.acao === 'desmarcar') { const n = cancelScheduled(); return { fala: n ? `Cancelei ${n === 1 ? 'a mensagem agendada' : `as ${n} mensagens agendadas`}.` : 'Não há mensagens agendadas.' }; }
+  if (r.acao === 'desmarcar' || r.acao === 'mudar-agendada') {
+    const all = listScheduled().filter((m) => !m.enviando);
+    const mine = r.id ? all.filter((m) => m.id === r.id) : r.nome ? all.filter((m) => similarNames([m.nome], r.nome).hits.length) : all;
+    if (!all.length) return { fala: 'Não há mensagens agendadas.' };
+    if (!mine.length) return { fala: r.id ? 'Essa mensagem já saiu ou foi cancelada.' : `Não há mensagem agendada para ${r.nome}. Tenho para ${all.map((m) => m.nome).join(', ')}.` };
+    if (mine.length > 1 && !(r.todas && r.acao === 'desmarcar')) return { fala: `São ${mine.length}: ${mine.slice(0, 5).map((m) => `para ${m.nome}, ${moment(m.em)}`).join('; ')}. ${r.nome ? 'Cancele e agende de novo a que quer mudar.' : `Diga o nome: ${r.acao === 'desmarcar' ? 'cancela' : 'muda'} a mensagem agendada para ${mine[0].nome}${r.acao === 'desmarcar' ? '. Ou: cancela todas as mensagens agendadas' : ''}.`}` };
+    if (r.acao === 'desmarcar') { const n = cancelScheduled(mine.map((m) => m.id)); return { fala: n === 1 ? `Cancelei a mensagem agendada para ${mine[0].nome}.` : `Cancelei as ${n} mensagens agendadas.` }; }
+    const [m] = mine;
+    if (!r.em && !r.texto) return { fala: `O que eu mudo? Diga, por exemplo: muda a mensagem agendada para ${m.nome} para amanhã às 9.` };
+    if (!confirmed) return { pergunta: `Mudo a mensagem agendada para ${m.nome}: ${moment(r.em ?? m.em)}, “${r.texto ?? m.texto}”?`, pedido: { ...r, id: m.id } };
+    return { fala: changeScheduled(m.id, { ...(r.em ? { em: r.em } : {}), ...(r.texto ? { texto: r.texto } : {}) }) ? `Mudei. Vai ${moment(r.em ?? m.em)}, para ${m.nome}.` : 'Essa mensagem já saiu ou foi cancelada.' };
+  }
   if (r.texto) draft = { texto: r.texto, at: now() };
   if (r.nome && !r.certo && !r.apelido) {
     const known = nickOf(r.nome);

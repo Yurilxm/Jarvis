@@ -144,7 +144,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
     return new Promise((resolve) => {
       const timer = setTimeout(() => { waiting.delete(id); resolve(null); }, PHONE_ANSWER_MS);
       waiting.set(id, (texto) => { clearTimeout(timer); waiting.delete(id); resolve(texto); });
-      target.write(`event: celular\ndata: ${JSON.stringify({ id, acao, alvo: String(alvo ?? '').slice(0, 60) })}\n\n`);
+      target.write(`event: celular\ndata: ${JSON.stringify({ id, acao, alvo: String(alvo ?? '').slice(0, acao === 'mensagem' ? 500 : 60) })}\n\n`);
     });
   };
   const sendNotice = (res, a) => res.write(`data: ${JSON.stringify(a)}\n\n`);

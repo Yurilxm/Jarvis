@@ -26,7 +26,7 @@ import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { hear, stopHearing } from '../painel/hear.js';
 import { createScreenFeed } from '../pc/screen-feed.js';
-import { tapScreen } from '../pc/screen-control.js';
+import { createPointer } from '../pc/pointer.js';
 import { createKeepAwake } from '../pc/awake.js';
 import { wakeInfo } from '../pc/network.js';
 import { APK } from './celular.js';
@@ -105,8 +105,11 @@ function voiceProviders() {
 
 async function show(url, open) {
   if (open && !(await openUrl(url))) warn('Não consegui abrir o navegador.');
+  // Sem terminal, a saída vira arquivo de log: a chave do endereço não pode ficar lá
+  if (!process.stdout.isTTY) return info('Para abrir a janela: jarvis painel --abrir');
   info(`Endereço: ${url}`);
   dim('  Funciona só neste computador. Não compartilhe este link.');
+  return undefined;
 }
 
 /**
@@ -156,6 +159,7 @@ export async function runPainel(args) {
   const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order) });
   const awake = createKeepAwake();
   const stamp = codeStamp();
+  const pointer = process.platform === 'win32' ? createPointer() : null;
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
   const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
   const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
@@ -179,7 +183,7 @@ export async function runPainel(args) {
     },
     screen: process.platform === 'win32' ? createScreenFeed() : null,
     appFile: () => { try { return fs.readFileSync(APK); } catch { return null; } },
-    tap: process.platform === 'win32' ? tapScreen : null,
+    tap: pointer,
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);
@@ -262,6 +266,7 @@ export async function runPainel(args) {
   clearInterval(notion);
   clearInterval(mailTimer);
   awake.stop();
+  pointer?.stop();
   stopHearing();
   stopNeural();
   clearPanelLink();

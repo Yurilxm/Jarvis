@@ -98,7 +98,7 @@ export async function startFcc({ run = spawn, status = fccStatus, waitMs = 40000
   fs.mkdirSync(path.dirname(fccLogPath()), { recursive: true });
   const log = fs.openSync(fccLogPath(), 'w');
   let failure = null;
-  const child = run('fcc-server', ['--auto-started'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] });
+  const child = run('fcc-server', ['--auto-started'], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, FCC_OPEN_BROWSER: 'false' } }); // sem isso, ele abre a página de administração a cada início
   fs.closeSync(log);
   child.once('error', (err) => { failure = err.code === 'ENOENT' ? 'O fcc-server não está instalado ou não está no PATH.' : err.message; });
   child.once('exit', () => { failure ??= `O fcc-server encerrou ao iniciar. Veja ${fccLogPath()}`; });

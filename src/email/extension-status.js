@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { handsOff } from '../utils/hands-off.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
@@ -21,6 +22,7 @@ export function thunderbirdRunning() {
  * @returns {boolean} false se não achei o programa
  */
 export function openThunderbird({ visible = false, env = process.env, exists = fs.existsSync, run = spawn } = {}) {
+  if (run === spawn && handsOff()) return false;
   const windows = process.platform === 'win32';
   const file = windows
     ? ['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].filter((k) => env[k]).map((k) => path.join(env[k], 'Mozilla Thunderbird', 'thunderbird.exe')).find((f) => exists(f))
