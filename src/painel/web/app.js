@@ -187,7 +187,9 @@
     return item;
   }
 
+  let perguntaAberta = null;
   function mostrarMensagem(m) {
+    if (perguntaAberta?.id === m.id && !m.confirmar) perguntaAberta.fechar(); // respondida por voz ou em outra tela
     const novo = montar(m);
     const antigo = itens.get(m.id);
     if (antigo) antigo.replaceWith(novo);
@@ -688,16 +690,31 @@
     ];
   }
 
+  /** A pergunta fica no meio da tela: na conversa, quem está olhando os e-mails não a vê. */
+  function perguntarAqui(li) {
+    perguntaAberta?.fechar();
+    const id = [...itens].find(([, no]) => no === li)?.[0];
+    const [sim, nao] = li.querySelectorAll('.resposta button');
+    const janela = el('dialog', { classe: 'pergunta', ariaLabel: 'Confirmação' });
+    const fechar = () => { janela.remove(); if (perguntaAberta?.janela === janela) perguntaAberta = null; };
+    const usar = (botao) => () => { fechar(); botao.click(); };
+    const cancelar = el('button', { type: 'button', classe: 'contorno', texto: nao.textContent, onclick: usar(nao) });
+    janela.append(el('p', { texto: li.querySelector('p').textContent }), el('div', { classe: 'resposta' }, el('button', { type: 'button', texto: sim.textContent, onclick: usar(sim) }), cancelar));
+    janela.onclose = fechar; // tecla Esc: fica só a pergunta da conversa
+    document.body.append(janela);
+    perguntaAberta = { id, janela, fechar };
+    janela.showModal();
+  }
+
   async function excluirEmail(corpo) {
     $('erro').textContent = '';
     try {
       await pedir('/api/email-excluir', corpo);
     } catch (err) { mostrarErro(err); $('erro').scrollIntoView({ block: 'nearest' }); return; }
-    // A pergunta aparece na conversa: leva o foco até ela
     const limite = Date.now() + 5000;
     const procurar = () => {
       const sim = lista.querySelector('li:last-child .resposta button');
-      if (sim) { sim.focus(); sim.scrollIntoView({ block: 'center' }); } else if (Date.now() < limite) setTimeout(procurar, 150);
+      if (sim) perguntarAqui(sim.closest('li')); else if (Date.now() < limite) setTimeout(procurar, 150);
     };
     setTimeout(procurar, 150);
   }

@@ -10,6 +10,10 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- "Exclui do ChatGPT a conversa tal": pergunta dizendo os títulos e apaga em segundo plano.
+- "Sim" ou "não" falado responde à pergunta aberta no painel, e a pergunta da lixeirinha aparece no meio da tela.
+- "Para quem?" aceita "Eu é o meu contato" e "pra Ana", guarda a hora pedida e não toma "Caramba!" por nome.
+- "Exclui o e-mail do Notion" vai para o e-mail, não para as tarefas. "Me lembra dia 25" funciona no próprio dia.
 - Segundo plano: enviar mensagem no WhatsApp e no Discord e salvar ou apagar na agenda não tiram mais a sua janela da frente.
 - Mensagens: "à meia-noite", o nome dito depois ("pra ela, pra Ana") e o texto sem "dizendo" passam a ser entendidos. Emoji não atrapalha mais o envio.
 - Favoritos do Chrome por pasta e nome, e perguntas direto no ChatGPT, Claude e Perplexity.

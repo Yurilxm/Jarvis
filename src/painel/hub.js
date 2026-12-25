@@ -10,6 +10,8 @@ const MAX_MESSAGES = 100;
 const MAX_TEXT = 4000;
 const MAX_NOTICES = 20;
 const MAX_OUTPUT_LINES = 200;
+/** Um "sim" falado só vale para pergunta recente: depois disso, a pessoa já está em outro assunto. */
+const SPOKEN_ANSWER_MS = 3 * 60 * 1000;
 
 /**
  * Conversa do painel. O que é digitado passa pelo mesmo handleText da voz:
@@ -86,15 +88,23 @@ export class PanelHub extends EventEmitter {
   }
 
   /** Resposta a "Posso fazer?". @returns {boolean} false se a pergunta não vale mais */
-  answer(id, accepted, said = accepted ? 'Sim' : 'Não') {
+  answer(id, accepted, said = accepted ? 'Sim' : 'Não', { heard = false } = {}) {
     if (this.busy || this.pending?.message.id !== id) return false;
     const { match, start } = this.pending;
     this._forget();
-    this.add('voce', said);
+    if (!heard) this.add('voce', said); // pela voz, a escuta já mostrou
     if (accepted && start) start();
     else if (accepted) this._run('', match);
-    else this.add('jarvis', 'Tudo bem, não fiz nada.');
+    else if (!heard) this.add('jarvis', 'Tudo bem, não fiz nada.');
     return true;
+  }
+
+  /** A escuta roda em outro processo e não conhece a pergunta daqui. @returns {{ respondida: boolean, aceita?: boolean }} */
+  answerSpoken(text, now = Date.now()) {
+    const message = this.pending?.message;
+    if (!message || now - message.em > SPOKEN_ANSWER_MS) return { respondida: false };
+    const aceita = parseConfirmation(String(text ?? '').slice(0, 200), message.texto);
+    return aceita !== null && this.answer(message.id, aceita, undefined, { heard: true }) ? { respondida: true, aceita } : { respondida: false };
   }
 
   /**
@@ -112,9 +122,11 @@ export class PanelHub extends EventEmitter {
   /** Lixeirinha do painel: a pergunta e o "Sim" são os mesmos da voz. @param {{ uid?: number, grupo?: 'lixo' }} what */
   trashMail(what) {
     if (this.busy) return false;
+    const key = what.grupo ?? what.uid;
+    if (this.pending && this.pending.key === key) return true; // clicou de novo: a pergunta já está na tela
     this._forget();
     this.add('voce', what.grupo ? 'Excluir todos os e-mails do lixo' : 'Excluir este e-mail');
-    this._run('', undefined, { mailRequest: { acao: 'lixeira', busca: { palavras: [], falha: false }, ...what } });
+    this._run('', undefined, { mailRequest: { acao: 'lixeira', busca: { palavras: [], falha: false }, ...what } }).then(() => { if (this.pending) this.pending.key = key; });
     return true;
   }
 

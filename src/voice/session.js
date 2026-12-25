@@ -33,6 +33,9 @@ export function parseYesNo(text) {
 
 const YES_WORDS = /^(sim|pode|confirm\w+|claro|isso|quero|favor|por|para|pra|mim|gente|voce|jarvis|esse|essa|nesse|nessa|este|esta|dele|tudo|todos|faz|fazer|faca|vai|manda|mandar|abre|abrir|agora|ali|ainda|mesmo|que|com|certeza|beleza|bom|obrigad[oa]|perfeito)$/;
 
+/** A última fala já espera resposta: "Mais alguma coisa?" por cima dela confundiria. */
+const AWAITS = /\?\s*(?:Diga[^?]*)?$|\bDiga (?:só )?o nome[^?]*$/;
+
 /**
  * Resposta a "Posso fazer?". Mais rígida que parseYesNo, porque o "sim" altera
  * algo: qualquer "não" na frase nega, e o que não for claro não confirma.
@@ -225,6 +228,7 @@ export class VoiceSession {
    */
   async say(text, { bargeIn = true, eager = false, ...opts } = {}) {
     if (!text) return false;
+    this.lastSaid = String(text);
     this.deps.onMessage("jarvis", text);
     if (this.barge && bargeIn) return false; // a pessoa já está falando
     const turn = (this.speaking || Promise.resolve()).then(() =>
@@ -387,6 +391,20 @@ export class VoiceSession {
         }
       }
 
+      // A pergunta pode ter nascido no painel ("Mando para a lixeira?") e o "sim" vir pela voz
+      if (!confirmed && !waiting && parseConfirmation(heard.text) !== null) {
+        const reply = await deps.answerPanel?.(heard.text);
+        if (reply) {
+          emptyTurns = 0;
+          await this.say(reply.aceita ? "Certo. O resultado aparece no painel." : "Tudo bem, não fiz nada.");
+          continue;
+        }
+        if (/^(sim )?pode (fazer|excluir|apagar|mandar|enviar)( sim)?$/.test(normalize(heard.text))) {
+          await this.say("Não há nenhuma pergunta em aberto. Faça o pedido de novo, por favor.");
+          continue;
+        }
+      }
+
       this.interrupted = false;
       const result = await this._execute(heard.text, confirmed, waiting?.match);
       if (!this.running) break;
@@ -461,7 +479,7 @@ export class VoiceSession {
       if (result.items) {
         pendingItems = result.items;
         await this.say("Quer que eu liste tudo?");
-      } else if (cfg.followUpEnabled === true) {
+      } else if (cfg.followUpEnabled === true && !AWAITS.test(this.lastSaid ?? '')) {
         await this.say(cfg.followUpPhrase || "Mais alguma coisa?", { eager: true });
       }
     }

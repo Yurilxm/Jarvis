@@ -192,10 +192,11 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       return json(res, 200, { ok: true });
     }
 
-    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear', '/interno/celular'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear', '/interno/celular', '/interno/responder'].includes(url.pathname)) {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const body = await readJson(req);
       if (url.pathname === '/interno/celular') return json(res, 200, { fala: await toPhone(body) });
+      if (url.pathname === '/interno/responder') return json(res, 200, hub.answerSpoken(body.texto));
       if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {
         if (body.fechar === true) broadcast('fechar', {}, (phone) => !phone);

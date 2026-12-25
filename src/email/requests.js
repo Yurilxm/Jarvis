@@ -47,7 +47,7 @@ export function mailRequest(text, { recent = false, project } = {}) {
   const about = MAIL.test(t);
   if (NOT.test(t) || extensionRequest(text)) return null;
   const failure = FAILURE.test(t);
-  const accepts = (about || recent || /\b(login|acesso)\b/.test(t)) && ACCESS.test(t) && !/\b(verifi|confer|confir|olha|ve|veja)\w* se\b/.test(t);
+  const accepts = !TRASH.test(t) && (about || recent || /\b(login|acesso)\b/.test(t)) && ACCESS.test(t) && !/\b(verifi|confer|confir|olha|ve|veja)\w* se\b/.test(t);
   if (!accepts && !about && !(recent && (THIS.test(t) || TRANSLATE.test(t) || /\b(tudo|erro)\b/.test(t)) && !/\b(branch(es)?|commits?|tasks?|tarefas?|issues?|jira|prs?)\b/.test(t))) return null;
 
   const words = (AGENT.test(t) ? t.replace(PURPOSE, '') : t).split(' ').filter((w) => w.length > 1 && !FILLER.has(w) && !/^\d+$/.test(w) && !FAILURE_WORD.test(w));

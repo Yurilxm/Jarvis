@@ -47,6 +47,11 @@ export function when(t, now) {
   const time = timeOf(t);
   const day = dateOf(t, now)?.data;
   if (day && day.toDateString() !== new Date(now).toDateString()) return day.setHours(time?.hora ?? MORNING, time?.minuto ?? 0);
+  // "Dia 25" dito no próprio dia 25: às 9h ou, se já passou, daqui a uma hora
+  if (day && !time) {
+    const morning = new Date(now).setHours(MORNING, 0, 0, 0);
+    return morning > now ? morning : now + UNIT.hora;
+  }
   return time && at(now, time.hora, time.minuto, time.vago);
 }
 function at(now, hour, minute, guess) {

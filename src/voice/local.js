@@ -18,6 +18,7 @@ import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { phoneAction, phoneRequest } from '../phone/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
+import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
 import { gameRequest, runGame } from '../pc/games.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
@@ -31,7 +32,7 @@ import { routineRequest, runRoutineRequest } from './routines.js';
 /** "Limpa a nossa conversa", "abre outra sessão". */
 export const clearsChat = (text) => {
   const t = normalize(stripWakeWord(String(text)).replace(/^\s*n[ãa]o\s*[,.]\s*/iu, ''));
-  if (/\b(whats\w*|discord|zap|emails?|com o|com a|commits?|branch|nao)\b/.test(t) || t.split(' ').length > 16) return false;
+  if (/\b(whats\w*|discord|zap|\w*gpt|emails?|com o|com a|commits?|branch|nao)\b/.test(t) || t.split(' ').length > 16) return false;
   return /\b(limp|apag|zer|esvazi)\w* .*\b(chat|conversa|historico|mensagens)\b/.test(t) || /\blimp\w* .*\b(terminal|tela|painel|jarvis)\b/.test(t) || /\b(abr|inici|comec|cri)\w* (uma |um )?(outr[ao]|nov[ao]) (conversa|sessao|chat)\b/.test(t) || /\bfech\w* (ess[ae]|est[ae]|a) (sessao|conversa|chat)\b/.test(t);
 };
 const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+) (?:(?:o|a|meu|esse|seu) )*(?:on ?-?board|onibord|dashboard|painel|jarvis)(?: (?:do jarvis|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
@@ -42,6 +43,8 @@ export const opensPanel = (text) => PANEL.test(normalize(stripPoliteness(stripWa
 export function localRequest(said, { project, projects = [], fromPhone = false } = {}) {
   const make = (tipo, pedido, descricao) => (pedido ? { tipo, pedido, descricao } : null);
   const topic = mailTopic();
+  const gpt = chatGptRequest(said);
+  if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
     ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
@@ -76,6 +79,11 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'conversa') {
     const { fala, pergunta, pedido: novo } = await runChat(pedido, { confirmed, ...deps.conversa });
+    if (pergunta) return ask(pergunta, novo);
+    await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'chatgpt') {
+    if (!confirmed) await speak('Vou olhar suas conversas do ChatGPT.', { bargeIn: false });
+    const { fala, pergunta, pedido: novo } = await runChatGpt(pedido, { confirmed, ...deps.chatgpt });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'favorito') {
@@ -146,7 +154,7 @@ export function splitSteps(text, opts) {
   const whole = stripWakeWord(String(text)).trim();
   const said = whole.replace(PHONE_FIRST, '');
   const onPhone = said !== whole;
-  if (gameRequest(said) || favoriteRequest(said)) return [];
+  if (chatGptRequest(said) || gameRequest(said) || favoriteRequest(said)) return [];
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
   if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);

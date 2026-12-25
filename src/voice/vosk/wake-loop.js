@@ -6,7 +6,7 @@ import { DEFAULT_WHISPER_PROMPT } from "../whisper.js";
 import { WhisperServer, createTranscriber, findWhisperServer } from "../whisper-server.js";
 import { readRuntimeVoiceConfig, readVoiceConfig } from "../config.js";
 import { openTogetherInBackground } from "../../painel/together.js";
-import { notifyPanel, readPanelLink } from "../../painel/link.js";
+import { answerPanel, notifyPanel, readPanelLink } from "../../painel/link.js";
 import { projectsHint } from "../../workspace/mention.js";
 import { captureCommandPhrase } from "../capture.js";
 import { handleText, printMissingDependencies, retarget, workspaceProjects } from "../handlers.js";
@@ -190,6 +190,7 @@ export async function runVoskWakeLoop(opts = {}) {
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     retarget,
+    answerPanel,
     onEnd: stopDictation, // conversa nova não começa digitando
     onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),
     speak: speakTextControllable,

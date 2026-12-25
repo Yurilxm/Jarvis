@@ -680,6 +680,7 @@ Por voz, no painel ou pelo celular:
 - **Notion:** "liga o meu Notion" abre a página do token no aplicativo (uma vez só). Crie, copie, e o Jarvis percebe e liga sozinho: ele só confere a área de transferência nos 15 minutos seguintes ao pedido. Depois: "quais são minhas tarefas no Notion", "coloca comprar café no Notion", "marca comprar café como concluída no Notion", "apaga comprar café do Notion" (vai para a lixeira do Notion).
 - **Mexer na janela aberta:** "clica em Entrar", "clica no primeiro vídeo", "escreve react no campo de pesquisa", "aperta enter", "rola para baixo", "fecha essa janela". Botão que envia, apaga ou compra pergunta antes.
 - **Favoritos do Chrome:** "abre a pasta IA dos favoritos" diz o que tem nela e pergunta qual abrir; "vai lá na IA e entra no Kimi" abre direto.
+- **Limpar o ChatGPT:** "exclui do ChatGPT a conversa capital da França". Pode dizer mais de uma. Ele pergunta com os títulos antes, porque lá não há lixeira.
 - **Perguntar a outra IA:** "entra no ChatGPT e escreve qual a capital da França". Funciona com ChatGPT, Claude e Perplexity; nas outras, ele copia o texto para você colar.
 - **Menus do Valorant:** "abre o Valorant e procura partida", "abre a loja do Valorant". Ele lê a tela com o leitor de texto do Windows, sem enviar imagem, e pergunta antes. Só clica com o menu inicial na tela. A Riot pode punir contas por programas que clicam sozinhos: use por sua conta. O clique traz o jogo para a frente por um instante.
 - **Corrigir a pesquisa:** "apaga o primeiro Martim e coloca React" refaz a última pesquisa.

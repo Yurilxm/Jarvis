@@ -41,6 +41,8 @@ export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {
     const picked = order ? opcoes.at({ primeir: 0, segund: 1, terceir: 2, quart: 3, ultim: -1 }[order]) : t.split(' ').length <= 8 ? findTasks(opcoes, said)[0] : null;
     if (picked) return { ...pedido, tarefa: picked };
   }
+  // "Exclui o e-mail do Notion Team" é e-mail; "coloca responder o e-mail no Notion" é tarefa
+  if (/\bemails?\b/.test(t) && !/\b(cri|adicion|acrescent|coloc|bot|anot|marc|conclu)\w*\b/.test(t)) return null;
   const named = NOTION.test(t);
   const close = now - recent.at < RECENT_MS && (subject(now)?.nome ?? 'notion') === 'notion'; // "apaga ela" pode ser da agenda
   if (/\b(instalad\w+|baixad\w+|baix(ar|a|ei)|instal(ar|a|ei)|download|desktop)\b/.test(t)) return null; // é o programa

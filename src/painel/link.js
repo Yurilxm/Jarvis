@@ -49,6 +49,9 @@ async function callPanel(route, body, timeoutMs = 1500) {
 /** Abre uma tela no painel, se houver uma janela dele aberta. @param {{ tela: 'comandos'|'projeto'|'readme', nome?: string }} what */
 export const showInPanel = async (what) => Boolean((await callPanel('/interno/mostrar', what))?.visto);
 
+/** "Sim" ou "não" falado para a pergunta aberta no painel. @returns {Promise<{ aceita: boolean }|null>} null se não há pergunta */
+export const answerPanel = async (texto) => { const r = await callPanel('/interno/responder', { texto }); return r?.respondida ? { aceita: r.aceita } : null; };
+
 /** Quantas janelas do painel estão abertas. @returns {Promise<number|null>} null se não deu para saber */
 export const panelWindows = async () => (await callPanel('/interno/janelas', {}))?.abertas ?? null;
 

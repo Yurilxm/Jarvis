@@ -48,6 +48,8 @@ let draft = null;
 const RECENT_MS = 10 * 60 * 1000;
 export const forgetChat = () => { waiting = null; recent = { at: 0 }; draft = null; };
 const pattern_ = /\bnome\b|\bcontato\b/i;
+/** "Caramba!" depois de "Para quem?" não é o nome de ninguém. */
+const EXCLAIM = /^(caramba|nossa|poxa|puxa|droga|eita|opa|uau|ue|aff|credo|meu deus|que isso|serio|legal|beleza|obrigad[oa]|valeu|calma|espera|ta|ok|hum+|ah|oi|ola|alo)( \w+)?$/;
 const VAGUE = /^(uma|um|outra|alguma|algum) (certa |certo )?(pessoa|amig[oa]|contato|cara|alguem)$|^(alguem|pessoa|(certa|determinada) pessoa)$/;
 /** Quem é da família raramente está salvo assim: o Jarvis pergunta uma vez e guarda. */
 const FAMILY = /(?<!\p{L})(m[ãa]e|pai|irm[ãa]o?|v[óo]|av[óôo]|tia|tio|prim[oa]|espos[oa]|marido|mulher|namorad[oa]|sogr[oa]|filh[oa]|chefe)(?!\p{L})/iu;
@@ -78,11 +80,11 @@ export function chatRequest(text, now = Date.now()) {
     const { falta, pedido, opcoes = [], denovo } = waiting;
     // Não achou da primeira vez: a frase seguinte pode ser só o nome certo, ou já outro assunto
     const other = denovo && (/^(que|qual|quais|quem|quant\w+|quando|como|onde)\b/.test(t) || !/\bnome\b|\bsalv[oa]\b|^(e|eh) /.test(t) && (t.split(' ').length > 3 || APP.test(said) || CALL.test(t) || WRITES.test(t) || matchIntent(said).intent || pcRequest(said)));
-    if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*|para)\b/.test(t)) return { acao: 'desistir', app: pedido.app };
+    if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*)\b|^para$/.test(t)) return { acao: 'desistir', app: pedido.app };
     if (falta === 'texto') return { ...pedido, texto: tidy(said) };
     if (falta === 'nome' && !other && !said.match(POINTED)) {
-      const nome = tidy(said).replace(/^(?:(?:o )?nome (?:d[eo]l[ea] |d[eo] contato )?(?:[ée]|est[áa])\s+)/iu, '').replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
-      if (nome && nome.split(' ').length <= 4 && !NOT_PERSON.test(normalize(nome))) return { ...pedido, nome };
+      const nome = tidy(said).replace(/\s+(?:é|eh|e) (?:[oa] )?(?:nome d[eo] )?(?:meu )?(?:pr[óo]prio )?contato$/iu, '').replace(/^(?:[oa] )?(?:meu )?contato (?:é|eh|e|chama|se chama)\s+/iu, '').replace(/^(?:(?:o )?nome (?:d[eo]l[ea] |d[eo] contato )?(?:[ée]|est[áa])\s+)/iu, '').replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
+      if (nome && !EXCLAIM.test(normalize(nome)) && nome.split(' ').length <= 4 && !NOT_PERSON.test(normalize(nome))) return { ...pedido, nome };
     }
     const order = t.match(/^(?:e |o |a )*(primeir|segund|terceir|quart|ultim)[oa]\b/)?.[1];
     const picked = order ? opcoes.at({ primeir: 0, segund: 1, terceir: 2, quart: 3, ultim: -1 }[order]) : opcoes.find((n) => normalize(n) === t.replace(/^(e )?(o|a|com o|com a|para o|para a) /, '')) ?? closest(opcoes, t);
@@ -109,7 +111,9 @@ export function chatRequest(text, now = Date.now()) {
   if (!nome && pronoun && (pointed || known.nome) && (WRITES.test(t) || CALL.test(t))) nome = pointed ?? known.nome;
   if (!nome && app && IMAGE.test(t) && WRITES.test(t)) return { acao: 'imagem', app, imagem: picture(t) };
   // Pediu uma mensagem e não deu para saber de quem: pergunta aqui. A IA não envia nada, só enrolaria
-  if (!nome && /^((eu )?(quero|preciso|queria) |voce |pode |consegue |que voce )*(mand|envi)\w*\b/.test(t) && /\b(mensagem|msg|recado)\b/.test(t) && !/\b(commit|agente|erro)\b/.test(t)) return { acao: 'enviar', app: app ?? 'whatsapp', ...(/:\s*\S|\b(dizendo|falando|escrito)\b/.test(said) ? { texto: TEXT.map((p) => said.match(p)?.[1]).filter(Boolean).map(tidy)[0] } : {}) };
+  const spare = normalize(spokenHour(said)).replace(/\b(\d{1,2}) e (\d{2})\b/g, (m, h, min) => (h < 24 && min < 60 ? `as ${h}:${min}` : m));
+  const later = !nome && /\bas \d+|\b(meia[- ]noite|meio[- ]dia|amanha)\b/.test(spare) ? when(spare, now) : null;
+  if (!nome && /^((eu )?(quero|preciso|queria) |voce |pode |consegue |que voce )*(mand|envi)\w*\b/.test(t) && /\b(mensagem|msg|recado)\b/.test(t) && !/\b(commit|agente|erro)\b/.test(t)) return { acao: 'enviar', app: app ?? 'whatsapp', ...(/:\s*\S|\b(dizendo|falando|escrito)\b/.test(said) ? { texto: TEXT.map((p) => said.match(p)?.[1]).filter(Boolean).map(tidy)[0] } : {}), ...(later > now ? { em: later } : {}) };
   if (!nome) return null;
   const opened = lastOpened(now);
   const place = app ?? known.app ?? (/^(discord|whatsapp)$/.test(normalize(opened ?? '')) ? normalize(opened) : null);
@@ -203,6 +207,7 @@ const PROBLEM = {
   'nao-achou': (a, n) => `Não achei ${n} no ${a}.`,
   'sem-botao': (a, n) => (n ? `Abri a conversa com ${n}, mas não achei o botão de ligar. Chamada de vídeo só aparece com uma câmera ligada.` : 'Abri as configurações, mas não achei o botão Sair.'),
   'nao-saiu': () => 'Cliquei em Sair, mas a conta ainda aparece aberta. Dê uma olhada no Discord.',
+  'sem-campo': (a, n) => `Não consegui abrir a conversa com ${n} no ${a}. Não enviei nada.`,
   'nao-colou': () => 'A imagem não entrou na conversa. Não enviei nada.',
 };
 

@@ -94,6 +94,27 @@ describe('VoiceSession', () => {
     expect(ctx.spoken.filter((s) => s.startsWith('Não entendi'))).toHaveLength(1);
   });
 
+  test('"sim" sem pergunta aqui responde à do painel; sem nenhuma, avisa', async () => {
+    const handle = jest.fn(async () => ({ action: 'done' }));
+    const ctx = setup({ phrases: ['Sim, pode fazer.', 'Sim, pode fazer.'], handle });
+    const answers = [{ aceita: true }, null];
+    ctx.session.deps.answerPanel = jest.fn(async () => answers.shift());
+    start(ctx);
+    await wake(ctx);
+    await until(() => ctx.spoken.includes('tchau'));
+    expect(ctx.spoken[1]).toMatch(/resultado aparece no painel/);
+    expect(ctx.spoken[2]).toMatch(/nenhuma pergunta em aberto/);
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  test('não emenda "Mais alguma coisa?" em uma pergunta', async () => {
+    const ctx = setup({ phrases: ['manda mensagem'], config: { followUpEnabled: true }, handle: async (_t, { speak }) => { await speak('Para quem, no WhatsApp? Diga o nome.'); return { action: 'done' }; } });
+    start(ctx);
+    await wake(ctx);
+    await until(() => ctx.spoken.includes('tchau'));
+    expect(ctx.spoken).not.toContain('Mais alguma coisa?');
+  });
+
   test('ruído sem fala reconhecível não prende a sessão', async () => {
     const ctx = setup({ capture: async () => ({ hadVoice: true, path: 'x.wav' }), transcribe: async () => '' });
     start(ctx);

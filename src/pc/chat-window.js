@@ -78,6 +78,12 @@ public static class C {
   static void Post(INPUT[] all) { var h = Input(); foreach (var i in all) {
     if ((i.k.flags & 4) != 0) { if ((i.k.flags & 2) == 0) PostMessage(h, 0x102, new IntPtr(i.k.scan), new IntPtr(1)); }
     else if ((i.k.flags & 2) == 0) PostMessage(h, 0x100, new IntPtr(i.k.vk), new IntPtr(1)); else PostMessage(h, 0x101, new IntPtr(i.k.vk), new IntPtr(unchecked((int)0xC0000001))); } }
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  /** Clique por mensagem, para menu que ignora o Invoke. Não usa o mouse da pessoa. */
+  public static void Tap(Item i) {
+    var h = Input(); var p = new POINT { x = (i.r.l + i.r.r) / 2, y = (i.r.t + i.r.b) / 2 }; ScreenToClient(h, ref p); var at = new IntPtr((p.y << 16) | (p.x & 0xFFFF));
+    PostMessage(h, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessage(h, 0x201, new IntPtr(1), at); Thread.Sleep(50); PostMessage(h, 0x202, IntPtr.Zero, at);
+  }
   public static string SetVal(Item i, string t) { object p; try { i.e.GetPattern(10002, out p); if (p == null) return ""; ((IVal)p).SetValue(t); return "ok"; } catch { return ""; } }
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
@@ -251,7 +257,7 @@ function Certo { $f=Campo; if (!$f) { return $null }
   $topo=@($c::All(0) + $c::All(20) + $c::All(26) | Where-Object { $_.nome -ceq $o.nome -and $_.r.l -ge ($busca.r.r) -and $_.r.b -lt $f.r.t }); if ($topo) { return $f } }
 $campo=$null;
 foreach ($jeito in 0,1) {
-  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
+  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif ($c::quieto) { $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome } | Select-Object -First 1; if (!$alvo) { Limpa; Sair 'sumiu' }; $c::Tap($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
   for ($i=0; $i -lt 8 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
   if ($campo) { break }
 }

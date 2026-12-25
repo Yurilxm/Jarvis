@@ -133,6 +133,8 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300p
 #conversa .vazio { color: var(--suave); }
 summary { cursor: pointer; padding: 4px 0; }
 pre { overflow: auto; max-height: 320px; padding: 12px; border: 1px solid var(--linha); border-radius: 3px; background: var(--fundo); font: 13px/1.45 "Cascadia Mono", Consolas, monospace; overflow-wrap: normal; }
+.pergunta { width: min(480px, calc(100vw - 32px)); margin: auto; padding: 22px 24px; border: 1px solid var(--linha); border-radius: 3px; background: var(--fundo); color: var(--tinta); font-size: 17px; }
+.pergunta::backdrop { background: rgb(4 8 11 / .65); }
 .resposta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 form { padding: 12px 24px 14px; border-top: 1px solid var(--linha); }
