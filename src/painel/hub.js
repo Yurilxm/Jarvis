@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { openInWindow, handleText, retarget } from '../voice/handlers.js';
+import { amends, openInWindow, handleText, retarget } from '../voice/handlers.js';
 import { describeResult } from '../voice/tts-summaries.js';
 import { runJarvisCommand } from '../voice/runner.js';
 import { parseConfirmation } from '../voice/session.js';
@@ -73,7 +73,8 @@ export class PanelHub extends EventEmitter {
   say(text, { fromPhone = false } = {}) {
     if (this.busy) return false;
     const moved = this.pending?.match && retarget(text, this.pending.match);
-    const answer = this.pending && !moved ? parseConfirmation(text, this.pending.message.texto) : null;
+    let answer = this.pending && !moved ? parseConfirmation(text, this.pending.message.texto) : null;
+    if (answer === false && this.pending.match && amends(text, this.pending.match)) answer = null; // "Não. Só o oi": corrige
     if (answer !== null) return this.answer(this.pending.message.id, answer, text);
     const waiting = this.pending?.match && !moved ? { match: this.pending.match, question: this.pending.message.texto } : null;
     this._forget();
@@ -99,11 +100,17 @@ export class PanelHub extends EventEmitter {
     return true;
   }
 
-  /** A escuta roda em outro processo e não conhece a pergunta daqui. @returns {{ respondida: boolean, aceita?: boolean }} */
+  /** A escuta roda em outro processo e não conhece a pergunta daqui. @returns {{ respondida: boolean, aceita?: boolean, corrigida?: boolean }} */
   answerSpoken(text, now = Date.now()) {
     const message = this.pending?.message;
     if (!message || now - message.em > SPOKEN_ANSWER_MS) return { respondida: false };
     const aceita = parseConfirmation(String(text ?? '').slice(0, 200), message.texto);
+    if (aceita === false && !this.busy && this.pending.match && amends(text, this.pending.match)) {
+      const waiting = { match: this.pending.match, question: message.texto };
+      this._forget();
+      this._run(text, undefined, { waiting });
+      return { respondida: true, aceita: false, corrigida: true };
+    }
     return aceita !== null && this.answer(message.id, aceita, undefined, { heard: true }) ? { respondida: true, aceita } : { respondida: false };
   }
 

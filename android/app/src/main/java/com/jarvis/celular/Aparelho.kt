@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.app.KeyguardManager
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -14,10 +15,12 @@ import android.media.RingtoneManager
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.net.Uri
 import android.provider.Settings
 import java.text.Normalizer
 
-/** O que o computador pode pedir a este celular: uma lista fechada, sem ler nada pessoal. */
+/** O que o computador pode pedir a este celular: uma lista fechada. De pessoal, só de quem são as notificações, se a pessoa permitir. */
 class Aparelho(private val tela: Context) {
     private val fila = Handler(Looper.getMainLooper())
     private var toque: Ringtone? = null
@@ -31,6 +34,9 @@ class Aparelho(private val tela: Context) {
             "volume" -> volume(alvo)
             "lanterna" -> lanterna(alvo != "desligar")
             "mensagem" -> mensagem(alvo, naFrente || Settings.canDrawOverlays(tela))
+            "notificacoes" -> Notificacoes.resumo(tela, alvo == "whatsapp")
+            "tempo-tela" -> tempoDeTela(alvo, naFrente || Settings.canDrawOverlays(tela))
+            "acender" -> acender()
             else -> "O celular não sabe fazer isso."
         }
     } catch (e: Exception) {
@@ -76,6 +82,38 @@ class Aparelho(private val tela: Context) {
         val pedido = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto.take(500)).setPackage("com.whatsapp")
         if (pedido.resolveActivity(tela.packageManager) == null) return "Não achei o WhatsApp no celular."
         return mostrar(pedido, "o WhatsApp com a mensagem pronta", direto)
+    }
+
+    /** Quanto a tela espera sem uso antes de apagar. Mudar exige uma permissão que só a pessoa liga. */
+    private fun tempoDeTela(alvo: String, direto: Boolean): String {
+        val atual = Settings.System.getInt(tela.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 30000) / 1000
+        if (alvo == "ver") return "A tela do celular apaga depois de ${tempo(atual)} sem uso."
+        if (!Settings.System.canWrite(tela)) {
+            if (direto) tela.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${tela.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return if (direto) "Abri a permissão no celular: ligue Permitir modificar configurações e me peça de novo. É uma vez só." else "Falta uma permissão: no aplicativo do Jarvis, toque em Ajustes e em Mudar o tempo de tela."
+        }
+        val novo = when (alvo) {
+            "mais" -> TEMPOS.firstOrNull { it > atual } ?: TEMPOS.last()
+            "menos" -> TEMPOS.lastOrNull { it < atual } ?: TEMPOS.first()
+            else -> alvo.toIntOrNull()?.coerceIn(TEMPOS.first(), TEMPOS.last()) ?: return "Por quanto tempo a tela fica ligada?"
+        }
+        Settings.System.putInt(tela.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, novo * 1000)
+        return "Pronto. A tela do celular agora apaga depois de ${tempo(novo)} sem uso."
+    }
+
+    private fun tempo(s: Int) = if (s < 60) "$s segundos" else if (s < 120) "um minuto" else "${s / 60} minutos"
+
+    /** Acende a tela. Tirar o bloqueio é só com a digital ou a senha da pessoa. */
+    private fun acender(): String {
+        val energia = tela.getSystemService(Context.POWER_SERVICE) as PowerManager
+        @Suppress("DEPRECATION")
+        energia.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "jarvis:acender").acquire(10000)
+        val trancado = (tela.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+        return if (trancado) "Acendi a tela do celular. Ele está bloqueado, e desbloquear é só com a sua digital ou senha: o Android não deixa nenhum aplicativo fazer isso." else "A tela do celular está acesa e desbloqueada."
+    }
+
+    private companion object {
+        val TEMPOS = listOf(15, 30, 60, 120, 300, 600, 1800)
     }
 
     /** Pelo canal do alarme: toca mesmo no silencioso. */

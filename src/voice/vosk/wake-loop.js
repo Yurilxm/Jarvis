@@ -9,7 +9,7 @@ import { openTogetherInBackground } from "../../painel/together.js";
 import { answerPanel, notifyPanel, readPanelLink } from "../../painel/link.js";
 import { projectsHint } from "../../workspace/mention.js";
 import { captureCommandPhrase } from "../capture.js";
-import { handleText, printMissingDependencies, retarget, workspaceProjects } from "../handlers.js";
+import { amends, handleText, printMissingDependencies, retarget, workspaceProjects } from "../handlers.js";
 import {
   openSessionTerminal,
   closeSessionTerminal,
@@ -190,6 +190,7 @@ export async function runVoskWakeLoop(opts = {}) {
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     retarget,
+    amends,
     answerPanel,
     onEnd: stopDictation, // conversa nova não começa digitando
     onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),

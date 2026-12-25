@@ -28,6 +28,7 @@ import { clearPanelLink, writePanelLink } from '../painel/link.js';
 import { createPanelServer } from '../painel/server.js';
 import { hear, stopHearing } from '../painel/hear.js';
 import { createScreenFeed } from '../pc/screen-feed.js';
+import { createTvScreen } from '../tv/screen.js';
 import { createPointer } from '../pc/pointer.js';
 import { createKeepAwake } from '../pc/awake.js';
 import { wakeInfo } from '../pc/network.js';
@@ -199,6 +200,7 @@ export async function runPainel(args) {
     screen: process.platform === 'win32' ? createScreenFeed() : null,
     appFile: () => { try { return fs.readFileSync(APK); } catch { return null; } },
     tap: pointer,
+    tv: createTvScreen(),
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);

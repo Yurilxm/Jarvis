@@ -178,6 +178,34 @@ export function retarget(text, pending, projects = workspaceProjects()) {
   return { match, question: confirmQuestion(match) };
 }
 
+/** "Não, abre o YouTube": recusou e já pediu outra coisa. @returns {string|null} o outro pedido */
+function afterNo(text) {
+  const rest = stripWakeWord(String(text)).match(/^\s*n[ãa]o\s*[,.!]\s*(\S+\s.+)$/iu)?.[1];
+  if (!rest || /^(deixa|cancela|para|pare|esquece|obrigad|pode|precisa|nao|valeu|depois|agora|ta|tudo|so|e|era)\b/.test(normalize(rest))) return null;
+  return isKnown(rest) || chatRequest(rest) ? rest : null;
+}
+
+/**
+ * A resposta à pergunta em aberto corrige o pedido, em vez de só recusar:
+ * "Não. Só o oi". Sem isso, o "não" jogava fora o que veio depois dele.
+ */
+export function amends(text, pending) {
+  const { tipo, pedido } = pending?.local ?? {};
+  if (tipo === "conversa" && (chatCorrection(text, pedido) || chatRequest(text)?.acao === "conferir")) return true;
+  if (tipo === "agenda" && calendarCorrection(text, pedido)) return true;
+  return Boolean(afterNo(text));
+}
+
+/** A IA pode montar um recado, mas só com o nome e as palavras que a pessoa disse. E ele sempre pergunta antes. */
+function saidMessage(step, said = "") {
+  const [, nome, texto = ""] = String(step).match(/^manda mensagem para (.+?)(?: dizendo (.+))?$/i) ?? [];
+  if (!nome) return false;
+  const heard = new Set(normalize(said).split(/[^\p{L}\p{N}]+/u));
+  const words = (s) => normalize(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const spoken = words(texto);
+  return words(nome).every((w) => heard.has(w)) && spoken.filter((w) => heard.has(w)).length >= spoken.length * 0.6;
+}
+
 const currentProject = (cwd) => ({ name: path.basename(cwd), path: cwd });
 
 /** "Lê para mim" fala o resumo. Mostrar é o padrão: um README não foi feito para ser ouvido. */
@@ -568,13 +596,14 @@ async function route(text, opts) {
   const fixed = opts.pending?.local?.tipo === "conversa" ? chatCorrection(text, opts.pending.local.pedido) : null;
   if (fixed?.mesmo) return { action: "confirm", question: opts.pending.pergunta, match: opts.pending };
   if (fixed) return executeIntent({ ...opts.pending, local: { ...opts.pending.local, pedido: fixed.pedido } }, opts);
+  if (opts.pending) text = afterNo(text) ?? text;
   // No ditado, o que se fala é texto: não é comando nem vai para a IA
   if (dictating() && !opts.fromKeyboard) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };
     return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido, descricao: "Ditado" }, description: "Ditado" }, opts);
   }
-  // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada
-  const chat = opts.fromAI ? null : chatRequest(text);
+  // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada: no máximo propõe, e a pessoa confirma
+  const chat = opts.fromAI && !saidMessage(text, opts.dito) ? null : chatRequest(text);
   if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: { ...chat, dito: text }, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
   if (!opts.single) {
     const routine = routineRequest(text);
@@ -661,7 +690,7 @@ async function route(text, opts) {
     if (reply?.steps) {
       // "Abre o WhatsApp" sem falar do celular é aqui: a IA às vezes acrescenta
       if (!opts.fromPhone && !/\b(celular|telefone|smartphone|aparelho|android)\b/.test(normalize(said))) reply.steps = reply.steps.map((s) => s.replace(/\s+(?:l[aá] )?no (?:meu )?(?:celular|telefone)\b/i, ""));
-      if (reply.steps.every((s) => isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true });
+      if (reply.steps.every((s) => saidMessage(s, said) || isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true, dito: said });
       if (looksLikeOrder(text)) noteFailure(text, "não entendi");
       await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };

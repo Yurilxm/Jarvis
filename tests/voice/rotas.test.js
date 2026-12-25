@@ -71,7 +71,7 @@ describe('passos montados pela IA', () => {
     const exemplo = { PROGRAMA: 'Brave', NOME: 'notas', SITE: 'YouTube', TERMO: 'lofi', 'NÚMERO': '10', ASSUNTO: 'som', TEXTO: 'beber água', HORA: '15h30', APLICATIVO: 'WhatsApp' };
     for (const molde of STEP_FORMS.split('\n')) {
       const frase = molde.slice(2).replace(/[A-ZÚÇÃ]{4,}/g, (w) => exemplo[w] ?? w);
-      expect([frase, isKnown(frase)]).toEqual([frase, true]);
+      expect([frase, isKnown(frase) || Boolean(chatRequest(frase))]).toEqual([frase, true]);
     }
   });
 

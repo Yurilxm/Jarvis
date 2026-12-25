@@ -268,15 +268,18 @@ form .erro:not(:empty) { margin-top: 6px; }
 .moldura { overflow: auto; }
 .tela { display: block; width: 100%; }
 .tela.grande { width: 300%; }
+.tela:not([src]) { display: none; }
 .tela { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .tela.gestos { touch-action: none; }
 .teclas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
+.telas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+.telas button { min-height: 44px; margin: 0; }
+.telas [aria-pressed="true"] { border-color: var(--sinal); color: var(--sinal); }
 .teclas button { min-height: 44px; padding: 0 4px; margin: 0; }
 .escrever { flex-wrap: wrap; }
-.escrever input { flex-basis: 60%; }
 /* Tela cheia: só a imagem, com os controles numa faixa ao lado */
 #gaveta.cheia { width: 100vw; height: 100dvh; border: 0; background: #000; }
-#gaveta.cheia > header, #gaveta.cheia .ao-vivo, #gaveta.cheia .teclas, #gaveta.cheia .escrever, #gaveta.cheia .corpo > .nota { display: none; }
+#gaveta.cheia > header, #gaveta.cheia .ao-vivo, #gaveta.cheia .telas, #gaveta.cheia .teclas, #gaveta.cheia .escrever, #gaveta.cheia .corpo > .nota { display: none; }
 #gaveta.cheia .corpo { display: flex; gap: 6px; padding: 0; overflow: hidden; }
 #gaveta.cheia .moldura { flex: 1; min-width: 0; display: grid; place-items: center; }
 #gaveta.cheia .tela:not(.grande) { width: auto; max-width: 100%; max-height: 100dvh; }
@@ -291,9 +294,11 @@ form .erro:not(:empty) { margin-top: 6px; }
 .controles button { flex: 1 1 40%; min-height: 48px; }
 .controles button:first-child { flex-basis: 100%; }
 .controles [aria-pressed="true"] { border-color: var(--sinal); color: var(--sinal); }
-.ao-vivo { margin: 12px 0 0; padding: 0; list-style: none; }
+.moldura + .escrever { margin-top: 12px; border-top: 0; }
+/* Espaço reservado: quando a pergunta chega, o Sim não pode surgir debaixo do dedo */
+.ao-vivo { min-height: 96px; margin: 12px 0; padding: 0; list-style: none; }
 .escrever { display: flex; gap: 8px; padding: 0; }
-.escrever input { flex: 1; min-width: 0; min-height: 48px; padding: 0 12px; border: 1px solid #4d6675; border-radius: 3px; background: var(--caixa); color: var(--tinta); font: inherit; }
+.escrever input { flex: 1 1 100%; min-width: 0; min-height: 48px; padding: 0 12px; border: 1px solid #4d6675; border-radius: 3px; background: var(--caixa); color: var(--tinta); font: inherit; }
 .celular .barra h1 { white-space: nowrap; }
 .celular .barra { gap: 8px 12px; }
 .celular .barra button { padding: 0 12px; }

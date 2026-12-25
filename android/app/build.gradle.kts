@@ -10,8 +10,8 @@ android {
         applicationId = "com.jarvis.celular"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.6.0"
+        versionCode = 9
+        versionName = "1.7.0"
         // O endereço do seu computador no Tailscale, para o aplicativo já abrir sem cabo.
         // Vem de "jarvis celular instalar"; não fica no repositório.
         resValue("string", "rede", (project.findProperty("jarvisRede") as String? ?: "").takeIf { Regex("[a-z0-9.-]*").matches(it) } ?: "")

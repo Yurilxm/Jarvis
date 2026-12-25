@@ -106,3 +106,17 @@ Em **Ajustes**, no aplicativo:
 ## Instalar ou atualizar sem cabo
 
 Com o Tailscale ligado nos dois e o painel aberto, rode `jarvis celular enviar` no computador. Ele mostra um endereço que termina em `/aplicativo`: abra no Chrome do celular, baixe e toque em Instalar.
+
+## Ver a TV pelo celular
+
+Em **Ver a tela**, toque em **TV**. Funciona com TV Box Android que aceite depuração pela rede:
+
+1. Na TV Box, abra Configurações, Sobre, e aperte OK sete vezes em **Número da versão**.
+2. Volte, entre em **Opções do desenvolvedor** e ligue **Depuração USB** (e **Depuração de rede**, se houver).
+3. Diga ao Jarvis: "procura a TV na rede". Na TV, marque **Sempre permitir** e confirme.
+
+Com isso ligado, outros aparelhos do seu Wi-Fi podem pedir para controlar a TV Box. Só aceite o pedido que você fez.
+
+## Notificações e tempo de tela
+
+Em **Ajustes**, toque em **Ver notificações** e em **Mudar o tempo de tela** e permita no Android. O Jarvis diz quantas notificações há e de quem, sem ler o texto. Ele acende a tela, mas desbloquear continua só com a sua digital ou senha.

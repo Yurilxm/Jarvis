@@ -4,7 +4,15 @@ import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
-export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem']);
+export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender']);
+const AMOUNT = { um: 1, dois: 2, tres: 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, meia: 30 };
+/** "Dez minutos", "30 segundos", "meia hora" → segundos. */
+function seconds(t) {
+  const [, n, unit] = t.match(/\b(\d{1,4}|um|dois|tres|cinco|dez|quinze|vinte|trinta|meia) (segundos?|minutos?|horas?)\b/) ?? [];
+  if (!n) return null;
+  const value = AMOUNT[n] ?? Number(n);
+  return n === 'meia' ? 1800 : value * (unit.startsWith('s') ? 1 : unit.startsWith('m') ? 60 : 3600);
+}
 const PHONE = '(?:celular|telefone|smartphone)';
 const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHONE}\\b`);
 
@@ -21,6 +29,17 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   // "Prepara no celular uma mensagem dizendo chego às 9": abre o WhatsApp de lá com o texto; quem escolhe a pessoa e envia é ela
   const note = stripWakeWord(text).match(/\b(?:prepar|escrev|deix|coloc|mont)\p{L}*\b(?=.*\b(?:mensagem|whatsapp|zap)\b)(?=.*\b(?:celular|telefone)\b).*?(?:\b(?:dizendo|falando|escrito|com o texto)(?: que)?[:,]?\s+|:\s*)(.+)$/iu)?.[1]?.replace(/[\s,]+(?:l[áa] )?no (?:meu )?(?:celular|telefone)[.!]?$/iu, '').trim();
   if (note) return { acao: 'mensagem', alvo: note.slice(0, 500) };
+  const phoneSaid = new RegExp(`\\b${PHONE}\\b`).test(t);
+  const whats = /\b(whats\w*|zap\w*|wpp)\b/.test(t);
+  const mine = phoneSaid || fromPhone;
+  // "Tem mensagem pendente no WhatsApp?": quem sabe é o celular
+  if (!/\b(mand|envi|escrev|prepar|agend|program|diz|deslig|ativ|desativ|apag|limp|silenci|coloc)\w*/.test(t) && !/\b(e ?mails?|commits?|github|windows|discord|computador|pc|agendad\w+|chatgpt|gpt)\b/.test(t) && !/\b(o que e|como|por ?que)\b/.test(t)
+    && (/\bnotificac\w+\b/.test(t) || ((mine || whats) && /\b(mensage(m|ns)|recados?)\b/.test(t) && /\b(pendente\w*|nov[ao]s?|nao lidas?|cheg\w+|recebi|tem|tenho|verific\w+|ve|ver|olha|mandou|mandaram)\b/.test(t)))) return { acao: 'notificacoes', alvo: whats ? 'whatsapp' : '' };
+  if (mine && /\btela\b/.test(t) && !/\b(computador|pc|tv|notebook)\b/.test(t) && /\b(tempo|inatividade|demor\w+|(ligada|acesa) por|\d+ minutos|nao apag\w+|sempre (ligada|acesa))\b/.test(t)) {
+    const s = seconds(t);
+    return { acao: 'tempo-tela', alvo: s ? String(s) : /\b(qual|quanto)\b/.test(t) ? 'ver' : /\b(diminu\w+|menos|abaix\w+|reduz\w*)\b/.test(t) ? 'menos' : /\b(sempre|nao apag\w+|maximo)\b/.test(t) ? '1800' : 'mais' };
+  }
+  if (phoneSaid && (/\b(desbloque|destrav|destranc)\w*\b/.test(t) || (/\btela\b/.test(t) && /\b(acend|lig[aue])\w*\b/.test(t))) && !/\b(nao|como)\b/.test(t)) return { acao: 'acender' };
   if (/\bnao\b|\b(projetos?|emails?|codigo|pare(ar|ia)|conect\w+)\b/.test(t) || /\bn[oa] (meu )?(computador|pc|notebook)\b/.test(t)) return null;
   const here = fromPhone && /\baqui$/.test(t);
   const torch = /\blanterna\b/.test(t);
@@ -47,6 +66,7 @@ export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
   let answer = await d.send(order);
+  if (/^O celular não sabe fazer isso/.test(answer ?? '')) return 'O aplicativo do celular está em uma versão antiga. Nele, toque em Ajustes, Aplicativo e Atualizar.';
   if (answer && answer !== '@fundo') return answer;
   const [device] = (await d.devices().catch(() => [])).filter((x) => x.estado === 'device');
   if (!device) return answer === '@fundo' ? 'O Android não deixou abrir com o Jarvis fechado. No celular, abra o Jarvis, toque em Ajustes e permita abrir aplicativos de longe. É uma vez só.' : CLOSED;

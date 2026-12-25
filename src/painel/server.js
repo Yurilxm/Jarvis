@@ -105,7 +105,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, tv = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -245,6 +245,12 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         res.writeHead(302, { ...HEADERS, Location: '/' });
         return res.end();
       }
+      if (url.pathname === '/api/tela' && phone && tv && url.searchParams.get('de') === 'tv') {
+        let image;
+        try { image = await tv.ver(); } catch (err) { throw new HttpError(409, err.message); }
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/png' });
+        return res.end(image);
+      }
       if (url.pathname === '/api/tela' && phone && screen) {
         let image;
         try { image = await screen(url.searchParams.get('grande') === '1' ? 1920 : 1280); } catch { throw new HttpError(502, 'Não consegui ver a tela. O computador pode estar bloqueado.'); }
@@ -345,14 +351,17 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/celular-resposta') {
         if (!phone) throw new HttpError(403, 'Só o celular responde aqui.');
-        waiting.get(body.id)?.(String(body.texto ?? '').slice(0, 200));
+        waiting.get(body.id)?.(String(body.texto ?? '').slice(0, 400));
         return json(res, 200, { ok: true });
       }
       // Toque da pessoa na imagem da tela: vale como o mouse dela, por isso só do celular pareado
-      if (url.pathname === '/api/toque' && tap) {
+      if (url.pathname === '/api/toque' && (tap || tv)) {
         if (!phone) throw new HttpError(403, 'Só o celular usa isso.');
+        const onTv = body.de === 'tv';
+        if (!(onTv ? tv : tap)) throw new HttpError(404, 'Não encontrado.');
         let ok;
-        try { ok = await tap(body); } catch { throw new HttpError(502, 'Não consegui clicar. O computador pode estar bloqueado.'); }
+        try { ok = await (onTv ? tv.tocar(body) : tap(body)); } catch (err) {
+          if (onTv) throw new HttpError(409, err.message); throw new HttpError(502, 'Não consegui clicar. O computador pode estar bloqueado.'); }
         if (!ok) throw new HttpError(400, 'Toque inválido.');
         return json(res, 200, { ok: true });
       }

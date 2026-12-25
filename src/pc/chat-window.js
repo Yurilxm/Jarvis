@@ -232,6 +232,13 @@ public static class C {
     }
     return list;
   }
+  /** A última mensagem da conversa, como aparece na lista, é esta? 1 sim, 0 não, -1 não deu para ver. */
+  public static int Seen(string nome, string texto) {
+    var w = Words(texto); if (w.Length > 40) w = w.Substring(0, 40).Trim(); if (w.Length == 0) return -1; int found = -1;
+    foreach (var j in Chats()) { if (j.nome != nome) continue; object v; try { j.e.GetProp(30005, out v); } catch { continue; }
+      var s = Words(Regex.Replace((v as string) ?? "", "[\\u200e\\u200f\\u202a-\\u202e\\\\s]+", " ")); int at = s.IndexOf(nome); if (at >= 0) s = s.Substring(at + nome.Length); found = Regex.IsMatch(s, "(^|\\\\W)" + Regex.Escape(w) + "($|\\\\W)") ? 1 : 0; if (found == 1) return 1; }
+    return found;
+  }
   public static bool Press(Item i) {
     object p; try { i.e.GetPattern(10000, out p); if (p != null) { ((IInvoke)p).Invoke(); return true; } } catch { }
     try { i.e.GetPattern(10018, out p); if (p != null) { ((ILegacy)p).DoDefaultAction(); return true; } } catch { }
@@ -246,7 +253,7 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
-$c::quieto=$o.op -in 'buscar','enviar';
+$c::quieto=$o.op -in 'buscar','enviar','conferir';
 if ($o.op -eq 'imagem' -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
@@ -270,6 +277,7 @@ function Campo { $c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -ge $
 function Aberta { $quer=Simples $o.nome; $f=Campo; if (!$quer -or !$f -or !(Simples $f.nome).EndsWith(' ' + $quer)) { return $null }
   $topo=@($c::All(0) + $c::All(20) + $c::All(26) | Where-Object { (Simples $_.nome) -eq $quer -and $_.r.l -ge $busca.r.r -and $_.r.b -lt $f.r.t } | ForEach-Object { $_.nome } | Select-Object -Unique)
   if ($topo.Count -eq 1 -and @($c::Chats() | Where-Object { $_.nome -ceq $topo[0] }).Count -le 1) { return $topo[0] } }
+if ($o.op -eq 'conferir') { $v=$c::Seen($o.nome,$o.texto); Sair 'ok' @{ visto=($v -eq 1); achou=($v -ge 0) } }
 $aberta=Aberta;
 if ($o.op -eq 'buscar') {
   if ($aberta) { Sair 'ok' @{ nomes=@($aberta); aberta=$aberta } }
@@ -301,7 +309,9 @@ if ($o.op -eq 'imagem') { if ($c::Value($campo)) { Sair 'rascunho' }; Cola $camp
   if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
 if ($o.op -eq 'enviar') { if ($c::Value($campo)) { Sair 'rascunho' }
   if (!$c::Fill($campo,$o.texto)) { $v=$c::Value($campo); if ($c::quieto -and $v) { Apaga $campo; Start-Sleep -Milliseconds 400 }; Sair 'nao-escreveu' }; if (!(Certo)) { Sair 'outra-conversa' }; if ($o.ensaio) { Apaga $campo; Start-Sleep -Milliseconds 500; Sair 'ok' @{ sobrou=$c::Value($campo) } }
-  $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and !$c::Same($c::Value($f),$o.texto)) { Sair 'ok' } }; Sair 'nao-confirmou' }
+  $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Certo; if ($f -and !$c::Same($c::Value($f),$o.texto)) { break } }; if ($i -ge 8) { Sair 'nao-confirmou' }
+  # O campo esvaziar não basta: espera a mensagem aparecer na lista, e dá tempo de a janela terminar
+  for ($i=0; $i -lt 14; $i++) { $v=$c::Seen($o.nome,$o.texto); if ($v -ne 0) { break }; Start-Sleep -Milliseconds 350 }; Start-Sleep -Milliseconds 900; if ($v -eq 0) { Sair 'nao-confirmou' }; Sair 'ok' @{ visto=($v -eq 1) } }
 if ($o.op -eq 'ligar') {
   $tipo= if ($o.video) { 'v[ií]deo|video' } else { 'voz|voice|[áa]udio' }; $esq=$campo.r.l - 160;
   $botao=$c::First(0,"(liga|chama|call|inici).*($tipo)|^($tipo)",$esq);
@@ -353,7 +363,7 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'abrir'|'enviar'|'ligar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'conferir'|'abrir'|'enviar'|'ligar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `unico`: a busca já mostrou que só há uma conversa com esse nome, então basta achá-la na lista
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[], repetidos?: string[], aberta?: string }>}

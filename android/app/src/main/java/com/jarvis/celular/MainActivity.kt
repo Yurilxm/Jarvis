@@ -118,6 +118,7 @@ class MainActivity : Activity() {
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_NO_CACHE
+            domStorageEnabled = true // sem isso, localStorage não existe para a página
             mediaPlaybackRequiresUserGesture = false // a resposta falada toca sozinha
         }
         pagina.addJavascriptInterface(Ponte(), "JarvisApp")
@@ -298,9 +299,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Continua valendo nesta versão do Android")
     override fun onBackPressed() {
-        if (cheia) return pagina.evaluateJavascript("window.sairDaTelaCheia?.()", null)
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+        // Primeiro sai da tela cheia ou fecha o que estiver aberto por cima; só depois deixa o aplicativo
+        pagina.evaluateJavascript("window.voltar?.() === true") { if (it != "true") moveTaskToBack(true) }
     }
 
     override fun onResume() {
@@ -377,11 +377,19 @@ class MainActivity : Activity() {
         fun configurar(qual: String) = runOnUiThread {
             val tela = when (qual) {
                 "abrir" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                "notificacoes" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                "tempo" -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))
                 "assistente" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
                 else -> return@runOnUiThread
             }
             try { startActivity(tela) } catch (e: android.content.ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
         }
+
+        @JavascriptInterface
+        fun podeVerNotificacoes(): Boolean = Notificacoes.permitido(this@MainActivity)
+
+        @JavascriptInterface
+        fun podeMudarTempo(): Boolean = Settings.System.canWrite(this@MainActivity)
 
         @JavascriptInterface
         fun avisosLigados(): Boolean = Avisos.ligado(this@MainActivity)

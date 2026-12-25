@@ -2,6 +2,11 @@
 {
   const $ = (id) => document.getElementById(id);
 
+  /** Preferência deste aparelho. O aplicativo do celular pode vir sem armazenamento: aí vale só até fechar. */
+  const lembrado = {};
+  const lembrar = (chave, valor) => { lembrado[chave] = valor; try { window.localStorage.setItem(chave, valor); } catch { /* sem armazenamento */ } };
+  const lembrou = (chave) => { try { return window.localStorage.getItem(chave) ?? lembrado[chave]; } catch { return lembrado[chave]; } };
+
   /** Cria um elemento. Texto entra sempre por textContent: e-mails e tarefas são de terceiros. */
   const el = (tag, { texto, classe, ...props } = {}, ...filhos) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -397,6 +402,10 @@
       linha('Avisos com o Jarvis fechado', 'Lembretes, e-mails importantes e pedidos feitos no computador.', 'Ligar', ligados, () => { app.mudarAvisos(!ligados); setTimeout(abrirAjustes, 500); }),
       ...(app.configurar ? [
         linha('Abrir aplicativos de longe', 'Para “abre o WhatsApp no meu celular” funcionar com o Jarvis fechado. O Android chama isso de “aparecer sobre outros apps”.', 'Permitir', longe, () => app.configurar('abrir')),
+        ...(app.podeVerNotificacoes ? [
+          linha('Ver notificações', 'Para “tem mensagem no meu telefone?”. Digo quantas e de quem, sem ler o texto. Se o Android disser que é restrito: Informações do app do Jarvis, três pontinhos, Permitir configurações restritas.', 'Permitir', app.podeVerNotificacoes(), () => app.configurar('notificacoes')),
+          linha('Mudar o tempo de tela', 'Para “deixa a tela do celular ligada por 10 minutos”.', 'Permitir', app.podeMudarTempo(), () => app.configurar('tempo')),
+        ] : []),
         linha('Chamar pelo botão do celular', 'Escolha o Jarvis como assistente digital. Depois, segure o botão de início ou o de ligar para falar.', 'Escolher', false, () => app.configurar('assistente')),
       ] : []))];
   }
@@ -479,6 +488,7 @@
 
   // Ver a tela e falar ao mesmo tempo: a última resposta fica embaixo da imagem
   let aoVivo = null;
+  let sairDaCheia = () => {};
   $('tela').onclick = () => {
     const aviso = el('p', { classe: 'nota', texto: 'Carregando…' });
     const imagem = el('img', { classe: 'tela', alt: 'Tela do computador' });
@@ -487,15 +497,16 @@
     const falar = el('button', { type: 'button', texto: 'Falar', onclick: () => $('falar').click() });
     const texto = el('input', { type: 'text', maxLength: 500, placeholder: 'Pedido ou texto', autocomplete: 'off', ariaLabel: 'Escreva um pedido' });
     const escrever = el('form', { classe: 'escrever' }, texto, el('button', { type: 'submit', classe: 'contorno', texto: 'Pedir ao Jarvis' }));
-    escrever.onsubmit = (e) => { e.preventDefault(); if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; }, (err) => { aviso.textContent = err.message; }); };
-    let tocando = localStorage.getItem('tela-mouse') !== 'nao';
+    escrever.onsubmit = (e) => { e.preventDefault(); if (texto.value.trim()) pedir('/api/falar', { texto: texto.value.trim() }).then(() => { texto.value = ''; texto.blur(); }, (err) => { aviso.textContent = err.message; }); };
+    let tocando = lembrou('tela-mouse') !== 'nao';
     let arrastando = false;
     let grande = false;
-    const dica = () => (!tocando ? 'Só vendo. Para mexer no computador, ligue Usar como mouse.' : arrastando ? 'Deslize o dedo para arrastar. Depois disso, o toque volta ao normal.' : grande ? 'Toque para clicar. Deslize para andar pela imagem.' : 'Toque: clique. Dois toques: duplo clique. Segure: botão direito. Deslize: rolar.');
+    let fonte = 'pc'; // ou 'tv', a segunda tela
+    const dica = () => (fonte === 'tv' && tocando && !arrastando && !grande ? 'Toque: escolhe. Segure: opções. Deslize: rola. Ou use as teclas.' : !tocando ? 'Só vendo. Para mexer no computador, ligue Usar como mouse.' : arrastando ? 'Deslize o dedo para arrastar. Depois disso, o toque volta ao normal.' : grande ? 'Toque para clicar. Deslize para andar pela imagem.' : 'Toque: clique. Dois toques: duplo clique. Segure: botão direito. Deslize: rolar.');
     const contar = (texto) => { aviso.textContent = texto; };
-    const toque = (corpo) => pedir('/api/toque', corpo).then(() => { contar(dica()); return true; }, (err) => { contar(err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message); return false; });
+    const toque = (corpo) => pedir('/api/toque', fonte === 'tv' ? { ...corpo, de: 'tv' } : corpo).then(() => { contar(dica()); return true; }, (err) => { contar(err instanceof TypeError ? 'Perdi o contato com o computador.' : err.message); return false; });
     const botao = (nome, onclick) => el('button', { type: 'button', classe: 'contorno', texto: nome, onclick });
-    const mouse = botao('Usar como mouse', () => { tocando = !tocando; localStorage.setItem('tela-mouse', tocando ? 'sim' : 'nao'); marcar(); });
+    const mouse = botao('Usar como mouse', () => { tocando = !tocando; lembrar('tela-mouse', tocando ? 'sim' : 'nao'); marcar(); });
     const arrastar = botao('Arrastar', () => { arrastando = !arrastando; marcar(); });
     const ampliar = botao('Ampliar', () => { grande = !grande; marcar(); });
     const moldura = el('div', { classe: 'moldura' }, imagem);
@@ -518,7 +529,7 @@
       else $('gaveta').classList.toggle('girar', ligar);
       cheia.textContent = ligar ? 'Sair da tela cheia' : 'Tela cheia';
     }
-    window.sairDaTelaCheia = () => mudarCheia(false); // botão Voltar do Android
+    sairDaCheia = () => mudarCheia(false);
     $('gaveta').addEventListener('close', () => mudarCheia(false), { once: true });
 
     // Gestos na imagem. offsetX continua certo com a imagem ampliada ou girada
@@ -567,26 +578,48 @@
 
     const digitar = botao('Digitar no computador', async () => { if (texto.value && await toque({ texto: texto.value })) texto.value = ''; });
     escrever.append(digitar);
-    const teclas = el('div', { classe: 'teclas', role: 'group', ariaLabel: 'Teclas do computador' }, ...[['Enter', 'enter'], ['Apagar', 'apagar'], ['Esc', 'esc'], ['Tab', 'tab'], ['↑', 'cima'], ['↓', 'baixo'], ['←', 'esquerda'], ['→', 'direita']].map(([nome, tecla]) => botao(nome, () => toque({ tecla }))));
+    const telas = el('div', { classe: 'telas', role: 'group', ariaLabel: 'Qual tela mostrar' });
+    const abas = Object.entries({ pc: 'Computador', tv: 'TV' }).map(([id, nome]) => [id, botao(nome, () => trocar(id))]);
+    telas.append(...abas.map(([, b]) => b));
+    function trocar(id) {
+      fonte = id;
+      arrastando = false;
+      imagem.removeAttribute('src');
+      imagem.alt = id === 'tv' ? 'Tela da TV' : 'Tela do computador';
+      $('gaveta-titulo').textContent = imagem.alt;
+      digitar.textContent = id === 'tv' ? 'Digitar na TV' : 'Digitar no computador';
+      abas.forEach(([nome, b]) => b.setAttribute('aria-pressed', String(nome === id)));
+      teclas.hidden = id === 'tv';
+      teclasTv.hidden = id !== 'tv';
+      marcar();
+      aviso.classList.remove('erro');
+      contar('Carregando…');
+    }
+    const grupo = (nome, lista) => el('div', { classe: 'teclas', role: 'group', ariaLabel: nome }, ...lista.map(([rotulo, tecla]) => botao(rotulo, () => toque({ tecla }))));
+    const setas = [['↑', 'cima'], ['↓', 'baixo'], ['←', 'esquerda'], ['→', 'direita']];
+    const teclas = grupo('Teclas do computador', [['Enter', 'enter'], ['Apagar', 'apagar'], ['Esc', 'esc'], ['Tab', 'tab'], ...setas]);
+    const teclasTv = grupo('Controle da TV', [['Início', 'inicio'], ['Voltar', 'voltar'], ['OK', 'ok'], ['Pausar', 'pausar'], ...setas, ['Vol −', 'menos'], ['Vol +', 'mais'], ['Mudo', 'mudo'], ['Apagar', 'apagar']]);
     const barra = el('div', { classe: 'controles' }, falar, cheia, mouse, ampliar, arrastar);
-    abrirGaveta('Tela do computador', aviso, moldura, respostas, barra, teclas, escrever);
-    marcar();
-    contar('Carregando…');
+    abrirGaveta('Tela do computador', telas, aviso, moldura, escrever, respostas, barra, teclas, teclasTv);
+    trocar('pc');
     aoVivo = { mostrar: (m) => respostas.replaceChildren(montar(m)), botao: falar };
     const atualizar = async () => {
       if (!imagem.isConnected || !gaveta.open) { if (aoVivo?.botao === falar) aoVivo = null; URL.revokeObjectURL(imagem.src); return; }
       falar.textContent = $('falar').textContent;
       falar.disabled = $('falar').disabled;
+      const de = fonte;
       let espera = 120; // a imagem leva uns 100 ms para chegar: parece vídeo, sem acumular pedidos
       try {
-        const res = await fetch(`/api/tela${grande ? '?grande=1' : ''}`);
+        const res = await fetch(`/api/tela?${de === 'tv' ? 'de=tv' : grande ? 'grande=1' : ''}`);
         if (!res.ok) throw new Error((await res.json()).erro);
+        const nova = await res.blob();
+        if (de !== fonte) { setTimeout(atualizar, 0); return; } // trocou de tela enquanto esta chegava
         const antiga = imagem.src;
-        imagem.src = URL.createObjectURL(await res.blob());
+        imagem.src = URL.createObjectURL(nova);
         URL.revokeObjectURL(antiga);
         if (aviso.textContent === 'Carregando…' || aviso.classList.contains('erro')) aviso.textContent = dica();
         aviso.classList.remove('erro');
-      } catch (err) { aviso.classList.add('erro'); aviso.textContent = err instanceof TypeError ? 'Perdi o contato com o computador. Tentando de novo…' : err.message; espera = 2000; }
+      } catch (err) { if (de !== fonte) { setTimeout(atualizar, 0); return; } aviso.classList.add('erro'); aviso.textContent = err instanceof TypeError ? 'Perdi o contato com o computador. Tentando de novo…' : err.message; espera = de === 'tv' ? 5000 : 2000; }
       setTimeout(atualizar, espera);
     };
     atualizar();
@@ -624,6 +657,13 @@
   const gaveta = $('gaveta');
   const completa = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
   $('fechar').onclick = () => gaveta.close();
+  /** Botão Voltar do Android. @returns {boolean} true se havia algo para fechar */
+  window.voltar = () => {
+    if (gaveta.classList.contains('cheia')) sairDaCheia();
+    else if (gaveta.open) gaveta.close();
+    else return false;
+    return true;
+  };
   gaveta.onclick = (e) => { if (e.target === gaveta) gaveta.close(); }; // clique fora
   const esquecerEmail = () => {
     if (emailAberto) pedir('/api/email-fechado', {}).catch(() => {});

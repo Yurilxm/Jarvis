@@ -11,6 +11,12 @@ export const ROTAS = [
   ['ia', 'as configurações ficaram boas', 'essas configurações do jogo estão ruins'], ['config', 'abre as configurações do Jarvis'],
   ['conversa:whatsapp:mudar-agendada', 'muda a mensagem agendada para a Ana para amanhã às 9'],
   ['agenda:remarcar', 'passa a consulta de amanhã para segunda às 10', 'remarca a reunião de sexta para as 15 horas'],
+  // reais, 25/12 à tarde (as conversas inteiras estão em tests/conversa-com-contexto.test.js)
+  ['conversa:whatsapp:enviar', 'Manda oi lá para Marisa.', 'Você consegue mandar mensagem pra mim lá no telefone pra Marisa?', 'Eu quero que você mande um oi lá pra ela.', 'manda lá pra mim um tudo bem com você? eu tô aqui, pá', 'avisa a Marisa que eu já chego'],
+  ['conversa:whatsapp:aprender', 'a minha mãe, o contato é Marisa'],
+  ['celular:notificacoes', 'tem mensagem pendente no WhatsApp do meu telefone?', 'verifica as notificações do meu celular'],
+  ['celular:tempo-tela', 'Você consegue acessar as minhas configurações do meu telefone e aumentar o meu tempo de tela de inatividade?'],
+  ['celular:acender', 'desbloqueia o meu telefone'],
   ['celular:mensagem', 'prepara uma mensagem no WhatsApp do celular dizendo já chego'],
   ['copy-last', 'copia para mim'], ['tela:atalho', 'copia isso'],
   // reais, 25/12 de madrugada

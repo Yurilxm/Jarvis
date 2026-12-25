@@ -387,7 +387,8 @@ export class VoiceSession {
         continue;
       }
       if (pendingAction) {
-        const answer = parseConfirmation(heard.text, this.question);
+        let answer = parseConfirmation(heard.text, this.question);
+        if (answer !== true && deps.amends?.(heard.text, pendingAction)) answer = null; // "Não. Só o oi": corrige
         // Cortou a pergunta logo no começo: um "sim" ali pode ser para outra coisa
         if (answer === true && this.cutEarly) {
           pendingAction = await this._ask({ question: this.question, match: pendingAction }, { bargeIn: false });
@@ -407,7 +408,7 @@ export class VoiceSession {
         const reply = await deps.answerPanel?.(heard.text);
         if (reply) {
           emptyTurns = 0;
-          await this.say(reply.aceita ? "Certo. O resultado aparece no painel." : "Tudo bem, não fiz nada.");
+          await this.say(reply.corrigida ? "Corrigi. Veja a pergunta no painel e diga sim ou não." : reply.aceita ? "Certo. O resultado aparece no painel." : "Tudo bem, não fiz nada.");
           continue;
         }
         if (/^(sim )?pode (fazer|excluir|apagar|mandar|enviar)( sim)?$/.test(normalize(heard.text))) {
