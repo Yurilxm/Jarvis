@@ -20,7 +20,7 @@ if (!$ok) { Sair 'nao-abriu' }; $c::Wake();
 $b=$c::Wait(0,'^(Salvar|Save)$',-99999,8000); if (!$b) { $c::Reveal(); Sair 'sem-botao' }
 $campo=$c::All(4) | Where-Object { $c::Value($_) -eq $o.titulo } | Select-Object -First 1; if (!$campo) { $c::Reveal(); Sair 'outro-titulo' }
 if ($o.ensaio) { Sair 'ok' }
-[void]$c::Press($b); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 400; if ($c::Title() -notmatch $ed) { Sair 'ok' } }; $c::Reveal(); Sair 'nao-salvou'
+[void]$c::Press($b); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 400; if ($c::Title() -notmatch $ed) { Start-Sleep -Milliseconds 2000; Sair 'ok' } }; $c::Reveal(); Sair 'nao-salvou'
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
 const drive = async (request) => JSON.parse(await powershell(SAVE, { JARVIS_CONVERSA: JSON.stringify(request) }, 45000)).estado;
@@ -50,7 +50,7 @@ $a=@(); for ($i=0; $i -lt 20 -and !$a; $i++) { if ($i) { Start-Sleep -Millisecon
 if (!$a) { Sair 'nao-achou' }; if ($a.Count -gt 1) { $c::Reveal(); Sair 'repetido' }
 [void]$c::Press($a[0]); $x=$c::Wait(0,'^(Excluir evento|Delete event)$',-99999,8000); if (!$x) { $c::Reveal(); Sair 'sem-botao' }
 if ($o.ensaio) { Sair 'ok' }
-[void]$c::Press($x); for ($i=0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 400; if (!(Meus)) { Sair 'ok' } }; $c::Reveal(); Sair 'nao-apagou'
+[void]$c::Press($x); for ($i=0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 400; if (!(Meus)) { Start-Sleep -Milliseconds 2000; Sair 'ok' } }; $c::Reveal(); Sair 'nao-apagou'
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
 const erase = async (request) => JSON.parse(await powershell(ERASE, { JARVIS_CONVERSA: JSON.stringify(request) }, 45000)).estado;

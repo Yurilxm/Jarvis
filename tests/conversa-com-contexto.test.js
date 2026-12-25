@@ -191,3 +191,23 @@ describe('família', () => {
 describe('o que parece mensagem e não é', () => {
   test.each(['manda os e-mails para a lixeira', 'manda o commit para a main', 'fala a verdade', 'manda para a quarentena', 'fala mais alto', 'você não enviou não', 'não chegou nada lá', 'manda ver', 'diz a hora pra mim'])('%s', (said) => expect(chatRequest(said)).toBeNull());
 });
+
+test('mensagem longa é conferida até uma palavra inteira, senão pareceria não ter saído', async () => {
+  const { CODE } = await import('../src/pc/chat-window.js');
+  expect(CODE).toMatch(/w\.Length > 40\) \{[^}]*LastIndexOf\(' '\)/);
+});
+
+test('o atalho sem pesquisa só vale para conversa visível: fora da tela o clique não pega e abriria a pessoa errada', async () => {
+  const { driveChat } = await import('../src/pc/chat-window.js');
+  let script = '';
+  await driveChat('whatsapp', { op: 'enviar', nome: 'Ana', unico: true, texto: 'oi' }, { run: async (s) => { script = s; return '{"estado":"ok"}'; } });
+  const atalho = script.split('\n').find((l) => l.includes('$o.unico'));
+  expect(atalho).toContain('$_.r.t -ge $lista.r.t');
+  expect(atalho).toContain('$_.r.b -le $f.r.b');
+});
+
+test('a janela da agenda espera o Google salvar e não fica presa em "Sair do site?"', async () => {
+  const { CODE } = await import('../src/pc/chat-window.js');
+  expect(CODE).toMatch(/static void Shut\(\)[\s\S]*IsWindow\(mine\)\) return[\s\S]*GetWindow\(h, 4\) == mine/);
+  expect(CODE.slice(CODE.indexOf('public static void Done()'))).toMatch(/Shut\(\); mine = IntPtr\.Zero/);
+});

@@ -106,11 +106,22 @@ public static class C {
   /** O navegador não desenha página coberta ou fora da tela. Esta fica por cima, mas transparente, e o mouse passa por ela. */
   static void Ghost(IntPtr h) { style = GetWindowLong(h, -20); SetWindowLong(h, -20, style | 0x80000 | 0x20 | 0x8000000); SetLayeredWindowAttributes(h, 0, 1, 2); SetWindowPos(h, new IntPtr(-1), 0, 0, 1200, 900, 0x10); }
   static void Solid(IntPtr h) { SetWindowLong(h, -20, style); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13); }
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  /** Fecha a janela que abrimos. Se a página ainda está salvando, o navegador pergunta "Sair do site?": responde Cancelar, espera e tenta de novo. */
+  static void Shut() {
+    for (int n = 0; n < 6; n++) {
+      PostMessage(mine, 0x10, IntPtr.Zero, IntPtr.Zero); var ask = IntPtr.Zero;
+      for (int i = 0; i < 24 && ask == IntPtr.Zero; i++) { Thread.Sleep(50); if (!IsWindow(mine)) return; foreach (var h in Pages()) if (IsWindowVisible(h) && GetWindow(h, 4) == mine) ask = h; }
+      if (ask != IntPtr.Zero) { PostMessage(ask, 0x10, IntPtr.Zero, IntPtr.Zero); Thread.Sleep(1500); }
+    }
+    ShowWindow(mine, 7); // não fechou: melhor à vista, minimizada, do que escondida para sempre
+  }
   /** Deixa tudo como estava. */
   public static void Done() {
     if (input != IntPtr.Zero && GetForegroundWindow() != win) PostMessage(input, 8, IntPtr.Zero, IntPtr.Zero);
     if (moved) { saved.show = hid ? 0 : 7; SetWindowPlacement(win, ref saved); if (hid) ShowWindow(win, 0); moved = hid = false; }
-    if (mine != IntPtr.Zero) { ShowWindow(mine, 0); Solid(mine); SetWindowPos(mine, IntPtr.Zero, mineAt.l, mineAt.t, mineAt.r - mineAt.l, mineAt.b - mineAt.t, 0x14); PostMessage(mine, 0x10, IntPtr.Zero, IntPtr.Zero); mine = IntPtr.Zero; }
+    if (mine != IntPtr.Zero) { ShowWindow(mine, 0); Solid(mine); SetWindowPos(mine, IntPtr.Zero, mineAt.l, mineAt.t, mineAt.r - mineAt.l, mineAt.b - mineAt.t, 0x14); Shut(); mine = IntPtr.Zero; }
   }
   /** Mostra a janela que era só nossa, para a pessoa terminar o que não deu. */
   public static void Reveal() { if (mine != IntPtr.Zero) { Solid(mine); SetWindowPos(mine, IntPtr.Zero, 80, 60, 1200, 850, 0x10); } mine = IntPtr.Zero; }
@@ -234,7 +245,7 @@ public static class C {
   }
   /** A última mensagem da conversa, como aparece na lista, é esta? 1 sim, 0 não, -1 não deu para ver. */
   public static int Seen(string nome, string texto) {
-    var w = Words(texto); if (w.Length > 40) w = w.Substring(0, 40).Trim(); if (w.Length == 0) return -1; int found = -1;
+    var w = Words(texto); if (w.Length > 40) { w = w.Substring(0, 40); int sp = w.LastIndexOf(' '); if (sp > 0) w = w.Substring(0, sp); } if (w.Length == 0) return -1; int found = -1;
     foreach (var j in Chats()) { if (j.nome != nome) continue; object v; try { j.e.GetProp(30005, out v); } catch { continue; }
       var s = Words(Regex.Replace((v as string) ?? "", "[\\u200e\\u200f\\u202a-\\u202e\\\\s]+", " ")); int at = s.IndexOf(nome); if (at >= 0) s = s.Substring(at + nome.Length); found = Regex.IsMatch(s, "(^|\\\\W)" + Regex.Escape(w) + "($|\\\\W)") ? 1 : 0; if (found == 1) return 1; }
     return found;
@@ -285,7 +296,7 @@ if ($o.op -eq 'buscar') {
   Limpa; Sair 'ok' @{ nomes=@($nomes | Select-Object -Unique -First 80); repetidos=@($dois | Select-Object -Unique) }
 }
 $alvo=@(); $campo=$null; $digitou=$false;
-if ($aberta -ceq $o.nome) { $campo=Campo } elseif ($o.unico) { $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }) }
+if ($aberta -ceq $o.nome) { $campo=Campo } elseif ($o.unico -and ($f=Campo)) { $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.t -ge $lista.r.t -and $_.r.b -le $f.r.b }) } # fora da parte visível, o clique não pega: pesquisa
 if (!$campo) {
 if ($alvo.Count -ne 1) { $digitou=$true; if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300 }
 for ($i=0; $i -lt 6 -and $alvo.Count -ne 1; $i++) { if ($i) { Start-Sleep -Milliseconds 400 }; $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }) }; if (!$alvo) { Limpa; Sair 'sumiu' }
