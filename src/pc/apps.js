@@ -145,7 +145,7 @@ export const closeApp = async (name, { run = powershell } = {}) => (name.trim().
 /** Os programas com janela aberta. O painel, a área de trabalho e o terminal ficam de fora: no terminal pode haver algo rodando. */
 const TERMINAL = '^(WindowsTerminal|conhost|powershell|pwsh|cmd|OpenConsole)$';
 export async function openWindows({ run = powershell } = {}) {
-  const out = await run(`${WINDOW_LIST}ConvertTo-Json -Compress @($janelas | Where-Object { !$_.painel -and $_.p -notmatch '${TERMINAL}' -and !($_.p -match '^(TextInputHost|SystemSettings)$' -and !$_.t) } | ForEach-Object { $nome=$_.d; if ($_.p -eq 'ApplicationFrameHost' -or !$nome) { $nome=$_.t }; if ($_.p -eq 'explorer') { $nome='Explorador de Arquivos' }; @{ h="$($_.h)"; nome=$nome; p=$_.p; t=$_.t } })`);
+  const out = await run(`${WINDOW_LIST}ConvertTo-Json -Compress @($janelas | Where-Object { !$_.painel -and $_.p -notmatch '${TERMINAL}' -and !($_.p -match '^(TextInputHost|SystemSettings)$' -and !$_.t) } | ForEach-Object { $nome=$_.d; if ($_.p -eq 'ApplicationFrameHost' -or !$nome) { $nome=$_.t }; if ($_.p -eq 'explorer') { $nome='Explorador de Arquivos' }; $nome=$nome -replace '\\.Root$',''; @{ h="$($_.h)"; nome=$nome; p=$_.p; t=$_.t } })`);
   const list = JSON.parse(out || '[]');
   return Array.isArray(list) ? list : [list];
 }
