@@ -16,7 +16,7 @@ const items = [mail(1, 'scanner', 20), mail(2, 'Chess-coach', 10)];
 const base = (over = {}) => ({
   execute: true, hasTerminal: false, projects: [{ name: 'Chess-coach', path: 'c' }, { name: 'scanner', path: 's' }, { name: 'Nick_site', path: 'n' }],
   speak: async (t) => { spoken.push(t); }, show: async () => true, focus: async () => null, interpret: jest.fn(async () => null),
-  mail: { load: () => items, installed: () => 'ativa', failure: async (f) => ({ registro: f.repo }), localProject: async (f, ps) => ps.find((p) => p.name === f.repo) }, ...over,
+  mail: { load: () => items, body: () => null, installed: () => 'ativa', failure: async (f) => ({ registro: f.repo }), localProject: async (f, ps) => ps.find((p) => p.name === f.repo) }, ...over,
 });
 const pc = () => ({ windows: true, listApps: async () => [{ nome: 'Steam', appId: 's' }, { nome: 'VALORANT', arquivo: 'v.lnk' }], launchApp: jest.fn(async () => true), openFolder: jest.fn(async () => true), openUrl: jest.fn(async () => true), power: jest.fn(async () => true), closeApp: jest.fn(async () => 1), mediaKey: jest.fn(), volume: jest.fn(async () => ({ antes: 1, agora: 2, mudo: false })), lockScreen: jest.fn(async () => true), showDesktop: jest.fn() });
 beforeEach(() => { spoken = []; forgetMail(); forgetWeb(); jest.spyOn(console, 'log').mockImplementation(() => {}); });
