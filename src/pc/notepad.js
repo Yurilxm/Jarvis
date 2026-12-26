@@ -1,7 +1,7 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { powershell } from './apps.js';
 import { TYPE_CODE } from './dictation.js';
-import { rememberOpen } from './requests.js';
+import { lastOpened, rememberOpen } from './requests.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /** "Abre uma nova aba no bloco de notas e escreve tal coisa". O texto não vai à IA, a log nem à área de transferência. */
@@ -11,10 +11,22 @@ const WRITE = '(?:escrev(?:e|a|er|endo)|anot(?:a|e|ar)|digit(?:a|e|ar)|coloc(?:a
 const PLACE = '(?:l[áa] |a[íi] |ali )?(?:n[oa]|dentro d[oa])s? (?:meu )?(?:blocos? de notas?|notepad)';
 const MAX = 4000;
 
+const HERE = '(?:l[áa] )?(?:ness[ea]|nest[ea]|naquel[ea]|n[oa]) (?:(?:mesma|outra|nova) )?(?:aba|guia|nota|bloco)(?: nova)?|nel[ea]';
+/** Com o Bloco de Notas aberto há pouco: "abre uma nova aba" e "escreve pra mim nessa nova aba. Teste". */
+function follow(said, t) {
+  if (/\b(nao|navegador|chrome|brave|google|site|terminal|celular|telefone|projeto)\b/.test(t)) return null;
+  const own = said.match(new RegExp(`(?<!\\p{L})${WRITE}(?!\\p{L})(?:\\s+(?:para|pra) mim)?,?\\s+(?:${HERE})(?!\\p{L})\\s*[.,:;]*\\s+(.+)$`, 'isu'))?.[1]
+    ?? said.match(new RegExp(`^${WRITE}(?!\\p{L})(?:\\s+(?:para|pra) mim)?\\s*[:,]?\\s+(.+?)\\s+(?:${HERE})[.!]?$`, 'isu'))?.[1];
+  const nova = /\b(?:abr|cri)\w*\b.*/.test(t) && TAB.test(t);
+  if (own) return { acao: 'escrever', nova, texto: own.trim().slice(0, MAX).replace(/^./u, (c) => c.toUpperCase()) };
+  return nova && /^(?:agora |entao |ai )*(?:abr|cri)\w*/.test(t) ? { acao: 'aba', nova } : null;
+}
+
 /** @returns {{ acao: 'escrever'|'aba', nova: boolean, texto?: string }|null} */
 export function notepadRequest(text) {
   const said = stripWakeWord(String(text)).trim();
   const t = normalize(said).replace(/[.,!?;:"“”]+/g, ' ').replace(/\s+/g, ' ');
+  if (!PAD.test(t) && PAD.test(normalize(lastOpened() ?? ''))) return follow(said, t);
   if (!PAD.test(t) || /\b(nao|como|por ?que|fech\w+|celular|telefone)\b/.test(t.split(/\b(?:escrev|anot|digit)\w*/)[0])) return null;
   const nova = TAB.test(t);
   const quoted = said.match(/["“]([^"“”]{1,4000})["”]/u)?.[1];

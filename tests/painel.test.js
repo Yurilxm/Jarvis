@@ -52,12 +52,16 @@ const auth = (extra = {}) => ({ cookie: ctx.cookie, ...extra });
 const post = (route, body, headers = {}) => call(route, { method: 'POST', body, headers: auth({ origin: ctx.base, ...headers }) });
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+test('o comando do painel carrega inteiro', async () => {
+  expect(Object.keys(await import('../src/commands/painel.js')).length).toBeGreaterThan(0);
+});
+
 test('todo cartão da página tem dados registrados no comando e lugar no HTML', () => {
   const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf-8');
   const page = read('painel/web/app.js');
   const names = [...page.matchAll(/dados: '(\w+)'/g)].map((m) => m[1]);
-  expect(names).toEqual(expect.arrayContaining(['email', 'jira', 'hoje', 'projetos']));
-  for (const name of names) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: cached\\(`));
+  expect(names).toEqual(expect.arrayContaining(['email', 'mensagens', 'hoje']));
+  for (const name of [...names, 'jira', 'projetos']) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: cached\\(`));
   for (const [, side] of page.matchAll(/lado: '(\w+)'/g)) expect(read('painel/web/index.html')).toContain(`id="${side}"`);
   // a CSP bloquearia
   expect(read('painel/web/index.html')).not.toMatch(/ style=| on\w+=/);

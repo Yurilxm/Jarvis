@@ -16,11 +16,21 @@ import { soundKey } from '../workspace/mention.js';
 const TTL_MS = 10 * 60 * 1000;
 const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'];
 
+/** O Windows recusa linha de comando com mais de 32 mil letras: script comprido vai em pedaços, por variável de ambiente. */
+const LONG = 24000;
+export function packScript(script) {
+  if (script.length <= LONG) return { command: script, parts: {} };
+  const parts = {};
+  for (let i = 0; i * LONG < script.length; i++) parts[`JARVIS_SCRIPT_${i}`] = script.slice(i * LONG, (i + 1) * LONG);
+  return { command: `$partes=${Object.keys(parts).map((k) => `$env:${k}`).join('+')}; . ([scriptblock]::Create($partes))`, parts };
+}
+
 /** Roda um script fixo. Dado de fora entra só por variável de ambiente. */
 export function powershell(script, env = {}, timeout = 20000) {
   if (handsOff()) return Promise.reject(new Error('Desligado nos testes.'));
+  const { command, parts } = packScript(script);
   return new Promise((resolve, reject) => {
-    execFile('powershell.exe', [...PS, `[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ErrorActionPreference='Stop';${script}`], { windowsHide: true, timeout, encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } },
+    execFile('powershell.exe', [...PS, `[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ErrorActionPreference='Stop';${command}`], { windowsHide: true, timeout, encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env, ...parts } },
       (err, stdout) => (err ? reject(new Error('O Windows não respondeu a esse pedido.')) : resolve(stdout.trim())));
   });
 }

@@ -28,9 +28,11 @@ function join(before, after, strict) {
   return [...old.slice(0, -1), ...now].join(' ');
 }
 
+/** "Nessa aba. É... teste": o "é..." de quem está pensando não faz parte do texto. */
+const THINKING = /(^|[.!?,;:]\s+|\s)(?:[ée]+h?|a+h+|ã+h*|h[ãa]+n?|h?u+[hm]+|tipo)\s*(?:\.{2,}|…)[\s,.]*/giu;
 /** @param {string} text @returns {string} */
 export function settle(text) {
-  let said = String(text ?? '');
+  let said = String(text ?? '').replace(THINKING, '$1');
   if (/["“”]/.test(said)) return said;
   for (let i = 0; i < 3; i++) {
     const strong = said.match(MARK);

@@ -1,11 +1,12 @@
 import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { lookAtScreen, placeWindow } from '../pc/presence.js';
 import { normalize } from './intentMatcher.js';
 import { rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { browserTabs, listApps, launchApp, lookAtScreen, placeWindow, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -113,7 +114,16 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   // Antes da lista: "navegador" é o preferido, não o primeiro com esse nome
   if (/^(navegador|internet)( (padrao|preferido))?$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say('Abri o navegador.');
   const found = findApp(r.alvo, await d.listApps());
-  if (found.length === 1) return (await d.launchApp(found[0])) ? say(`Abrindo ${found[0].nome}.`) : say(`Não consegui abrir ${found[0].nome}.`, 'error');
+  if (found.length === 1) {
+    const screen = await d.lookAtScreen();
+    if (await d.launchApp(found[0])) {
+      const placed = d.placeWindow(found[0].nome, screen); // enquanto abre, já responde
+      const result = await say(screen?.ocupada ? `Abri o ${found[0].nome} atrás, para não atrapalhar. Para ver, diga: coloca na minha tela.` : `Abrindo ${found[0].nome}.`);
+      await placed;
+      return result;
+    }
+  }
+  if (found.length === 1) return say(`Não consegui abrir ${found[0].nome}.`, 'error');
   if (found.length > 1) return say(`Achei mais de um: ${found.slice(0, 4).map((a) => a.nome).join(', ')}. Qual deles?`);
   // O Windows nem sempre lista o navegador, mesmo instalado
   const navegador = r.alvo.match(/^(?:google |microsoft )?(chrome|brave|edge|opera|firefox)(?: gx)?$/)?.[1];

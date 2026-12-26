@@ -18,6 +18,7 @@ import { listCommands, resolveCommand } from '../painel/commands.js';
 import { codeStamp } from '../painel/version.js';
 import { addText } from '../workspace/personal-context.js';
 import { listWorkspace } from '../workspace/projects.js';
+import { createMessagesCard } from '../painel/messages.js';
 import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { openTogether } from '../painel/together.js';
@@ -170,7 +171,8 @@ export async function runPainel(args) {
   const pointer = process.platform === 'win32' ? createPointer() : null;
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
   const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
-  const cards = { email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
+  const inbox = createMessagesCard({ toPhone: (order) => server.toPhone(order) });
+  const cards = { mensagens: cached(inbox, 20000), email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),
@@ -299,6 +301,7 @@ export async function runPainel(args) {
   clearInterval(mailTimer);
   awake.stop();
   pointer?.stop();
+  inbox.stop();
   stopHearing();
   stopNeural();
   clearPanelLink();

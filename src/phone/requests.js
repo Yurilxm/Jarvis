@@ -1,6 +1,6 @@
 import { editDistance, normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { listDevices, showApp } from './adb.js';
-import { nickOf } from '../pc/contacts.js';
+import { nickOf, senderOf } from '../pc/contacts.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 import { about, fromPerson, parseNotifications, sayNotifications } from './notifications.js';
@@ -48,16 +48,13 @@ function settingsRequest(t, phoneSaid) {
   if (before && /\b(ness[ea]|dess[ea]|nest[ea]|dest[ea]|naquel[ea]|ai|la|nisso|disso|isso)\b/.test(about)) { const same = before.acao === 'ajustes' ? before.alvo : FROM_ACTION[before.acao]; if (same) return { acao: 'ajustes', alvo: same }; }
   return /\b(configurac\w+|ajustes)\b/.test(about) && !phoneSaid ? { acao: 'abrir', alvo: 'configuracoes' } : null;
 }
-const SENDER = "(?:meu |minha )?(\\p{Lu}[\\p{L}'-]+(?:\\s+\\p{Lu}[\\p{L}'-]+)?|pai|m[ãa]e|irm[ãa]o?|v[óô]|av[óô]|ti[oa]|prim[oa]|espos[oa]|marido|namorad[oa]|chefe)(?!\\p{L})";
-const MESSAGE_OF = [new RegExp(`(?:mensage(?:m|ns)|recados?)\\s+(?:que\\s+)?(?:d?[eoa]s?\\s+)${SENDER}`, 'u'), new RegExp(`(?<!\\p{L})(?:o|a|meu|minha)\\s+${SENDER}\\s+(?:(?:ele|ela)\\s+)?(?:acabou de )?(?:me )?(?:mand|envi|deix)(?:ou|ar)`, 'iu')];
-/** "Visualiza a mensagem do meu pai", "meu pai mandou mensagem, só quero ver". @returns {string|null} de quem */
+/** "Lê a mensagem do meu pai", "meu pai mandou mensagem, só quero ver". "Visualiza" é outra coisa: entrar na conversa. @returns {string|null} de quem */
 function messageFrom(text) {
   const said = stripWakeWord(String(text)).trim();
   const t = normalize(said);
-  if (!/\b(mensage(m|ns)|recados?)\b/.test(t) || !/\b([vt]i[sz]ualiz\w*|le|ler|leia|lendo|ve|ver|veja|olha|mostr\w*|abr[aei]\w*|o que .*mandou)\b/.test(t)) return null;
+  if (!(/\b(mensage(m|ns)|recados?)\b/.test(t) || (/\b(whats\w*|zap)\b/.test(t) && /\bo que\b.*\b(mandou|escreveu)\b/.test(t))) || !/\b(le|ler|leia|lendo|ve|ver|veja|olha|mostr\w*|abr[aei]\w*|o que .*mandou)\b/.test(t)) return null;
   if (/\b(e ?mails?|discord|commit\w*|computador|pc|agendad\w*|manda|mande|mandar|envia|envie|enviar|escreve|diz|dizendo|falando|audio)\b/.test(t)) return null;
-  const who = MESSAGE_OF.map((re) => said.match(re)?.[1]).find(Boolean);
-  return who && !/^(whats\w*|discord|jarvis|google|github|telegram|instagram)$/.test(normalize(who)) ? who : null;
+  return senderOf(said);
 }
 const AMOUNT = { um: 1, dois: 2, tres: 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, meia: 30 };
 /** "Dez minutos", "30 segundos", "meia hora" → segundos. */

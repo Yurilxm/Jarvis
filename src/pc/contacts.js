@@ -24,6 +24,22 @@ export function rememberNick(nick, name) {
   fs.writeFileSync(file(), JSON.stringify({ ...read(), [key(nick)]: name }), { encoding: 'utf-8', mode: 0o600 });
 }
 
+const KIND = '(?:parceir[oa]|amig[oa]|colega|camarada|conhecid[oa]|vizinh[oa]|cliente|contato|pessoa|cara|rapaz|mo[çc][oa]|menin[oa]|brother)';
+const SOMEONE = new RegExp(`(?<!\\p{L})(?:(?:o|a|um|uma|meu|minha|ess[ea]|aquel[ea])\\s+)*${KIND}(?:\\s+(?:meu|minha|nosso|nossa))?(,?\\s+(?:que\\s+)?(?:se\\s+)?(?:chamad[oa]|chama)|\\s+de nome|\\s+com o nome(?: de)?|,?\\s+(?:o|a))?\\s+(?=\\p{L})`, 'giu');
+/** "Um parceiro meu chamado Bruno" é só "Bruno". O que já é recado fica como foi dito. */
+export const plainPerson = (text) => String(text).replace(SOMEONE, (all, link, at, whole) => {
+  if (/(?<!\p{L})(?:dizendo|falando|avisando|perguntando|escrito|que)(?!\p{L})|[:"“]|(?:para|pra|pro)\s+(?:(?:a|o|minha|meu)\s+)?\p{L}+\s/iu.test(whole.slice(0, at))) return all;
+  return /\p{Lu}/u.test(whole[at + all.length]) || /chama|nome/i.test(link ?? '') ? '' : all;
+});
+const SENDER = "(?:meu |minha )?(\\p{Lu}[\\p{L}'-]+(?:\\s+\\p{Lu}[\\p{L}'-]+)?|pai|m[ãa]e|irm[ãa]o?|v[óô]|av[óô]|ti[oa]|prim[oa]|espos[oa]|marido|namorad[oa]|chefe)(?!\\p{L})";
+const MESSAGE_OF = [new RegExp(`(?:mensage(?:m|ns)|recados?|conversa)\\s+(?:que\\s+)?(?:(?:d?[eoa]s?|com)\\s+)(?:[oa]\\s+)?${SENDER}`, 'u'), new RegExp(`(?<!\\p{L})(?:o|a|meu|minha)\\s+${SENDER}\\s+(?:(?:ele|ela)\\s+)?(?:acabou de )?(?:me )?(?:mand|envi|deix)(?:ou|ar)`, 'iu')];
+/** De quem é a mensagem: "a mensagem do meu pai", "minha mãe mandou mensagem". @returns {string|null} */
+export function senderOf(text) {
+  const said = plainPerson(text);
+  const who = MESSAGE_OF.map((p) => said.match(p)?.[1]).find(Boolean)?.replace(/\s+(?:me|n[ãa]o|acabou|j[áa])$/iu, '');
+  return who && !/^(whats\w*|discord|jarvis|google|github|telegram|instagram)$/.test(normalize(who)) ? who : null;
+}
+
 /** "Ivo, Y V O": o que foi soletrado é a grafia certa. */
 const LETTER = { l: 'l', ele: 'l', n: 'n', ene: 'n', t: 't', te: 't', s: 's', esse: 's', r: 'r', erre: 'r', m: 'm', eme: 'm', p: 'p', pe: 'p', f: 'f', efe: 'f', c: 'c', ce: 'c', b: 'b', be: 'b', d: 'd', de: 'd', a: 'a', e: 'e', i: 'i', o: 'o', z: 'z' };
 const SWAP = { y: /i/i, ph: /f/i, k: /c|qu/i, w: /v/i, th: /t(?!h)/i, z: /s/i };

@@ -8,7 +8,7 @@ const SITES = {
   twitch: 'https://www.twitch.tv', twitter: 'https://x.com', linkedin: 'https://www.linkedin.com', chatgpt: 'https://chatgpt.com', yahoo: 'https://mail.yahoo.com', drive: 'https://drive.google.com', 'google drive': 'https://drive.google.com', 'whatsapp web': 'https://web.whatsapp.com',
 };
 const COMPUTER = '(?:o |a |meu |esse |este |do |da )*(?:computador|pc|maquina|windows|tela do (?:computador|pc))';
-const TAIL = /\s*\b(por favor|(ai )?(para|pra) (mim|eu (ver|usar|jogar))|agora|ai|aqui|no (meu )?(computador|pc)|no windows|entendeu|ta)\s*$/;
+const TAIL = /\s*\b(por favor|(ai )?(para|pra) (mim|eu (ver|usar|jogar))|agora|ai|aqui|no (meu )?(computador|pc)|no windows|entendeu|ta|me)\s*$/;
 /** Isto é do Jarvis, do git ou do e-mail, não um programa. */
 const NOT_APP = /\b(emails?|branch(es)?|commits?|prs?|pull|tasks?|tarefas?|issues?|jira|readme|comandos?|resumo|relatorio|painel|agente|quarentena|contexto|servidor|projetos?|janela|tela|sessao|escuta|microfone|isso|ele|ela|esse|essa|extensao|site)\b/;
 

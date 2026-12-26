@@ -998,6 +998,28 @@
     [p.branch ?? 'não consegui ler', ...(p.alteracoes ? [plural(p.alteracoes, 'arquivo alterado', 'arquivos alterados')] : []), quando(p.ultimoCommit)].join(' · '),
     `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p.nome))))];
 
+  const horario = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const PROGRAMAS = { whatsapp: 'WhatsApp', discord: 'Discord' };
+  /** Quantas em cada programa e quem escreveu. Tocar em uma pessoa abre a conversa com ela. */
+  const mensagens = (d) => [
+    el('ul', { classe: 'partes duas' }, ...Object.entries(PROGRAMAS).map(([id, nome]) => el('li', {}, el('button', { type: 'button', ariaLabel: `Abrir o ${nome}`, onclick: () => enviar(`abre o ${nome}`) },
+      el('b', { texto: d[id] === null ? '–' : numero.format(d[id]) }), el('span', { texto: d[id] === null ? `${nome} fechado` : nome }))))),
+    ...(d.pessoas.length ? [el('ul', {}, ...d.pessoas.map((q) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => enviar(`abre a conversa com ${q.de} no ${PROGRAMAS[q.app]}`) },
+      icone(q.app, PROGRAMAS[q.app]), el('span', { classe: 'remetente' }, el('b', { texto: q.de }), el('time', { texto: q.em ? horario.format(q.em) : '' })), el('span', { texto: PROGRAMAS[q.app] })))))]
+      : [el('p', { classe: 'nota', texto: d.celular ? 'Nenhuma mensagem nas notificações do celular.' : 'Com o celular conectado, aparece aqui quem escreveu.' })]),
+  ];
+
+  /** O que se olha de vez em quando fica a um toque, na gaveta. */
+  const NA_GAVETA = [['Projetos', 'projetos', projetos], ['Minhas tarefas', 'jira', tarefas]];
+  async function abrirLista([titulo, dados, desenhar], forcar = false) {
+    const meu = ++pedidoAtual;
+    abrirGaveta(titulo, el('p', { classe: 'nota', texto: 'Carregando…' }));
+    let corpo;
+    try { corpo = desenhar(await pedir(`/api/cartao/${dados}${forcar ? '?forcar=1' : ''}`)); } catch (err) { corpo = [el('p', { classe: 'aviso', texto: err instanceof TypeError ? 'Sem conexão com o painel.' : err.message })]; }
+    if (meu === pedidoAtual) abrirGaveta(titulo, el('button', { type: 'button', classe: 'contorno atualizar-lista', texto: 'Atualizar', onclick: () => abrirLista([titulo, dados, desenhar], true) }), ...corpo);
+  }
+  const listas = () => [el('div', { classe: 'listas' }, ...NA_GAVETA.map((l) => el('button', { type: 'button', classe: 'contorno', texto: l[0], onclick: () => abrirLista(l) })))];
+
   // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
   const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['README', 'mostra o readme'], ['Meus projetos', 'meus projetos'], ['Abrir agente', 'abre o agente'], ['Limpar conversa', 'limpa a conversa']];
   $('atalhos').append(...ATALHOS.map(([rotulo, frase]) => el('button', { type: 'button', classe: 'contorno', texto: rotulo, onclick: () => enviar(frase) })));
@@ -1065,9 +1087,9 @@
   const MODULOS = [
     { id: 'email', titulo: 'E-mail', lado: 'esquerda', dados: 'email', desenhar: resumoEmail, tamanho: 'fixa' },
     { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: listaEmails },
-    { id: 'jira', titulo: 'Minhas tarefas', lado: 'direita', dados: 'jira', desenhar: tarefas },
+    { id: 'mensagens', titulo: 'Mensagens', lado: 'direita', dados: 'mensagens', desenhar: mensagens },
     { id: 'hoje', titulo: 'Hoje', lado: 'direita', dados: 'hoje', desenhar: hoje },
-    { id: 'projetos', titulo: 'Projetos', lado: 'direita', dados: 'projetos', desenhar: projetos },
+    { id: 'listas', titulo: 'Trabalho', lado: 'direita', desenhar: listas, tamanho: 'fixa' },
   ];
 
   async function carregar(dados, forcar = false) {
@@ -1101,4 +1123,5 @@
   }
   fontes.forEach((d) => carregar(d));
   setInterval(() => { if (!document.hidden) fontes.forEach((d) => carregar(d)); }, 120000);
+  setInterval(() => { if (!document.hidden) carregar('mensagens'); }, 30000);
 }

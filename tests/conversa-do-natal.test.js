@@ -128,7 +128,11 @@ describe('mensagens e notificações', () => {
     rememberNick('pai', 'Carlos');
     expect(sayNotifications(N)).toBe('Duas mensagens no WhatsApp, de Bruno Lima e do seu pai. Google: Sol amanhã. YouTube: Canal Tal. E mais um aviso.');
   });
-  test.each(['O meu pai mandou mensagem, eu só quero que você visualize a mensagem, não precisa responder nada.', 'Visualiza a mensagem do meu pai lá no WhatsApp.', 'Vizualiza a mensagem do meu pai'])('%s', (s) => expect(phoneRequest(s)).toEqual({ acao: 'notificacoes', alvo: 'whatsapp', de: 'pai' }));
+  test.each(['O meu pai mandou mensagem, eu só quero que você visualize a mensagem, não precisa responder nada.', 'Visualiza a mensagem do meu pai lá no WhatsApp.', 'Vizualiza a mensagem do meu pai'])('%s', (s) => {
+    expect(phoneRequest(s)).toBeNull();
+    expect(chatRequest(s)).toMatchObject({ acao: 'ver', app: 'whatsapp', nome: 'pai' });
+  });
+  test.each(['Lê a mensagem do meu pai', 'mostra a mensagem do meu pai', 'o que o meu pai me mandou no WhatsApp?'])('%s é o texto da notificação', (s) => expect(phoneRequest(s)).toEqual({ acao: 'notificacoes', alvo: 'whatsapp', de: 'pai' }));
   test.each(['manda mensagem pro meu pai dizendo oi', 'mostra as mensagens do projeto', 'lê o e-mail do Bruno'])('%s não é notificação', (s) => expect(phoneRequest(s)).toBeNull());
   test('mostra só a dele, com o texto', async () => {
     rememberNick('pai', 'Carlos');
@@ -142,14 +146,16 @@ describe('mensagens e notificações', () => {
 
 describe('e-mail de que se está falando', () => {
   const items = [{ uid: 1, from: 'x@microsoft.com', fromName: 'Microsoft', subject: 'Your subscription', date: new Date(2026, 11, 25) }, { uid: 2, from: 'a@feira.com', fromName: 'Feira', subject: 'Vamos falar de prêmios', date: new Date(2026, 4, 30) }];
-  test('"traduz" não traduz, mas guarda qual é, e "lê o e-mail" lê o mesmo', async () => {
+  test('"traduz" traduz, guarda qual é, e "lê o e-mail" lê o mesmo', async () => {
     const said = [];
-    const opts = { speak: async (t) => { said.push(t); }, show: async () => true, focus: async () => null, mail: { load: () => items, body: (uid) => `texto ${uid}` } };
+    const opts = { speak: async (t) => { said.push(t); }, show: async () => true, focus: async () => null, onOutput: jest.fn(), mail: { load: () => items, body: (uid) => `texto ${uid}`, translate: async (t) => `traduzido ${t}` } };
     await mailAction(mailRequest('Tá vendo o último e-mail aí que eu recebi da Microsoft? Ele tá em inglês. Traduz ele pra mim, por favor.'), opts);
     expect(mailTopic()?.uid).toBe(1);
-    expect(said[0]).toMatch(/Microsoft.*Não traduzi/);
+    expect(said[0]).toMatch(/Microsoft.*Vou traduzir/);
+    expect(said[1]).toBe('traduzido texto 1');
+    expect(opts.onOutput).toHaveBeenCalledWith('Tradução do e-mail', ['traduzido texto 1']);
     await mailAction(mailRequest('Então, você consegue ler o e-mail pra mim e me falar o que que é?', { recent: true }), opts);
-    expect(said[1]).toMatch(/texto 1/);
+    expect(said[2]).toMatch(/texto 1/);
     expect(searchMail(items, { palavras: ['microsoft'] })).toHaveLength(1);
   });
 });

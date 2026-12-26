@@ -64,7 +64,7 @@ test('último e-mail e tradução têm resposta própria, sem passar pela IA', a
   await handleText('Você consegue ver qual é meu último e-mail aí?', opts);
   expect(spoken[0]).toMatch(/mais recente não lido é: .*scanner/);
   await handleText('Perfeito. Você achou ele. Você consegue traduzir ele pra mim porque ele tá em inglês?', opts);
-  expect(spoken[1]).toMatch(/não sai deste computador/);
+  expect(spoken[1]).toMatch(/O texto não foi baixado/); // pediu a tradução: aqui não há texto para traduzir
   expect(opts.interpret).not.toHaveBeenCalled();
   expect(parseAssistantReply(JSON.stringify({ tipo: 'resposta', texto: 'Não, sou um modelo de linguagem e não tenho acesso direto aos seus e-mails.' }))).toEqual({ answer: NOT_LINKED });
 });

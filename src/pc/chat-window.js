@@ -1,4 +1,5 @@
 import { powershell } from './apps.js';
+import { PANEL_TITLE } from './window-list.js';
 
 /**
  * Mexe nas janelas do WhatsApp e do Discord como a pessoa faria. Buscar e enviar
@@ -227,16 +228,22 @@ public static class C {
   }
   [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int s);
   /** Jogo, vídeo ou apresentação em tela cheia. */
-  public static bool Busy() { int s; return SHQueryUserNotificationState(out s) == 0 && s >= 2 && s <= 4; }
+  public static bool Busy() { int s; var t = new StringBuilder(300); GetWindowText(GetForegroundWindow(), t, 300); return t.ToString() != "${PANEL_TITLE}" && SHQueryUserNotificationState(out s) == 0 && s >= 2 && s <= 4; }
+  /** Diz à página que ela está em uso: sem isso, o programa abre a conversa e não marca como lida. */
+  public static void Look() { var h = Input(); PostMessage(h, 6, new IntPtr(1), IntPtr.Zero); PostMessage(h, 7, IntPtr.Zero, IntPtr.Zero); }
+  /** A linha da conversa mostra mensagem não lida? 1 sim, 0 não, -1 não está à vista. Só olha o aviso. */
+  public static int Unread(string nome) { foreach (var j in Chats()) { if (j.nome != nome) continue; object v; try { j.e.GetProp(30005, out v); } catch { continue; } return Regex.IsMatch((v as string) ?? "", "n.o lidas?|unread", RegexOptions.IgnoreCase) ? 1 : 0; } return -1; }
   static int win0() { return Bounds().l; }
   /** Título de cada linha da lista: a célula com o começo do texto da linha, sem o horário no fim. */
   public static List<Item> Chats() {
     var all = All(29); var list = new List<Item>();
     // Abaixo do título "Mensagens" são recados encontrados pela busca, com o nome da conversa repetido
     int end = int.MaxValue; foreach (var h in All(20)) if (Regex.IsMatch(h.nome, "^(Mensagens|Messages)$") && h.r.l < 200 + win0() && h.r.t < end) end = h.r.t;
+    // Escondida, a janela não termina a animação e a linha fica com a posição antiga: a ordem na lista também conta
+    int cut = all.FindIndex(x => Regex.IsMatch(x.nome, "^(Mensagens|Messages)$") && x.r.l < 200 + win0()); var late = new HashSet<Item>(); if (cut >= 0) for (int k = cut; k < all.Count; k++) late.Add(all[k]);
     foreach (var i in all) foreach (var j in all) {
       // O título é a célula do alto da linha. Antes dele pode vir "Ver status", o tempo de uma foto…
-      if (i == j || j.r.t >= end || j.nome.IndexOf(i.nome) < 0 || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t) || (i.r.t - j.r.t) > 0.35 * (j.r.b - j.r.t) || (i.r.r - i.r.l) < 0.4 * (j.r.r - j.r.l)) continue;
+      if (i == j || (j.r.t >= end && (cut < 0 || late.Contains(j))) || j.nome.IndexOf(i.nome) < 0 || i.r.l <= j.r.l || i.r.t < j.r.t || i.r.b > j.r.b || (j.r.b - j.r.t) < 1.5 * (i.r.b - i.r.t) || (i.r.t - j.r.t) > 0.35 * (j.r.b - j.r.t) || (i.r.r - i.r.l) < 0.4 * (j.r.r - j.r.l)) continue;
       var name = Regex.Replace(i.nome, " (\\\\d{1,2}:\\\\d{2}|\\\\d{1,2}/\\\\d{1,2}/\\\\d{2,4}|[Oo]ntem|[Hh]oje|[Aa]gora|(segunda|ter\u00e7a|quarta|quinta|sexta)-feira|s\u00e1bado|domingo)$", "");
       name = Regex.Replace(name, "^\\\\d+ (mensage(m|ns) n.o lidas?|unread messages?) ", ""); // aviso de não lidas vem antes do nome
       if (name.Length <= 80) list.Add(new Item { e = j.e, nome = name, r = i.r }); break;
@@ -264,8 +271,8 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
-$c::quieto=$o.op -in 'buscar','enviar','conferir' -or ($o.op -eq 'gravar' -and $o.ensaio);
-if ($o.op -eq 'imagem' -and $c::Busy()) { Sair 'tela-cheia' }
+$c::quieto=$o.op -in 'buscar','enviar','conferir','ver' -or ($o.op -eq 'gravar' -and $o.ensaio);
+if ($o.op -in 'imagem','gravar' -and !$c::quieto -and !$o.porCima -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
 function Cola($campo) { Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img=[Drawing.Image]::FromFile($o.imagem); [Windows.Forms.Clipboard]::SetDataObject($img,$true); $img.Dispose(); $c::Focus($campo); Start-Sleep -Milliseconds 200; $c::Ctrl(0x56) }`;
@@ -291,29 +298,35 @@ function Aberta { $quer=Simples $o.nome; $f=Campo; if (!$quer -or !$f -or !(Simp
 if ($o.op -eq 'conferir') { $v=$c::Seen($o.nome,$o.texto); Sair 'ok' @{ visto=($v -eq 1); achou=($v -ge 0) } }
 $aberta=Aberta;
 if ($o.op -eq 'buscar') {
-  if ($aberta) { Sair 'ok' @{ nomes=@($aberta); aberta=$aberta } }
+  if ($aberta) { Sair 'ok' @{ nomes=@($aberta); aberta=$aberta; ocupado=$c::Busy() } }
+  if ($o.lista) { $q=Simples $o.nome; $l=@($c::Chats() | Where-Object { (Simples $_.nome) -eq $q } | ForEach-Object { $_.nome }); if ($l.Count -eq 1) { Sair 'ok' @{ nomes=$l; ocupado=$c::Busy() } } }
   $nomes=@(); $dois=@(); foreach ($termo in $o.termos) { if (!$c::Fill($busca,$termo)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300; $l=@($c::Chats() | ForEach-Object { $_.nome }); $nomes+=$l; $dois+=@($l | Group-Object -CaseSensitive | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }) }
-  Limpa; Sair 'ok' @{ nomes=@($nomes | Select-Object -Unique -First 80); repetidos=@($dois | Select-Object -Unique) }
+  Limpa; Sair 'ok' @{ ocupado=$c::Busy(); nomes=@($nomes | Select-Object -Unique -First 80); repetidos=@($dois | Select-Object -Unique) }
 }
-$alvo=@(); $campo=$null; $digitou=$false;
-if ($aberta -ceq $o.nome) { $campo=Campo } elseif ($o.unico -and ($f=Campo)) { $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.t -ge $lista.r.t -and $_.r.b -le $f.r.b }) } # fora da parte visível, o clique não pega: pesquisa
+$alvo=@(); $campo=$null; $digitou=$false; $antes=-1; if ($o.op -eq 'ver') { $antes=$c::Unread($o.nome) }
+if ($aberta -ceq $o.nome) { $campo=Campo } elseif ($o.unico) { $f=Campo; $fim=$(if ($f) { $f.r.b } else { $c::Bounds().b - 10 }); $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.t -ge $lista.r.t -and $_.r.b -le $fim }) } # fora da parte visível, o clique não pega: pesquisa
 if (!$campo) {
 if ($alvo.Count -ne 1) { $digitou=$true; if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300 }
 for ($i=0; $i -lt 6 -and $alvo.Count -ne 1; $i++) { if ($i) { Start-Sleep -Milliseconds 400 }; $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }) }; if (!$alvo) { Limpa; Sair 'sumiu' }
 if ($alvo.Count -gt 1) { Limpa; Sair 'repetido' }
-$alvo=$alvo[0];
+$alvo=$alvo[0]; if ($o.op -eq 'ver' -and $antes -lt 0) { $antes=$c::Unread($o.nome) }
 }
 function Certo { $f=Campo; if (!$f) { return $null }
   if ((Simples $f.nome) -match '( para| to| message) ' ) { if ((Simples $f.nome).EndsWith(' ' + (Simples $o.nome))) { return $f } else { return $null } }
   $topo=@($c::All(0) + $c::All(20) + $c::All(26) | Where-Object { $_.nome -ceq $o.nome -and $_.r.l -ge ($busca.r.r) -and $_.r.b -lt $f.r.t }); if ($topo) { return $f } }
-foreach ($jeito in 0,1) {
+# Escondida, a pesquisa deixa linhas com posição antiga, umas sobre as outras: ali o clique cairia em outra pessoa
+function Sobreposta($a) { $m=($a.r.t+$a.r.b)/2; @($c::All(29) | Where-Object { $_.r.l -le $a.r.l -and ($_.r.b-$_.r.t) -gt 60 -and $_.r.t -le $m -and $_.r.b -ge $m }).Count -gt 1 }
+foreach ($jeito in $(if ($c::quieto -and !$digitou) { 1,0 } else { 0,1 })) {
   if ($campo) { break }
-  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif ($c::quieto) { $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome } | Select-Object -First 1; if (!$alvo) { Limpa; Sair 'sumiu' }; $c::Tap($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
+  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif ($c::quieto) { $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome } | Select-Object -First 1; if (!$alvo) { Limpa; Sair 'sumiu' }
+    if ($digitou -and (Sobreposta $alvo)) { Limpa; Start-Sleep -Milliseconds 900; $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.b -le ($c::Bounds().b - 10) } | Select-Object -First 1; if (!$alvo -or (Sobreposta $alvo)) { Sair 'sem-campo' } }; $c::Tap($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
   for ($i=0; $i -lt 8 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
   if ($campo) { break }
 }
 if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
 if ($digitou) { Limpa }
+if ($o.op -eq 'ver') { $n=1; for ($i=0; $i -lt 10 -and $n -eq 1; $i++) { $c::Look(); Start-Sleep -Milliseconds 500; $n=$c::Unread($o.nome) }; $c::Focus($campo); $c::Key(0x1B)
+  $m=@{}; if ($antes -ge 0) { $m.antes=($antes -eq 1) }; if ($n -ge 0) { $m.depois=($n -eq 1) }; Sair 'ok' $m }
 if ($o.op -eq 'abrir') { Sair 'ok' }
 # Só liga a gravação: quem fala e quem envia é a pessoa. Com texto começado, o botão some
 if ($o.op -eq 'gravar') { if ($c::Value($campo)) { Sair 'rascunho' }; $b=$null;
@@ -362,6 +375,7 @@ $alvo=@(Dms | Where-Object { $_.nome -ceq $o.nome }); if (!$alvo) { Sair 'sumiu'
 function Certo { $c::All(4) | Where-Object { $_.nome -match '^(Conversar|Message|Mensagem)' -and ($_.nome.EndsWith(' @' + $o.nome) -or $_.nome.EndsWith(' ' + $o.nome)) } | Select-Object -First 1 }
 [void]$c::Press($alvo[0].link); $campo=$null; for ($i=0; $i -lt 14 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
 if (!$campo) { Sair 'outra-conversa' }
+if ($o.op -eq 'ver') { $c::Look(); Start-Sleep -Milliseconds 1500; Sair 'ok' }
 if ($o.op -eq 'abrir') { Sair 'ok' }
 if ($o.op -eq 'ligar') {
   $b=$c::Wait(0,$(if ($o.video) { '^(Iniciar chamada de v.deo|Start Video Call)' } else { '^(Iniciar chamada de voz|Start Voice Call)' }),$qualquer,3000); if (!$b) { Sair 'sem-botao' }
@@ -378,7 +392,7 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'conferir'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'conferir'|'ver'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `unico`: a busca já mostrou que só há uma conversa com esse nome, então basta achá-la na lista
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[], repetidos?: string[], aberta?: string }>}

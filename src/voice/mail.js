@@ -5,6 +5,7 @@ import { safeText } from '../email/report.js';
 import { searchMail } from '../email/requests.js';
 import { loadRules } from '../email/rules.js';
 import { findInbox, listProfiles, readMessage, readUnread, thunderbirdRoot } from '../email/thunderbird.js';
+import { translateMail } from '../email/translate.js';
 import { findAccessLink } from '../email/access-link.js';
 import { setSubject } from '../pc/subject.js';
 import { openWeb } from '../pc/web.js';
@@ -50,6 +51,7 @@ const DEFAULTS = {
   link: (uid) => { const found = readMessage(findInbox(), uid); return found ? findAccessLink(found) : { motivo: 'Não achei mais esse e-mail.' }; },
   openLink: (url) => openWeb(url),
   installed: () => installedState(listProfiles(thunderbirdRoot())),
+  translate: translateMail,
   contact: ensureContact,
   failure: fetchFailure,
   localProject: findLocalProject,
@@ -80,7 +82,7 @@ const TRASH_NOTE = 'Dá para desfazer enquanto o Yahoo não esvaziar a lixeira, 
  * @param {{ acao: string, varios?: boolean, atual?: boolean, naQuarentena?: boolean, limite?: number, busca: object }} request
  * @param {object} opts - speak, show, focus, projects e, nos testes, as peças de DEFAULTS em `mail`
  */
-export async function mailAction(request, { speak, show, focus, projects = [], mail = {} }) {
+export async function mailAction(request, { speak, show, focus, onOutput, projects = [], mail = {} }) {
   const d = { ...DEFAULTS, ...mail };
   const { acao, varios, atual, busca } = request;
   const say = async (text, more) => { await speak(text, more); return DONE; };
@@ -194,8 +196,18 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
   }
 
   if (acao === 'traduzir') {
-    const shown = await show({ tela: 'email', nome: String(message.uid) });
-    return say(`Achei: ${label(message)}.${shown ? ' Abri no painel.' : ''} Não traduzi: o texto teria que ir para a IA, e a sua regra é que e-mail não sai deste computador. Se quiser ouvir como está, diga: lê o e-mail.`, { maxChars: 700 });
+    const text = (d.body(message.uid) ?? '').trim();
+    await show({ tela: 'email', nome: String(message.uid) });
+    if (!text) return say(`${label(message)}. O texto não foi baixado para este computador.`);
+    await speak(`${label(message)}.${fake} Vou traduzir.`, { bargeIn: false });
+    let done;
+    try { done = await d.translate(text); } catch { return say('A IA não respondeu agora, então não consegui traduzir. Tente de novo em instantes.'); }
+    if (done === null) return say('Esse e-mail já está em português. Para ouvir, diga: lê o e-mail.');
+    if (!done) return say('A IA não devolveu a tradução. Tente de novo em instantes.');
+    onOutput?.('Tradução do e-mail', done.split(/\r?\n/));
+    const spoken = done.replace(/\s+/g, ' ').trim();
+    const cut = spoken.length > SPOKEN_BODY;
+    return say(`${cut ? spoken.slice(0, SPOKEN_BODY).replace(/\s+\S*$/, '') : spoken}${cut ? '... O resto da tradução está na conversa do painel.' : ''}`, { maxChars: 1200 });
   }
 
   if (acao === 'ler') {

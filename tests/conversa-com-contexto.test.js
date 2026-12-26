@@ -205,7 +205,8 @@ test('o atalho sem pesquisa só vale para conversa visível: fora da tela o cliq
   await driveChat('whatsapp', { op: 'enviar', nome: 'Ana', unico: true, texto: 'oi' }, { run: async (s) => { script = s; return '{"estado":"ok"}'; } });
   const atalho = script.split('\n').find((l) => l.includes('$o.unico'));
   expect(atalho).toContain('$_.r.t -ge $lista.r.t');
-  expect(atalho).toContain('$_.r.b -le $f.r.b');
+  expect(atalho).toContain('$_.r.b -le $fim');
+  expect(atalho).toContain('$fim=$(if ($f) { $f.r.b } else { $c::Bounds().b - 10 })');
 });
 
 test('a janela da agenda espera o Google salvar e não fica presa em "Sair do site?"', async () => {

@@ -76,6 +76,9 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300p
 .partes b { font: 600 24px/1.2 var(--numeros); font-variant-numeric: tabular-nums; }
 .partes span { color: var(--suave); font-size: 14px; }
 .partes .importante b { color: var(--alerta); }
+.partes.duas { grid-template-columns: repeat(2, 1fr); margin: 0 0 14px; }
+.listas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.atualizar-lista { margin-bottom: 16px; }
 
 /* ─── Listas ─── */
 .item { padding: 10px 0; border-top: 1px solid var(--linha); }
@@ -160,7 +163,7 @@ form .erro:not(:empty) { margin-top: 6px; }
 }
 @media (max-width: 680px) {
   main { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 8px; }
-  .coluna { gap: 8px; }
+  .coluna { gap: 8px; } #esquerda { order: 1; }
   .barra { padding: 10px 14px; flex-wrap: wrap; gap: 4px 20px; }
   .barra dl { order: 3; flex-basis: 100%; }
   .barra h1 { flex: 1 0 100%; }

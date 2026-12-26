@@ -2,7 +2,8 @@ import { notionRequest, runNotion } from '../notion/requests.js';
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
-import { forgetChat, runChat } from '../pc/chat.js';
+import { forgetChat, noteChatPerson, runChat } from '../pc/chat.js';
+import { nickOf } from '../pc/contacts.js';
 import { forgetSubject } from '../pc/subject.js';
 import { notifyPanel } from '../painel/link.js';
 import { forgetTurns } from './assistant.js';
@@ -95,9 +96,11 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
   } else if (tipo === 'conversa') {
     const { fala, pergunta, pedido: novo, gravar } = await runChat(pedido, { confirmed, fromAI, ...deps.conversa });
     if (pergunta) return ask(pergunta, novo);
+    if (pedido.acao === 'gravar' && confirmed && !fala) return { action: 'quiet', mudo: true };
     await speak(fala, { maxChars: 700, ...(gravar ? { bargeIn: false } : {}) });
     if (gravar) {
-      const { fala: erro } = await runChat(gravar, { confirmed: true, ...deps.conversa });
+      const { fala: erro, pergunta: antes, pedido: outro } = await runChat(gravar, { confirmed: true, ...deps.conversa });
+      if (antes) return ask(antes, outro);
       // Gravando, o Jarvis sai da conversa calado: o que a pessoa fala é para o áudio
       if (!erro) return { action: 'quiet', mudo: true };
       await speak(erro);
@@ -160,7 +163,10 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(result);
   }
   else if (tipo === 'lembrete') await speak(runReminder(pedido));
-  else if (tipo === 'celular') await speak(await phoneAction(pedido, { ...(toPhone ? { send: toPhone } : {}), cards: onCards, ...deps.celular }), { maxChars: 1200 });
+  else if (tipo === 'celular') {
+    if (pedido.de) noteChatPerson(nickOf(pedido.de) ?? pedido.de);
+    await speak(await phoneAction(pedido, { ...(toPhone ? { send: toPhone } : {}), cards: onCards, ...deps.celular }), { maxChars: 1200 });
+  }
   else if (tipo === 'testes') await speak(await ciStatus(pedido.atual ? { projeto: project } : pedido, deps.testes), { maxChars: 700 });
   else await speak(await runFile(pedido, { extra: projects.map((p) => p.path), ...deps.arquivo }));
   return { action: 'done', aside: tipo === 'testes' || INFO.has(pedido.acao) };
