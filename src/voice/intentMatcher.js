@@ -348,7 +348,7 @@ export function extractWebSearch(text) {
   const onWeb = /\b(?:n[oa]|pel[oa])\s+(?:google|internet|web)\b/i;
   if (verb && onWeb.test(verb[1])) {
     return verb[1].replace(onWeb, ' ').replace(SEARCH_FILLER, ' ')
-      .replace(/\s+/g, ' ').replace(/^[\s,.:;?!]+(?:(?:por|sobre)\s+)?|^(?:por|sobre)\s+|[\s,.;?!]+$/gi, '');
+      .replace(/\s+/g, ' ').replace(/(?:[\s,.;?!]+(?:l[áa]|a[íi]|aqui|agora|v[íi]rgula(?=[\s,.]*(?:v[íi]rgula|l[áa]|$))))+[\s,.;?!]*$/iu, '').replace(/(?:\s*,){2,}\s*/g, ', ').replace(/^[\s,.:;?!]+(?:(?:por|sobre)\s+)?|^(?:por|sobre)\s+|[\s,.;?!]+$/gi, '');
   }
   if (/\b(clima|temperatura|previsao do tempo|vai chover)\b/.test(plain) && !ABOUT_WORK.test(plain)) {
     return said.replace(/[\s.?!]+$/, '');

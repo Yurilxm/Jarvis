@@ -112,8 +112,6 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
     return ask(`Mando ${ids.length === 1 ? 'o e-mail' : `os ${n(ids.length)}`} da quarentena para a lixeira? ${TRASH_NOTE}`, 'Exclui os e-mails da quarentena', { tipo: 'lixeira', ids, de: 'quarentena' });
   }
 
-  if (acao === 'traduzir') return say('Não traduzi. Para isso o texto do e-mail teria que ir para a IA, e a regra é que e-mail não sai deste computador.');
-
   const items = d.load();
 
   // Pelo painel: a lixeirinha de um e-mail ou o "Excluir todos" do filtro lixo
@@ -193,6 +191,11 @@ export async function mailAction(request, { speak, show, focus, projects = [], m
     const shown = await show({ tela: 'email', nome: String(message.uid) });
     const more = similar > 0 ? ` É o mais recente de ${similar + 1} parecidos.` : '';
     return say(`${request.ultimo ? 'O mais recente não lido é' : 'Achei'}: ${label(message)}.${more}${fake}${shown ? ' Abri no painel.' : ''}${parseFailure(message) ? ' Se quiser, diga: leva esse erro para o agente.' : ''}`, { maxChars: 600 });
+  }
+
+  if (acao === 'traduzir') {
+    const shown = await show({ tela: 'email', nome: String(message.uid) });
+    return say(`Achei: ${label(message)}.${shown ? ' Abri no painel.' : ''} Não traduzi: o texto teria que ir para a IA, e a sua regra é que e-mail não sai deste computador. Se quiser ouvir como está, diga: lê o e-mail.`, { maxChars: 700 });
   }
 
   if (acao === 'ler') {

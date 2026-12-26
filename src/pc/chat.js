@@ -68,6 +68,8 @@ export const forgetChat = () => { waiting = null; recent = { at: 0 }; draft = nu
 const pattern_ = /\bnome\b|\bcontato\b/i;
 /** "Caramba!" depois de "Para quem?" não é o nome de ninguém. */
 const EXCLAIM = /^(caramba|nossa|poxa|puxa|droga|eita|opa|uau|ue|aff|credo|meu deus|que isso|serio|legal|beleza|obrigad[oa]|valeu|calma|espera|ta|ok|hum+|ah|oi|ola|alo)( \w+)?$/;
+/** "O Bruno, ele me mandou mensagem, manda pra ele…": quem escreveu é quem recebe. */
+const WROTE = /(?<!\p{L})(?:(?:[oa]|meu|minha)\s+)?(\p{Lu}[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]+)*|pai|m[ãa]e|irm[ãa]o?|v[óô]|av[óô]|ti[oa]|prim[oa]),?\s+(?:(?:ele|ela),?\s+)?(?:acabou de )?me (?:mand|envi|escrev|respond)\p{L}*/u;
 const VAGUE = /^(uma|um|outra|alguma|algum) (certa |certo )?(pessoa|amig[oa]|contato|cara|alguem)$|^(alguem|pessoa|(certa|determinada) pessoa)$/;
 /** "Manda a mensagem que eu falei": o texto é o de antes. */
 const SAME_TEXT = /\b(que (eu )?(te )?(falei|disse|pedi|mandei)|essa mensagem|a mesma mensagem|aquela mensagem)\b/;
@@ -224,7 +226,8 @@ function understand(text, now) {
   const known = now - recent.at < RECENT_MS ? recent : waiting && now - waiting.at < RECENT_MS ? { app: waiting.pedido.app, texto: waiting.pedido.texto } : {};
   if (known !== recent && draft && now - draft.at < RECENT_MS) known.texto ??= draft.texto;
   const pointed = said.match(POINTED)?.[1]?.trim();
-  if (!nome && pronoun && (pointed || known.nome) && (WRITES.test(t) || CALL.test(t))) nome = pointed ?? known.nome;
+  const wrote = pronoun ? said.match(WROTE)?.[1] : undefined;
+  if (!nome && pronoun && (pointed || wrote || known.nome) && (WRITES.test(t) || CALL.test(t))) nome = pointed ?? wrote ?? known.nome;
   // "Tem como você mandar que ele é um bundão?", logo depois de falar dele
   const told = !nome && !pronoun && known.nome && now - known.at < 3 * 60 * 1000 && !APP.test(said) && !/\bme mand/.test(t) ? said.match(/(?<!\p{L})(?:mand|envi)\p{L}*\s+(?:l[áa] |a[íi] )?(?:dizendo |falando )?que\s+(.{3,300}?)[?.!]*$/iu)?.[1] : null;
   // Quem recebe é a mesma pessoa: "ele é" vira "você é". Como mexe no texto, pergunta antes

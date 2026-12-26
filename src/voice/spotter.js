@@ -14,11 +14,18 @@ const MIN_VOICE = 3;          // 300 ms de voz para valer a pena transcrever
 const END_SILENCE = 5;        // 500 ms de silêncio encerram o trecho
 const MAX_WINDOWS = 30;       // 3 s: o chamado vem no começo da frase
 const OVERLAP = 8;            // 800 ms, o tempo de dizer "Jarvis"
+const NEAR_PEAK = 0.45;
+const MAX_CALL = 12;           // 1,2 s: "Ei, Jarvis"
 const PADDING = Buffer.alloc(9600);
 const SPOTTER_MODELS = ["ggml-base.bin", "ggml-tiny.bin"];
 
 /** Sem a dica, o Whisper escreve "Davis" ou "já vi" no lugar de "Jarvis". */
 export const SPOTTER_PROMPT = "Jarvis, tá aí? Ei, Jarvis. Oi Jarvis, bom dia.";
+
+/** "Na garagem buscar a Jarvis", "Jarvis é muito engraçado": o Whisper ouviu outra palavra, ou falam dele. Chamado tem vírgula. */
+const ABOUT_HIM = /\b(?:a|as|da|na|pela|uma) jarv\w+|\bjarv\w+ (?:e|era|foi) \w/;
+/** Frase cortada no meio que acaba em "Jarvis": pode ser "já lavei". O trecho seguinte repete o fim e decide. */
+const CUT_SHORT = /(?:\w+\W+){4,}jarv\w+\W*$/;
 
 const RESUME = /\b(volta|voltar|voltou|acorda|acorde|retoma|retornar)\b/;
 const CANCEL = /\b(para|pare|parar|chega|quieto|quieta|silencio|basta|cancela|cancelar|interrompe)\b/;
@@ -32,10 +39,26 @@ const CANCEL = /\b(para|pare|parar|chega|quieto|quieta|silencio|basta|cancela|ca
 export function spotEvent(text, mode) {
   const norm = normalizeText(text).replace(/\bja a?vis\b/g, 'jarvis'); // "Já avis, que horas são"
   // "Jardim" é como o Vosk escuta "Jarvis"; no meio da frase, o Whisper ouviu jardim mesmo
-  if (!isWakeWordMatch(norm.replace(/(?<=\w\W+)(?<!^\W*(?:ei|oi|o|e|ola|hey|ai)\W+)jardi(?:m|ns)\b/g, ' '))) return null;
+  if (!isWakeWordMatch(norm.replace(/(?<=\w\W+)(?<!^\W*(?:ei|oi|o|e|ola|hey|ai)\W+)jardi(?:m|ns)\b|^\W*[oa] jardi(?:m|ns)(?=\W+\w+\W+\w)/g, ' '))) return null;
+  if (mode === "wake" && ABOUT_HIM.test(norm)) return null;
   if (mode === "resume") return RESUME.test(norm) ? "resume" : null;
   if (mode === "cancel") return CANCEL.test(norm) ? "cancel" : null;
   return "wake";
+}
+
+/**
+ * Com alguém conversando ao fundo, o Whisper escreve só a conversa. Este é o
+ * pedaço mais alto do trecho, onde está quem fala perto do microfone.
+ * @returns {Buffer|null} null se não há um pedaço curto que se destaque
+ */
+export function loudPart(segment) {
+  const size = SAMPLE_RATE * WINDOW_MS / 1000 * 2;
+  const levels = Array.from({ length: Math.floor(segment.length / size) }, (_, i) => rmsLevel(segment.subarray(i * size, (i + 1) * size)));
+  const cut = Math.max(...levels) * NEAR_PEAK;
+  const from = levels.findIndex((l) => l >= cut);
+  const to = levels.findLastIndex((l) => l >= cut) + 1;
+  if (to - from < 2 || to - from > MAX_CALL || levels.length - (to - from) < 6) return null;
+  return segment.subarray(Math.max(0, from - 2) * size, Math.min(levels.length, to + 2) * size);
 }
 
 /**
@@ -116,11 +139,12 @@ export class WakeSpotter extends EventEmitter {
     const tail = this.quiet < END_SILENCE ? this.windows.slice(-OVERLAP) : [];
     this._reset();
     this.windows = tail;
-    if (segment) this._enqueue(segment);
+    if (segment) this._enqueue(segment, tail.length > 0);
   }
 
-  _enqueue(segment) {
+  _enqueue(segment, cut = false) {
     this.next = segment;
+    this.nextCut = cut;
     if (!this.busy) this._drain();
   }
 
@@ -129,19 +153,26 @@ export class WakeSpotter extends EventEmitter {
     while (this.next) {
       const segment = this.next;
       const epoch = this.epoch;
+      const cut = this.nextCut;
       this.next = null;
-      const event = await this._check(segment);
+      const event = await this._check(segment, cut);
       if (event && epoch === this.epoch) this.emit(event);
     }
     this.busy = false;
   }
 
-  async _check(segment) {
+  async _check(segment, cut = false) {
     const wavPath = path.join(os.tmpdir(), "jarvis-voz", `cmd-chamado-${process.pid}.wav`);
     try {
       fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-      writeWavFile(wavPath, Buffer.concat([PADDING, boostQuiet(segment), PADDING]), { sampleRate: SAMPLE_RATE });
-      return spotEvent(await this.transcribe(wavPath), this.mode);
+      const hear = async (pcm) => {
+        writeWavFile(wavPath, Buffer.concat([PADDING, boostQuiet(pcm), PADDING]), { sampleRate: SAMPLE_RATE });
+        const text = await this.transcribe(wavPath);
+        return cut && this.mode === "wake" && CUT_SHORT.test(normalizeText(text)) ? null : spotEvent(text, this.mode);
+      };
+      const event = await hear(segment);
+      const near = event || this.mode !== "wake" ? null : loudPart(segment);
+      return event ?? (near ? await hear(near) : null);
     } catch (err) {
       this.emit("log", err.message);
       return null;

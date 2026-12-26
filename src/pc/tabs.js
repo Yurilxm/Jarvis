@@ -1,6 +1,6 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { powershell } from './apps.js';
-import { browserName, openWeb } from './web.js';
+import { browserName, openWeb, rememberTabs } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /**
@@ -99,6 +99,7 @@ export async function runTabs(r, { confirmed = false, drive = driveTabs, open = 
   const navegador = Object.keys(PROCESS).find((id) => PROCESS[id] === seen.processo);
   const nome = browserName(navegador) ?? 'navegador';
   talk = { at: now(), navegador };
+  rememberTabs(navegador);
   if (r.acao === 'listar') return { fala: `O ${nome} tem ${abas.length === 1 ? 'uma aba' : `${abas.length} abas`}: ${abas.slice(0, 10).map((a, i) => `${i + 1}, ${short(a.nome)}`).join('; ')}.` };
   const picked = pickTabs(abas, r.quais);
   if (!picked.length) return { fala: r.quais.nome ? `Não achei uma aba com ${r.quais.nome} no ${nome}.` : `O ${nome} só tem ${abas.length === 1 ? 'uma aba' : `${abas.length} abas`}.` };

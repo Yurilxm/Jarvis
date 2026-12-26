@@ -1,5 +1,5 @@
 import { describe, test, expect, jest } from '@jest/globals';
-import { WakeSpotter, spotEvent } from '../../src/voice/spotter.js';
+import { loudPart, WakeSpotter, spotEvent } from '../../src/voice/spotter.js';
 
 function pcm(ms, amplitude) {
   const buf = Buffer.alloc(ms * 32);
@@ -51,3 +51,14 @@ test.each([
   ['Jarvis, para!', 'cancel', 'cancel'], ['vai para casa', 'cancel', null], ['Bom dia', 'wake', null], ['Oi Jarvis', 'wake', 'wake'],
   ['Cuidado com o jardim da vizinha', 'wake', null], ['Jardim, que horas são?', 'wake', 'wake'], ['Já avis, que horas são?', 'wake', 'wake'], ['Já vi esse vídeo', 'wake', null],
 ])('spotEvent(%s, %s) → %s', (text, mode, expected) => expect(spotEvent(text, mode)).toBe(expected));
+
+describe('chamado com gente conversando', () => {
+  const pcm = (levels) => Buffer.concat(levels.map((l) => { const b = Buffer.alloc(3200); for (let i = 0; i < 1600; i++) b.writeInt16LE(Math.round((i % 2 ? 1 : -1) * l * 32767), i * 2); return b; }));
+  test('acha o pedaço mais alto do trecho', () => {
+    const part = loudPart(pcm([...Array(12).fill(0.01), ...Array(5).fill(0.05), ...Array(12).fill(0.01)]));
+    expect(part.length / 3200).toBe(9);
+    expect(loudPart(pcm(Array(29).fill(0.05)))).toBeNull();
+  });
+  test.each(['Jarvis', 'Javes, tá aí?', 'Fala, Jarvis', 'Jarvis, é você?', 'Ô, Jarvis'])('chamou: %s', (t) => expect(spotEvent(t, 'wake')).toBe('wake'));
+  test.each(['O jardim da minha tia ficou bonito.', 'Jarvis é muito engraçado.', 'A Jane foi na garagem buscar a Jarvis.'])('não chamou: %s', (t) => expect(spotEvent(t, 'wake')).toBeNull());
+});

@@ -13,6 +13,9 @@ const ABOVE_NOISE = 2;
 export const NEAR_VOICE = 0.5;
 /** Antes de a pessoa falar só se sabe o volume do chamado, e ela pode falar mais baixo que ao chamar. */
 const NEAR_START = 0.4;
+/** Conversa que começa e para não entra na medida do ambiente: quem está longe do microfone fica abaixo destas partes do volume da pessoa. */
+const FAR_START = 0.2;
+const FAR_VOICE = 0.12;
 const ABOVE_OTHERS = 1.8;
 const SUSTAINED = 5;
 
@@ -111,8 +114,9 @@ export class CaptureError extends Error {
  *   preRoll?: Buffer,
  *   voiceLevel?: number,
  *   near?: number,
+ *   farStart?: number,
  * }} [opts] - `preRoll`: áudio já ouvido, quando a pessoa interrompeu uma fala;
- *   `voiceLevel`: volume com que ela chamou; `near`: ver NEAR_VOICE
+ *   `voiceLevel`: volume com que ela chamou; `near`: ver NEAR_VOICE; `farStart`: parte desse volume que já conta como começo de fala
  * @returns {Promise<{ path: string|null, level?: number, hadVoice: boolean, durationMs: number, reason: "silence"|"max"|"no-voice" }>}
  *   `path` só existe quando houve voz: áudio sem fala não vai para o disco.
  */
@@ -127,13 +131,15 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
   // Em silêncio o corte é zero: quem baixa a voz no fim da frase não perde o fim
   const others = noise.background() * ABOVE_OTHERS;
   const start = near ? Math.min(others, (opts.voiceLevel ?? 0) * NEAR_START) : 0;
+  // Só para começar: depois, quem baixa a voz continua sendo ouvido
+  const far = near ? (opts.voiceLevel ?? 0) * (opts.farStart ?? FAR_START) : 0;
   const { signal } = opts;
 
   return new Promise((resolve, reject) => {
     let windows = [];
     let levels = [];
     let loud = 0;          // volume de quem está falando
-    const gate = () => Math.min(others, loud * near);
+    const gate = () => Math.max(Math.min(others, loud * near), near ? loud * FAR_VOICE : 0);
     let totalMs = 0;       // tempo de áudio, não de relógio: chunks chegam em rajadas
     let speechMs = 0;      // duração desde o início da fala
     let voiceMs = 0;
@@ -188,7 +194,7 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
       const level = rmsLevel(win);
       levels.push(level);
       loud = Math.max(loud, voiceLevel(levels.slice(-SUSTAINED)));
-      const threshold = Math.max(opts.threshold ?? noise.threshold(), start, voiceMs >= minVoiceMs ? gate() : 0);
+      const threshold = Math.max(opts.threshold ?? noise.threshold(), start, voiceMs >= minVoiceMs ? gate() : far);
       noise.push(level, voiceMs >= minVoiceMs && level > threshold);
 
       if (level > threshold) {

@@ -999,7 +999,7 @@
     `estado ${p.alteracoes ? 'info' : 'ok'}`, () => abrirProjeto(p.nome))))];
 
   // Rótulo do botão e a frase que ele manda, a mesma que se diria em voz alta
-  const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['README do projeto', 'mostra o readme'], ['Meus projetos', 'meus projetos'], ['Abrir agente de código', 'abre o agente']];
+  const ATALHOS = [['Check-up do dia', 'check-up do dia'], ['Situação do projeto', 'status do projeto'], ['Pedidos de revisão', 'lista de prs'], ['README', 'mostra o readme'], ['Meus projetos', 'meus projetos'], ['Abrir agente', 'abre o agente'], ['Limpar conversa', 'limpa a conversa']];
   $('atalhos').append(...ATALHOS.map(([rotulo, frase]) => el('button', { type: 'button', classe: 'contorno', texto: rotulo, onclick: () => enviar(frase) })));
 
   const LUZES = { ok: 'funcionando', atencao: 'atenção', desligado: 'desligado' };

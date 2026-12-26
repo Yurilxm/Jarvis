@@ -7,6 +7,11 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { soundKey } from '../workspace/mention.js';
 import { openUrl } from '../voice/open-url.js';
 
+/** O navegador das abas de que se falou por último (tabs.js avisa). */
+let tabs = { at: 0 };
+export const rememberTabs = (navegador, now = Date.now()) => { tabs = { navegador, at: now }; };
+const tabsBrowser = (now) => (now - tabs.at < 10 * 60 * 1000 && Object.hasOwn(BROWSERS, tabs.navegador ?? '') ? tabs.navegador : null);
+
 /**
  * Sites e pesquisas no navegador que a pessoa citou: "entra no YouTube lá no
  * Brave", "pesquisa no YouTube: tal coisa", "eu falei no Brave, não no Chrome".
@@ -169,8 +174,11 @@ export function webRequest(text, now = Date.now()) {
   DENIED.lastIndex = 0;
   let t = said.replace(DENIED, ' ');
   if (/(^|\s)n[ãa]o\s/i.test(t)) return null;
+  // "Lá onde está o YouTube já aberto" diz em qual navegador, não onde pesquisar
+  t = t.replace(re(`,?\\s*(?:l[aá] )?onde (?:que )?(?:est[aá]|t[aá]|tem) (?:o |a )?(?:${PLACES})(?: (?:j[aá]|que))*(?: (?:est[aá]|t[aá]))?(?: aberto| aberta)?${E}`), ' ');
   const site = t.match(SITE) && idOf(t.match(SITE)[1]);
-  const navegador = t.match(BROWSER) && browserId(t.match(BROWSER)[1]);
+  const inTab = re(`${B}n(?:a|essa|aquela|esta) (?:mesma )?aba${E}`).test(t) && tabsBrowser(now);
+  const navegador = t.match(BROWSER) ? browserId(t.match(BROWSER)[1]) : inTab || null;
   const before = recent(now);
   if (navegador && !site && /\b(usa|use|usar|prefiro|padr[aã]o)\b/i.test(t) && t.split(/\s+/).length <= 12) return { acao: 'preferir', navegador };
   if (before?.termo) {
@@ -180,8 +188,10 @@ export function webRequest(text, now = Date.now()) {
     if (termo) return { acao: 'pesquisar', site: SITES[where]?.busca ? where : 'google', termo: termo.slice(0, 200), ...(navegador ?? before.navegador ? { navegador: navegador ?? before.navegador } : {}) };
   }
   if (!site && !navegador) return null;
-  const correcting = denied || /\b(eu )?(falei|disse|pedi)\b/i.test(t);
-  const extra = { ...(navegador ? { navegador, ...(correcting ? { preferir: true } : {}) } : {}) };
+  if (inTab && navegador === inTab && !SEARCH.test(t)) return null;
+  const wrongTerm = /\bqueria que (voc[eê]|vc|c[eê])\b|\b(voc[eê]|vc) (s[oó] )?pesquisou\b|\bera (pra|para)\b/i.test(t);
+  const correcting = denied || wrongTerm || /\b(eu )?(falei|disse|pedi)\b/i.test(t);
+  const extra = { ...(navegador ? { navegador, ...(correcting && !wrongTerm ? { preferir: true } : {}) } : {}) };
 
   if (site && !correcting && !SEARCH.test(t) && SITES[site].busca && /^(kick|twitch|youtube)$/.test(site)) {
     const termo = channelOf(t, site);
@@ -193,7 +203,7 @@ export function webRequest(text, now = Date.now()) {
     const where = site ?? 'google';
     const dictated = t.match(DICTATED)?.[1];
     t = (dictated ?? t.slice(t.search(SEARCH)).replace(SEARCH, ' ')).replace(re(SITE.source, 'giu'), ' ').replace(re(BROWSER.source, 'giu'), ' ').replace(/\s+/g, ' ');
-    const same = /\b(ess[ae]|mesm[ao]) (mesma )?(pesquisa|busca|coisa)\b/i.test(said) || (correcting && !SEARCH.test(said));
+    const same = (wrongTerm && before?.termo && !/pesquis(?!ou|ad)\p{L}*/iu.test(t)) || /\b(ess[ae]|mesm[ao]) (mesma )?(pesquisa|busca|coisa)\b/i.test(said) || (correcting && !SEARCH.test(said));
     if (where === 'google' && !navegador && !same) return null; // a pesquisa comum já tem comando próprio
     const termo = same ? before?.termo : clean(t).slice(0, 200) || before?.termo;
     return termo && !/^(isso|ele|ela)$/i.test(termo) ? { acao: 'pesquisar', site: where, termo, ...extra } : before?.termo ? { acao: 'pesquisar', site: where, termo: before.termo, ...extra } : { acao: 'qual', site: where };

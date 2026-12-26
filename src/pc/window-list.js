@@ -30,6 +30,16 @@ namespace JarvisLista { public static class L {
     if (GetForegroundWindow() != h) return false;
     K(0x12, 0); K(0x73, 0); K(0x73, 2); K(0x12, 2); return true;
   }
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  public static IntPtr Now() { return GetForegroundWindow(); }
+  public static bool Front(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9);
+    K(0x12, 0); SetForegroundWindow(h); K(0x12, 2); System.Threading.Thread.Sleep(300);
+    return GetForegroundWindow() == h;
+  }
+  public static void NewTab() { K(0x11, 0); K(0x54, 0); K(0x54, 2); K(0x11, 2); }
+  public static void ToEnd() { K(0x11, 0); keybd_event(0x23, 0, 1, UIntPtr.Zero); keybd_event(0x23, 0, 3, UIntPtr.Zero); K(0x11, 2); }
   public static List<IntPtr> All() {
     var r = new List<IntPtr>();
     EnumWindows((h, l) => { int c; if (IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLong(h, -20) & 0x80) == 0 && Title(h).Length > 0 && (DwmGetWindowAttribute(h, 14, out c, 4) != 0 || c == 0)) r.Add(h); return true; }, IntPtr.Zero);

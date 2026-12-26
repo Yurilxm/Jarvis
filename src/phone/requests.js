@@ -1,8 +1,9 @@
 import { editDistance, normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { listDevices, showApp } from './adb.js';
+import { nickOf } from '../pc/contacts.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
-import { about, parseNotifications, sayNotifications } from './notifications.js';
+import { about, fromPerson, parseNotifications, sayNotifications } from './notifications.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
 export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender', 'ajustes']);
@@ -47,6 +48,17 @@ function settingsRequest(t, phoneSaid) {
   if (before && /\b(ness[ea]|dess[ea]|nest[ea]|dest[ea]|naquel[ea]|ai|la|nisso|disso|isso)\b/.test(about)) { const same = before.acao === 'ajustes' ? before.alvo : FROM_ACTION[before.acao]; if (same) return { acao: 'ajustes', alvo: same }; }
   return /\b(configurac\w+|ajustes)\b/.test(about) && !phoneSaid ? { acao: 'abrir', alvo: 'configuracoes' } : null;
 }
+const SENDER = "(?:meu |minha )?(\\p{Lu}[\\p{L}'-]+(?:\\s+\\p{Lu}[\\p{L}'-]+)?|pai|m[ãa]e|irm[ãa]o?|v[óô]|av[óô]|ti[oa]|prim[oa]|espos[oa]|marido|namorad[oa]|chefe)(?!\\p{L})";
+const MESSAGE_OF = [new RegExp(`(?:mensage(?:m|ns)|recados?)\\s+(?:que\\s+)?(?:d?[eoa]s?\\s+)${SENDER}`, 'u'), new RegExp(`(?<!\\p{L})(?:o|a|meu|minha)\\s+${SENDER}\\s+(?:(?:ele|ela)\\s+)?(?:acabou de )?(?:me )?(?:mand|envi|deix)(?:ou|ar)`, 'iu')];
+/** "Visualiza a mensagem do meu pai", "meu pai mandou mensagem, só quero ver". @returns {string|null} de quem */
+function messageFrom(text) {
+  const said = stripWakeWord(String(text)).trim();
+  const t = normalize(said);
+  if (!/\b(mensage(m|ns)|recados?)\b/.test(t) || !/\b([vt]i[sz]ualiz\w*|le|ler|leia|lendo|ve|ver|veja|olha|mostr\w*|abr[aei]\w*|o que .*mandou)\b/.test(t)) return null;
+  if (/\b(e ?mails?|discord|commit\w*|computador|pc|agendad\w*|manda|mande|mandar|envia|envie|enviar|escreve|diz|dizendo|falando|audio)\b/.test(t)) return null;
+  const who = MESSAGE_OF.map((re) => said.match(re)?.[1]).find(Boolean);
+  return who && !/^(whats\w*|discord|jarvis|google|github|telegram|instagram)$/.test(normalize(who)) ? who : null;
+}
 const AMOUNT = { um: 1, dois: 2, tres: 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, meia: 30 };
 /** "Dez minutos", "30 segundos", "meia hora" → segundos. */
 function seconds(t) {
@@ -67,6 +79,8 @@ export function phoneRequest(text, { fromPhone = false } = {}) {
   // Abriu no computador, e a pessoa corrige: "não, no celular"
   const wrong = normalize(stripWakeWord(text)).match(/^(?:nao |era |eu ){1,2}(?:(?:quero|queria|quis dizer|falei|disse) )?(?:(?:que|para) )?(?:voce )?(?:abr\w+ )?(?:isso )?(?:n?o) (?:meu )?(?:celular|telefone)$/);
   if (aboutNotifications(normalize(stripWakeWord(text)).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim())) return { acao: 'detalhe', sobre: String(text).slice(0, 200) };
+  const from = messageFrom(text);
+  if (from) return { acao: 'notificacoes', alvo: 'whatsapp', de: from };
   if (wrong && lastOpened()) return { acao: 'abrir', alvo: lastOpened() };
   let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
   // "Prepara no celular uma mensagem dizendo chego às 9": abre o WhatsApp de lá com o texto; quem escolhe a pessoa e envia é ela
@@ -107,7 +121,7 @@ const CLOSED = 'O celular não respondeu. Veja se ele está com internet e com o
 const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connected: panelPhones, waitMs: 9000 };
 
 /** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
-export async function phoneAction({ acao, alvo = '', sobre = '' }, deps = {}) {
+export async function phoneAction({ acao, alvo = '', sobre = '', de = '' }, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
   if (acao === 'nao-clica') return 'No celular eu abro aplicativos e telas de configuração, mas não clico dentro deles. Diga qual tela você quer, por exemplo: abre as configurações de som do celular.';
   if (acao === 'detalhe') {
@@ -128,7 +142,11 @@ export async function phoneAction({ acao, alvo = '', sobre = '' }, deps = {}) {
     let answer = await d.send(order);
     if (acao !== 'notificacoes') return answer;
     const list = parseNotifications(answer);
-    if (list) { if (list.length) d.cards?.(list); answer = sayNotifications(list, { soWhatsApp: alvo === 'whatsapp' }); }
+    if (list && de) {
+      const theirs = fromPerson(list, de);
+      if (theirs.length) d.cards?.(theirs);
+      answer = theirs.length ? sayNotifications(theirs, { detalhe: true }) : `Não há mensagem de ${nickOf(de) ?? de} nas notificações do celular. Se ela já foi aberta lá, sai da lista.`;
+    } else if (list) { if (list.length) d.cards?.(list); answer = sayNotifications(list, { soWhatsApp: alvo === 'whatsapp' }); }
     if (answer) recent.resposta = answer; // só na memória, para entender "essa do Buser"
     return answer;
   };

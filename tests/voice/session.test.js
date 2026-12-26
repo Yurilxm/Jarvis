@@ -86,6 +86,21 @@ describe('VoiceSession', () => {
     await until(() => ctx.statuses.at(-1) === 'aguardando');
   });
 
+  test('chamar durante a despedida abre outra conversa', async () => {
+    let ctx;
+    let byes = 0;
+    const spoken = [];
+    ctx = setup({ phrases: ['status'], speak: (text) => {
+      spoken.push(text);
+      if (text === 'tchau' && !byes++) setTimeout(() => ctx.recognizer.emit('wake'), 5);
+      return { promise: tick(20).then(() => true), cancel() {} };
+    } });
+    start(ctx);
+    await wake(ctx);
+    await until(() => byes === 2);
+    expect(spoken).toEqual(['oi', 'feito', 'tchau', 'oi', 'tchau']);
+  });
+
   test('"não entendi" só uma vez seguida, e a sessão termina', async () => {
     const ctx = setup({ phrases: ['x y', 'x y', 'x y', 'x y'], handle: async () => ({ action: 'unknown' }) });
     start(ctx);

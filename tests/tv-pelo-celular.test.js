@@ -45,7 +45,7 @@ describe('o texto das notificações do celular', () => {
   const wa = { app: 'WhatsApp', pacote: 'com.whatsapp', de: 'Carlos', texto: 'Oba', em: 1 };
   const yt = { app: 'YouTube', pacote: 'com.google.android.youtube', de: 'Canal Exemplo', texto: 'Vídeo novo https://exemplo.com/x', em: 2 };
   test('diz quem escreveu e o quê; links não são lidos', () => {
-    const fala = sayNotifications(parseNotifications(answer([wa, yt])));
+    const fala = sayNotifications(parseNotifications(answer([wa, yt])), { detalhe: true });
     expect(fala).toMatch(/No WhatsApp, Carlos escreveu: Oba\./);
     expect(fala).toMatch(/YouTube: Canal Exemplo: Vídeo novo um link\./);
   });
@@ -55,7 +55,7 @@ describe('o texto das notificações do celular', () => {
     let n = 0;
     let cards = null;
     const fala = await phoneAction({ acao: 'notificacoes' }, { send: async () => (n++ ? answer([wa]) : null), devices: async () => [{ serial: 'x', estado: 'device' }], show: async () => {}, connected: async () => 1, waitMs: 50, cards: (l) => { cards = l; } });
-    expect(fala).toMatch(/Carlos escreveu: Oba/);
+    expect(fala).toBe('Uma mensagem no WhatsApp, de Carlos.');
     expect(cards).toHaveLength(1);
   });
   test('os cartões recebem as mesmas que foram faladas', async () => {

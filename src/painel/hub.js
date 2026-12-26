@@ -219,7 +219,7 @@ export class PanelHub extends EventEmitter {
         const ok = pauseVoice({ until: ms ? Date.now() + ms : null }).ok;
         this.add('jarvis', ok ? `Escuta pausada${ms ? ` por ${spokenDuration(ms)}` : ''}.` : 'Não consegui pausar.');
       } else if (!spoke) {
-        this.add('jarvis', result.action === 'cancel' || result.action === 'quiet' ? 'Certo.' : 'Não entendi. Pode escrever de outro jeito?');
+        this.add('jarvis', result.action === 'cancel' || result.action === 'quiet' ? 'Certo.' : parseConfirmation(text) !== null ? 'Não há nenhuma pergunta em aberto: a anterior já perdeu a validade. Faça o pedido de novo, por favor.' : 'Não entendi. Pode escrever de outro jeito?');
       }
       // Só uma consulta no meio: a pergunta anterior continua valendo
       if (waiting && result.aside) this.pending = { match: waiting.match, message: this.add('jarvis', waiting.question, { confirmar: true }) };

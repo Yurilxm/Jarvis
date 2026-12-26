@@ -19,6 +19,11 @@ const BARGE_MAX_WINDOWS = 100;
 const JUST_STOP = /^((para|pare|parar|chega|quieto|quieta|silencio|basta|espera|para ai|para de falar|pode parar|pode parar de falar|ta|ta bom|ok|beleza|certo|entendi|ja entendi|ja li|ja vi|ja sei)( |$)){1,3}$/;
 const HEARD_ENOUGH_MS = 1500; // menos que isso, a pessoa não ouviu o que estaria aceitando
 
+/** Fala bem mais baixa que o chamado: costuma ser outra pessoa, longe do microfone. */
+const FAR = 0.35;
+/** "Está captando muito": só quem fala perto. */
+const CLOSE_ONLY = { near: 0.65, farStart: 0.4 };
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -137,7 +142,7 @@ export class VoiceSession {
     const { mic, recognizer, state, log } = this.deps;
     const measure = createWindower(SAMPLE_RATE, (win) => {
       const level = rmsLevel(win);
-      this.noise.push(level);
+      if (this.status !== "falando") this.noise.push(level); // na despedida ele escuta, e a voz é a dele
       if (this.lately.push(level) > 30) this.lately.shift();
     });
 
@@ -159,7 +164,7 @@ export class VoiceSession {
       this._setStatus(this.mode === "resume" ? "pausado" : "aguardando");
     });
 
-    recognizer.on("wake", () => { this.wakePending = true; this.voiceLevel = voiceLevel(this.lately) || undefined; });
+    recognizer.on("wake", () => { this.wakePending = true; this.voiceLevel = voiceLevel(this.lately) || undefined; this.calledAt = this.voiceLevel; });
     recognizer.on("resume", () => { this.resumePending = true; });
     recognizer.on("cancel", () => this.cancelCurrent());
     recognizer.on("down", (err, { delayMs }) =>
@@ -198,12 +203,12 @@ export class VoiceSession {
    * Roda uma etapa cancelável publicando o status e o modo do reconhecedor.
    * Ao sair, restaura os anteriores (a fala acontece dentro do comando).
    */
-  async _step(status, detail, fn) {
+  async _step(status, detail, fn, mode = "cancel") {
     const previous = { status: this.status, mode: this.mode };
     const controller = new AbortController();
     this.aborts.add(controller);
     this._setStatus(status, detail);
-    if (this.mode !== "cancel") this._setMode("cancel");
+    if (this.mode !== mode) this._setMode(mode);
     try {
       return await fn(controller.signal);
     } finally {
@@ -241,7 +246,7 @@ export class VoiceSession {
    *   `eager` já aceita interrupção enquanto o áudio é gerado
    * @returns {Promise<boolean>} false se foi interrompida ou não saiu som
    */
-  async say(text, { bargeIn = true, eager = false, ...opts } = {}) {
+  async say(text, { bargeIn = true, eager = false, mode = "cancel", ...opts } = {}) {
     if (!text) return false;
     this.lastSaid = String(text);
     this.deps.onMessage("jarvis", text);
@@ -260,7 +265,7 @@ export class VoiceSession {
         await sleep(this.deps.tailMs);
         if (!this.barge) this.hearing = null;
         return spoken && !signal.aborted && !this.barge;
-      })
+      }, mode)
     );
     this.speaking = turn.catch(() => {});
     return turn;
@@ -302,7 +307,9 @@ export class VoiceSession {
   }
 
   async _waitForWake() {
-    this.wakePending = false;
+    // Chamou de novo enquanto ele se despedia: atende
+    if (!this.calledAgain) this.wakePending = false;
+    this.calledAgain = false;
     while (this.running && !this.wakePending) {
       if (this.deps.state.read().paused) return false;
       await sleep(Math.min(this.deps.pollMs, 100));
@@ -332,7 +339,9 @@ export class VoiceSession {
     const cfg = this.deps.readConfig();
     if (cfg.greetOnWake === false) return;
     this._dropBarge();
-    await this.say(cfg.wakeFarewell ?? "Precisando é só chamar.", { bargeIn: false });
+    this.wakePending = false;
+    await this.say(cfg.wakeFarewell ?? "Precisando é só chamar.", { bargeIn: false, mode: "wake" });
+    this.calledAgain = this.wakePending;
   }
 
   _dropBarge() {
@@ -435,7 +444,7 @@ export class VoiceSession {
       this.saidBye = false;
 
       this.interrupted = false;
-      const result = await this._execute(heard.text, confirmed, waiting?.match);
+      const result = await this._execute(heard.text, confirmed, waiting?.match, heard.far);
       if (!this.running) break;
       // "Antes, vê se já consertaram": respondeu e a pergunta anterior continua valendo
       if (waiting && result.aside && !this.interrupted) {
@@ -556,6 +565,7 @@ export class VoiceSession {
         noise: this.noise,
         voiceLevel: this.voiceLevel,
         signal: controller.signal,
+        ...(cfg.vozDePerto ? CLOSE_ONLY : {}),
         ...(over ? { preRoll: Buffer.concat(over) } : {}),
       });
     } catch (err) {
@@ -572,7 +582,8 @@ export class VoiceSession {
 
     if (!capture.hadVoice) return { end: true, farewell: true };
     // Quem passa a falar mais baixo continua sendo ouvido
-    if (capture.level) this.voiceLevel = Math.min(this.voiceLevel ?? capture.level, capture.level);
+    const far = Boolean(capture.level && this.calledAt && capture.level < this.calledAt * FAR);
+    if (capture.level && !far) this.voiceLevel = Math.min(this.voiceLevel ?? capture.level, capture.level);
 
     try {
       const text = await this._step("transcrevendo", "", (signal) =>
@@ -587,7 +598,7 @@ export class VoiceSession {
         deps.log(`Você disse: ${text}`);
         deps.onMessage("user", text);
       }
-      return { text };
+      return { text, far };
     } catch (err) {
       if (err.code !== "aborted") {
         deps.log(`Erro na transcrição: ${err.message}`);
@@ -600,10 +611,10 @@ export class VoiceSession {
     }
   }
 
-  async _execute(text, confirmed, pending) {
+  async _execute(text, confirmed, pending, far) {
     try {
       return await this._step("processando", "", (signal) =>
-        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o), ...(confirmed ? { confirmed } : {}), ...(pending ? { pending } : {}) }));
+        this.deps.handle(text, { signal, speak: (t, o) => this.say(t, o), ...(confirmed ? { confirmed } : {}), ...(pending ? { pending } : {}), ...(far ? { far } : {}) }));
     } catch (err) {
       this.deps.log(`Erro ao executar: ${err.message}`);
       await this.say("Aconteceu um erro ao executar o comando.");

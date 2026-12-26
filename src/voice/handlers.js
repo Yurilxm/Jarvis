@@ -35,7 +35,7 @@ import { panelEmail, showInPanel } from "../painel/link.js";
 import { fullReadme, projectDetails, readReadme } from "../workspace/details.js";
 import { newProjectRequest } from "../workspace/new-project.js";
 import { findAnywhere, findMention } from "../workspace/mention.js";
-import { movedToPhone, noteRequest, retryOf, saidTurnOff } from "./followup.js";
+import { movedToPhone, noteRequest, retryOf, noteTalk, saidTurnOff, searchTalk } from "./followup.js";
 import { listWorkspace, projectState } from "../workspace/projects.js";
 import { systemAction } from "./system.js";
 import { interpretWithAI, isAssistantEnabled, needsConfirmation, NO_ACTION, NOT_LINKED, rememberTurn } from "./assistant.js";
@@ -207,6 +207,19 @@ function saidMessage(step, said = "") {
   const spoken = words(texto);
   return words(nome).every((w) => heard.has(w)) && spoken.filter((w) => heard.has(w)).length >= spoken.length * 0.6;
 }
+
+/** O que a IA propõe precisa ter sido dito: "desligar" não é o computador, e "A Cabana no minuto 25" não é um lembrete. */
+function grounded(pc, local, said = "") {
+  const t = normalize(said);
+  if (/^(desligar|reiniciar)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG && /\b(computador|pc|maquina|windows|notebook)\b/.test(t);
+  if (/^(fechar-tudo|fechar-terminal)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG;
+  if (local?.tipo === "lembrete" && /^(criar|quando)$/.test(local.pedido.acao)) return /\b(lembr\w*|avis\w*|alarme|timer|despert\w*|cronometr\w*|temporizador|esquec\w*|cham[ae]\w*|acord\w*)\b/.test(t);
+  return true;
+}
+const SEES_PANEL = /\b(painel|jarvis|interface|dashboard|on ?board\w*|checkup|comandos)\b/;
+
+/** A IA também não entendeu: em conversa de fundo, melhor calar. */
+const LOST = /\bnao (entendi|ficou claro|compreendi)\b|\bpode (repetir|me explicar|explicar melhor)\b/;
 
 const currentProject = (cwd) => ({ name: path.basename(cwd), path: cwd });
 
@@ -551,7 +564,7 @@ const JIRA_WORDS = /\b(taref\w+|tasks?|jira|issues?|tickets?|cards?|chamados?|sp
 const HOME_TOPIC = /\b(tv|televisao|celular|telefone|monitor|tela|mouse|teclado|microfone|whats ?app|discord|video|jogo|wi ?fi|internet|e ?mails?|computador|pc|notion|agenda|terminal|terminais|powershell|janelas?|abas?|programas?|aplicativos?)\b/;
 const offJira = (match, said) => /^jira-/.test(match.intent ?? "") && (HOME_TOPIC.test(normalize(said)) || (normalize(said).split(" ").length > 9 && !/\b(fazer|hoje|trabalho)\b/.test(normalize(said)))) && !JIRA_WORDS.test(normalize(said).replace(/\b(para|a|que) fazer\b/g, " "));
 /** A IA leu "tudo que eu já trabalhei" numa frase sobre arquivos e escolheu as tarefas. */
-const farFetched = (match, said) => (/^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said))) || offJira(match, said) || noise(match, said);
+const farFetched = (match, said) => (/^jira-/.test(match.intent) && tokenize(said).length > LONG && !JIRA_WORDS.test(normalize(said))) || offJira(match, said) || noise(match, said) || (match.intent === "painel" && !SEES_PANEL.test(normalize(said)));
 /** Conversa de fundo comprida, sem nenhuma palavra do comando: "além do meu próprio poder reagiu a tempo" não é status. */
 const REPORTS = /^(status|today|history|branch-list|scan|checkup|workspace|profile-show|voice-status|presence)$/;
 const ASKS = /\b(quer\w*|qual|quais|quant\w+|como|mostr\w+|fal[ae]|diz|ver|ve|veja|tenho|tem|lista\w*|roda\w*|abr\w+|resum\w+)\b/;
@@ -640,6 +653,8 @@ async function route(text, opts) {
     const again = movedToPhone(text, opts.pending) ?? retryOf(text);
     if (again) return { ...(await route(again, { ...opts, pending: undefined, single: true })), refeito: again };
     if (saidTurnOff(text)) return { action: "cancel", intent: "cancel" };
+    const subject = opts.pending ? null : searchTalk(text);
+    if (subject) return executeIntent({ intent: "web", argv: ["__web__", "pesquisar"], request: { acao: "pesquisar", ...subject }, description: "Abre ou pesquisa em um site" }, opts);
   }
   // No ditado, o que se fala é texto: não é comando nem vai para a IA
   if (dictating() && !opts.fromKeyboard) {
@@ -694,7 +709,7 @@ async function route(text, opts) {
   const site = explained || extension || phone || panel || local ? null : webRequest(said);
   const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
   // Uma conversa comprida não desliga nem fecha tudo por palpite da IA
-  if (opts.fromAI && /^(desligar|reiniciar|fechar-tudo|fechar-terminal)$/.test(asked?.acao ?? "") && tokenize(opts.dito ?? "").length > LONG) return { action: "unknown" };
+  if (opts.fromAI && !grounded(asked, local, opts.dito)) return { action: "unknown" };
   // "Abre o painel" e outras frases prontas ganham de um programa de nome parecido
   const pc = asked && (!/^(abrir|fechar)$/.test(asked.acao) || !match.intent || match.matchedBy !== "phrase" || asked.claro) ? asked : null;
   const mail = explained || extension || phone || site || pc || panel || local ? null : mailRequest(correctMishearing(text), { project, recent: Boolean(mailTopic()) || Number.isInteger(await (opts.focus ?? panelEmail)()) });
@@ -732,11 +747,18 @@ async function route(text, opts) {
   // fica de reserva para quando ela não estiver disponível.
   const guessed = !match.intent || match.matchedBy === "keyword";
   if (guessed && opts.fromAI) return { action: "unknown" }; // a IA não chama a si mesma
+  // Voz baixa, de longe, sem pedir nada: é outra pessoa conversando
+  if (guessed && opts.far && !opts.pending && !looksLikeOrder(text)) return { action: "none" };
   if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(cfg)) {
     dim("[voz] Frase fora da lista: enviando só o texto para a IA...");
     const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, cfg });
     if (opts.signal?.aborted) return { action: "cancelled" };
+    if (reply?.answer && !opts.fromPhone && !opts.fromKeyboard && !looksLikeOrder(text) && !/\?\s*$/.test(text) && (reply.answer === NO_ACTION || reply.answer === NOT_LINKED || LOST.test(normalize(reply.answer)))) {
+      dim("[voz] Parece conversa de fundo: não respondi.");
+      return { action: "none", intent: "ai-answer" };
+    }
     if (reply?.answer) {
+      if (reply.answer !== NO_ACTION && reply.answer !== NOT_LINKED) noteTalk({ pergunta: text, assunto: reply.assunto, resposta: reply.answer });
       info("Jarvis (IA): " + reply.answer);
       if (reply.provider) dim("[voz] Respondido por: " + reply.provider);
       if (/\b(nao (tenho|posso|consigo) (acesso|um comando|como|fazer|realizar|executar|abrir|enviar|apagar)|nao e possivel)\b/.test(normalize(reply.answer))) noteFailure(text, "a IA respondeu que não dá");
@@ -747,7 +769,8 @@ async function route(text, opts) {
     if (reply?.steps) {
       // "Abre o WhatsApp" sem falar do celular é aqui: a IA às vezes acrescenta
       if (!opts.fromPhone && !/\b(celular|telefone|smartphone|aparelho|android)\b/.test(normalize(said))) reply.steps = reply.steps.map((s) => s.replace(/\s+(?:l[aá] )?no (?:meu )?(?:celular|telefone)\b/i, ""));
-      if (reply.steps.every((s) => saidMessage(s, said) || isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true, dito: said });
+      const invented = reply.steps.some((s) => /\bpainel\b/.test(normalize(s))) && !SEES_PANEL.test(normalize(said));
+      if (!invented && reply.steps.every((s) => saidMessage(s, said) || isKnown(s, { fromPhone: opts.fromPhone }))) return runSteps(reply.steps, { ...opts, fromAI: true, dito: said });
       if (looksLikeOrder(text)) noteFailure(text, "não entendi");
       await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };

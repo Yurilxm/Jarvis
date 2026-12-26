@@ -7,6 +7,7 @@ import { forgetSubject } from '../pc/subject.js';
 import { notifyPanel } from '../painel/link.js';
 import { forgetTurns } from './assistant.js';
 import { dictationRequest, runDictation } from '../pc/dictation.js';
+import { notepadRequest, runNotepad } from '../pc/notepad.js';
 import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
 import { pcRequest } from '../pc/requests.js';
@@ -29,6 +30,7 @@ import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
 import { forgetFollowup } from './followup.js';
 import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
+import { hearingRequest, setHearing } from './hearing.js';
 import { routineRequest, runRoutineRequest } from './routines.js';
 
 /** Pedidos resolvidos aqui mesmo, sem IA: computador, celular, arquivos, lembretes e testes do GitHub. */
@@ -52,6 +54,8 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   const gpt = chatGptRequest(said);
   if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
+    ?? make('escuta', hearingRequest(said), 'Ajusta a escuta')
+    ?? make('notas', notepadRequest(said), 'Escreve no Bloco de Notas')
     ?? make('tv', tvRequest(said), 'Controla a TV')
     ?? make('abas', tabsRequest(said), 'Cuida das abas do navegador')
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
@@ -82,7 +86,9 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites();
     await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
     await speak('Limpei a conversa. Pode falar.');
-  } else if (tipo === 'rotina') {
+  } else if (tipo === 'escuta') await speak(setHearing(pedido, deps.escuta), { maxChars: 500 });
+  else if (tipo === 'notas') await speak((await runNotepad(pedido, deps.notas)).fala);
+  else if (tipo === 'rotina') {
     const { fala, pergunta } = runRoutineRequest(pedido, { confirmed, known: (s) => isKnown(s) });
     if (pergunta) return ask(pergunta);
     await speak(fala, { maxChars: 700 });

@@ -60,6 +60,7 @@ const SCHEMA = {
     argumento: { type: 'STRING' },
     texto: { type: 'STRING' },
     passos: { type: 'ARRAY', items: { type: 'STRING' } },
+    assunto: { type: 'STRING' },
   },
   required: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
   propertyOrdering: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
@@ -129,11 +130,16 @@ Escolha UMA opção e responda em JSON:
 - "passos": algo no computador, no celular, um lembrete ou mais de uma ação. Preencha "passos" com 1 a 4 frases curtas, na ordem, escritas SÓ nos moldes abaixo, trocando o que está em MAIÚSCULAS. O Jarvis executa cada uma.
 - "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. "texto" é o que pesquisar no Google.
 - "resposta": conversa, curiosidade, conhecimento geral de qualquer assunto, explicação ou pergunta sobre o que você faz. "texto" é a resposta em português falado, sem formatação, porque será lida em voz alta: uma ou duas frases para conversa, até cinco para explicar algo.
-- "nada": frase sem sentido ou que não foi dirigida a você.
+- "nada": frase sem sentido, conversa de outras pessoas captada pelo microfone ou que não foi dirigida a você. Exemplos: "não tá nem dentro, tá me chamando no telefone", "acho que ele não quer aumentar não", "você nunca viu esse projeto, deve ser bom". Na dúvida entre conversar e "nada", use "nada".
 
 Regras:
 - "Por que", "como assim", "me explica", "o que é": use "resposta" e explique você mesmo. Não mande pesquisar o que você sabe.
 - Se a frase continuar a conversa recente ("e por quê?", "me fala mais"), responda sobre aquele assunto.
+- Em "resposta", preencha também "assunto": de 2 a 8 palavras para pesquisar aquilo no Google, com os nomes escritos do jeito certo. Exemplo: "dublador do Escanor Nanatsu no Taizai".
+- "Isso", "ele", "ela" em um pedido de pesquisa é o assunto da conversa recente: escreva o assunto, nunca a palavra "isso" nem a frase do pedido.
+- Morte, data, elenco, número ou nome de que você não tem certeza: diga que não tem certeza e ofereça pesquisar. Não se contradiga nem chute.
+- "Desligar" sozinho é encerrar a conversa: use o comando "cancel". Desligar o computador só se a pessoa disse computador, PC ou máquina.
+- Lembrete só se a pessoa pediu para lembrar ou avisar. Nome de filme com minuto não é lembrete.
 - O campo "tipo" vem primeiro no JSON, com os campos "comando", "argumento" e "texto".
 - Campo que não se aplica fica "", e "passos" fica [].
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
@@ -181,7 +187,7 @@ const DENIES = /\bmodelo de linguagem\b|\bnao (tenho|possuo|consigo ter) (nenhum
 export const NOT_LINKED = 'Não liguei essa frase a nenhum comando meu. Diga de outro jeito. Para e-mail, por exemplo: qual é o meu último e-mail, ou: acha o e-mail do GitHub.';
 
 export const NO_ACTION = 'Não entendi o que você quer que eu faça, então não fiz nada. Diga de outro jeito ou peça: mostra os comandos.';
-const DOING = '(ger|abr|le|l|mostr|rod|execut|coloc|exib|envi|busc|verific|analis|cri|atualiz|prepar|carreg|process|monitor|fa[zç]|copi|salv|fech|deslig|lig|mov)';
+const DOING = '(ger|abr|le|l|mostr|rod|execut|coloc|exib|envi|busc|verific|analis|cri|atualiz|prepar|carreg|process|monitor|fa[zç]|copi|salv|fech|deslig|lig|mov|ajust|mant|melhor|reduz|aument|diminu|configur|corrig|evit)';
 const PROMISE = new RegExp(`\\b(vou|irei|ja vou|estou|to) (te |lhe |ja |agora |aqui )*${DOING}(ar|er|ir|ando|endo|indo)\\b|\\b(gerei|abri|mostrei|coloquei|executei|rodei|copiei|enviei|salvei|atualizei|criei|fechei|desliguei)\\b`);
 
 /** Uma resposta só de texto não executa nada: "vou gerar o resumo" seria mentira. */
@@ -219,7 +225,8 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
     const invented = INVENTED.find(([re]) => re.test(normalize(answer)));
     if (invented) return { steps: [invented[1]] };
     if (promisesAction(answer)) return { answer: NO_ACTION };
-    return answer ? { answer } : null;
+    const assunto = plain(data.assunto, 120);
+    return answer ? { answer, ...(assunto ? { assunto } : {}) } : null;
   }
   if (data?.tipo === 'pesquisa') {
     const query = plain(data.texto, 200);

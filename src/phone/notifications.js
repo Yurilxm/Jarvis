@@ -46,10 +46,41 @@ export function about(list, text) {
   return hit.length ? hit : list;
 }
 
-/** @param {{ detalhe?: boolean }} [opts] */
+/** Só as que esta pessoa mandou: "meu pai" vale pelo nome salvo. */
+export function fromPerson(list, who) {
+  const words = normalize(nickOf(who) ?? who).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+  return list.filter((n) => { const de = normalize(n.de).split(/[^\p{L}\p{N}]+/u); return words.length && words.every((w) => de.some((d) => d === w || (w.length >= 5 && editDistance(d, w) <= 1))); });
+}
+
+const COUNT = ['', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez'];
+const many = (n, um, varios) => `${COUNT[n] ?? n} ${n === 1 ? um : varios}`;
+const join = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0] ?? '');
+const SYSTEM = /^(gerenciamento|sistema|android|configurac|system|google play|servicos|play store)/;
+
+/** "Duas mensagens no WhatsApp, de Bruno e do seu pai. YouTube: canal tal." O texto fica nos cartões. */
+function summary(list) {
+  const groups = new Map();
+  for (const n of list) { const key = SYSTEM.test(normalize(n.app)) ? '' : n.app; groups.set(key, [...(groups.get(key) ?? []), n]); }
+  const chat = (n) => /^(whatsapp|discord|telegram|messenger|instagram)$/.test(n.marca ?? '') || /\b(mensagens|telegram|sms)\b/.test(normalize(n.app));
+  const parts = [...groups].filter(([app]) => app).sort((a, b) => chat(b[1][0]) - chat(a[1][0])).map(([app, l]) => {
+    if (chat(l[0])) {
+      const names = [...new Set(l.map((n) => (kin(n.de) ? kin(n.de).replace(/^seu /, 'do seu ').replace(/^sua /, 'da sua ') : cut(spoken(n.de), 40) && `de ${cut(spoken(n.de), 40)}`)).filter(Boolean))];
+      return `${many(l.length, 'mensagem', 'mensagens')} no ${app}${names.length ? `, ${join(names.slice(0, 4))}${names.length > 4 ? ' e outros' : ''}` : ''}`;
+    }
+    const what = cut(spoken(l[0].de || l[0].texto), 50);
+    return l.length > 1 ? `${many(l.length, 'notificação', 'notificações')} do ${app}` : `${app}${what ? `: ${what}` : ''}`;
+  });
+  const shown = parts.slice(0, 5);
+  const system = (groups.get('')?.length ?? 0) + parts.length - shown.length;
+  if (system) shown.push(shown.length ? `e mais ${many(system, 'aviso', 'avisos').replace(/^uma/, 'um').replace(/^duas/, 'dois')}` : `só ${many(system, 'aviso', 'avisos').replace(/^uma/, 'um').replace(/^duas/, 'dois')} do sistema`);
+  return shown.map((s) => end(s.replace(/^./u, (c) => c.toUpperCase()))).join(' ');
+}
+
+/** Resumo por aplicativo; com `detalhe`, lê o texto. @param {{ detalhe?: boolean }} [opts] */
 export function sayNotifications(list, { soWhatsApp = false, detalhe = false } = {}) {
   if (!list.length) return soWhatsApp ? 'Nenhuma mensagem pendente no WhatsApp do celular.' : 'Não há notificações no celular.';
-  const first = list.slice(0, detalhe ? 6 : 4);
+  if (!detalhe) return summary(list);
+  const first = list.slice(0, 6);
   const rest = list.length - first.length;
-  return `${first.map((n) => sayOne(n, detalhe ? 260 : 120)).join(' ')}${rest ? ` E mais ${rest}, nos cartões da conversa.` : ''}`;
+  return `${first.map((n) => sayOne(n, 260)).join(' ')}${rest ? ` E mais ${rest}, nos cartões da conversa.` : ''}`;
 }

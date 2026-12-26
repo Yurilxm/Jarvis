@@ -30,7 +30,7 @@ const THIS = /\b(esse|este|desse|deste|nesse|ele|dele|isso|aquele)\b/;
 const FILLER = new Set(`a o as os um uma uns umas de do da dos das d e em no na nos nas para por com sem que qual quais quem me mim meu minha meus minhas eu voce vc ele ela eles isso isto esse essa este esta esses essas aquele aquela
 ai aqui la ali ta to esta estao estou tava foi ser sao era deu dar da pode poderia consegue conseguir quero queria favor jarvis agora ja so mais outro outra tudo todo todos toda todas tambem entao assim mesmo sim nao tipo ne oi ei bom cara
 email emails caixa entrada mensagem mensagens lixo lixeira spam quarentena propaganda propagandas promocoes promocao newsletter newsletters fora volta importante importantes lido lidos ler ultimo ultimos novo novos recente recentes primeiro dois duas tres quatro cinco chegar chegaram
-dizendo falando fala diz sobre veio vieram mandou mandaram chegou recebi tem tenho vendo ve ver viu cade onde le leia lendo leu resume resuma escrito trata se como tela painel conversa chat voz alto alta depois
+dizendo falando fala falar dizer diga conta contar explica explicar dele dela sobre veio vieram mandou mandaram chegou recebi tem tenho vendo ve ver viu cade onde le leia lendo leu resume resuma escrito trata se como tela painel conversa chat voz alto alta depois
 acesso acabou acabei fale perfeito obrigado obrigada legal beleza verdade traduz traduzir traduza portugues ingles porque como
 algum alguma alguns algumas quantos quantas quanto traz traga trazer desfaz devolve leva levar leve realmente pro pra lixos serio certeza
 agente claude codar coding programar codigo projeto aplicativo app site repositorio comeca comecar gente abre abrir abra acha achar ache encontra encontrar encontre procura procurar procure busca buscar busque localiza mostra mostrar mostre
@@ -77,8 +77,9 @@ export function mailRequest(text, { recent = false, project } = {}) {
   if (/\bquarentena\b/.test(t) && !AWAY.test(t) && /\b(como|quantos|status|tem|esta)\b/.test(t)) return request('estado');
   if (AWAY.test(t) && (about || recent) && !(OTHER_WORK.test(t) && !about) && !/\b(tela|conversa|chat|terminal)\b/.test(t)) return request('quarentena', { limite });
   const latest = about && !varios && LATEST.test(t);
+  if (recent && latest && some && READ.test(t)) return request('ler', { atual: false });
   if (latest && !some) return request(READ.test(t) && !/\bqual\b/.test(t) ? 'ler' : 'achar', { ultimo: true, atual: false });
-  if (READ.test(t) && !varios && (some || THIS.test(t) || /\bultimo\b/.test(t))) return request('ler');
+  if (READ.test(t) && !varios && (some || recent || THIS.test(t) || /\bultimo\b/.test(t))) return request('ler');
   if (about && some && FIND.test(t)) return request('achar');
   return null;
 }

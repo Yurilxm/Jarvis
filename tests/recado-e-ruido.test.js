@@ -118,5 +118,6 @@ describe('televisão no fundo', () => {
     const r = await listen([...Array(10).fill(0.1), ...Array(12).fill(0.02), ...Array(12).fill(0.0005)], Array(100).fill(0.0005), { voiceLevel: 0.1 });
     expect(r.durationMs).toBe(3200);
   });
+  test('conversa solta, longe do microfone, não começa um pedido', async () => expect((await listen([...Array(5).fill(0.0005), ...Array(25).fill(0.015), ...Array(12).fill(0.0005)], Array(100).fill(0.0005), { voiceLevel: 0.1 })).hadVoice).toBe(false));
   test('uma batida não conta como o volume da pessoa', () => expect(voiceLevel([0.01, 0.9, 0.05, 0.05, 0.05, 0.05])).toBe(0.05));
 });

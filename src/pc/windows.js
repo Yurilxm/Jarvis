@@ -1,6 +1,6 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { findApp, listApps, powershell } from './apps.js';
-import { stripHead } from './requests.js';
+import { lastOpened, stripHead } from './requests.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /** Organiza janelas: "Chrome na esquerda, VS Code na direita". Nunca fecha nada. */
@@ -18,6 +18,10 @@ const NOT_WINDOW = /\b(volume|som|musica|emails?|branch|commit|celular|telefone|
 export function windowsRequest(text) {
   const t = stripHead(normalize(stripWakeWord(text)).replace(/[.!?]+$/, '')).replace(/^que (voce )?/, '').replace(/\s*\b(por favor|pra mim|para mim|agora)$/, '');
   if (NOT_WINDOW.test(t) || /\bnao\b/.test(t)) return null;
+  // "Agora coloca ele na minha tela": traz para a frente o que acabou de abrir
+  const front = t.replace(/\s+(por favor|(?:pra|para) mim|agora)$/, '').match(/^(?:(?:e|ai|agora) )*(?:coloc\w+|bot[ae]\w*|p[oo]e|mostr\w+|deix\w+|tra[zg]\w*|pass\w*|jog\w+) (?:(?:o|a|meu|minha) )*(.+?) (?:aqui )?(?:n?a|pra|para)(?: a)?(?: minha)? (?:tela|frente)(?: (?:pra|para) mim)?$/)?.[1];
+  const opened = lastOpened();
+  if (front && opened && (/^(ele|ela|isso)$/.test(front) || normalize(opened).startsWith(front) || front.startsWith(normalize(opened)))) return { acao: 'organizar', janelas: [{ alvo: opened, lugar: 'frente' }] };
   const alone = t.match(/^(maximiz\w+|minimiz\w+|restaur\w+)\s+(?:(?:a janela d[eoa]|o|a|meu|minha)\s+)*(.+)$/);
   if (alone && !/^(tudo|todas?|as janelas|janelas|tela)/.test(alone[2])) return { acao: 'organizar', janelas: [{ alvo: alone[2], lugar: alone[1].startsWith('max') ? 'cheia' : alone[1].startsWith('min') ? 'minimizada' : 'normal' }] };
   const parts = t.split(new RegExp(`(?<=${POS})\\s*(?:,\\s*(?:e\\s+)?|\\s+e\\s+(?:tambem\\s+)?|\\s*;\\s*|\\s+)`)).map((p) => p.replace(/^(e|depois|ai)\s+/, '').trim()).filter(Boolean);
@@ -62,6 +66,7 @@ foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
   switch ($j.lugar) {
     'esquerda' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$mw,$a.Height) } 'direita' { $ok=[JarvisJanela.J]::Put($h,$a.X+$mw,$a.Y,$a.Width-$mw,$a.Height) }
     'cima' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$a.Width,$mh) } 'baixo' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y+$mh,$a.Width,$a.Height-$mh) }
+    'frente' { $ok=[JarvisLista.L]::Front($h) }
     'cheia' { [void][JarvisJanela.J]::ShowWindow($h,3); $ok=$true } 'minimizada' { [void][JarvisJanela.J]::ShowWindow($h,6); $ok=$true } 'normal' { [void][JarvisJanela.J]::ShowWindow($h,9); $ok=$true }
     'outro' { $o=[Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $s.DeviceName } | Select-Object -First 1; if ($o) { $b=$o.WorkingArea; $ok=[JarvisJanela.J]::Put($h,$b.X,$b.Y,$b.Width,$b.Height) } else { $ok='um' } }
   }
@@ -69,7 +74,7 @@ foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
 }
 ConvertTo-Json -Compress -InputObject @($out)`;
 
-const SAID = { esquerda: 'na esquerda', direita: 'na direita', cima: 'em cima', baixo: 'embaixo', cheia: 'em tela cheia', minimizada: 'minimizado', normal: 'restaurado', outro: 'no outro monitor' };
+const SAID = { esquerda: 'na esquerda', direita: 'na direita', cima: 'em cima', baixo: 'embaixo', cheia: 'em tela cheia', minimizada: 'minimizado', normal: 'restaurado', outro: 'no outro monitor', frente: 'na sua frente' };
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
 /** @returns {Promise<string>} a resposta */
