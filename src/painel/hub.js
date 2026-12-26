@@ -136,10 +136,10 @@ export class PanelHub extends EventEmitter {
   /** Lixeirinha do painel: a pergunta e o "Sim" são os mesmos da voz. @param {{ uid?: number, grupo?: 'lixo' }} what */
   trashMail(what) {
     if (this.busy) return false;
-    const key = what.grupo ?? what.uid;
+    const key = what.grupo ?? what.uids?.join() ?? what.uid;
     if (this.pending && this.pending.key === key) return true; // clicou de novo: a pergunta já está na tela
     this._forget();
-    this.add('voce', what.grupo ? 'Excluir todos os e-mails do lixo' : 'Excluir este e-mail');
+    this.add('voce', what.grupo ? 'Excluir todos os e-mails do lixo' : what.uids ? `Excluir os marcados (${what.uids.length})` : 'Excluir este e-mail');
     this._run('', undefined, { mailRequest: { acao: 'lixeira', busca: { palavras: [], falha: false }, ...what } }).then(() => { if (this.pending) this.pending.key = key; });
     return true;
   }

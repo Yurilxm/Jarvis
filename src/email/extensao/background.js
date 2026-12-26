@@ -27,6 +27,21 @@ async function listAll(folderId) {
   }
 }
 
+const FEW = 30;
+/**
+ * Os e-mails da ordem que estão na pasta. Poucos: pergunta por um de cada vez, sem ler
+ * a caixa inteira, que é o que demorava. Muitos, ou se a busca falhar: lê a pasta.
+ */
+async function pick(folderId, wanted) {
+  if (wanted.size <= FEW) {
+    try {
+      const pages = await Promise.all([...wanted].map((headerMessageId) => messenger.messages.query({ folderId, headerMessageId })));
+      return pages.flatMap((p) => p.messages).filter((m) => wanted.has(bare(m.headerMessageId)));
+    } catch { /* este Thunderbird não aceita a busca: lê a pasta */ }
+  }
+  return (await listAll(folderId)).filter((m) => wanted.has(bare(m.headerMessageId)));
+}
+
 /** De onde e para onde. Só estes três lugares existem para a extensão. */
 const PLACES = ['entrada', 'quarentena', 'lixeira'];
 async function placesOf(account) {
@@ -41,8 +56,9 @@ async function findSource(order, wanted) {
     const places = await placesOf(account);
     const source = places[order.de];
     if (!places.entrada || !source) continue;
-    const found = (await listAll(source.id)).filter((m) => wanted.has(bare(m.headerMessageId)));
+    const found = await pick(source.id, wanted);
     if (!best || found.length > best.found.length) best = { account, places, source, found };
+    if (new Set(found.map((m) => bare(m.headerMessageId))).size === wanted.size) break; // achou todos: não olha as outras contas
   }
   return best && best.found.length ? best : null;
 }
@@ -86,7 +102,7 @@ async function run(order) {
     }
   }
   // Confere na pasta de origem em vez de confiar no retorno
-  const remaining = new Set((await listAll(place.source.id)).map((m) => bare(m.headerMessageId)));
+  const remaining = new Set((await pick(place.source.id, new Set(queue.map((m) => bare(m.headerMessageId))))).map((m) => bare(m.headerMessageId)));
   const moved = [];
   for (const m of queue) {
     const id = bare(m.headerMessageId);

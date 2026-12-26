@@ -3,10 +3,15 @@ import { APPS, connectAdb, sendTv } from './control.js';
 import { discover } from './discover.js';
 import { listTvs, saveTv } from './store.js';
 import { device } from './ui.js';
-import { runWatch, watchRequest } from './watch.js';
+import { CHANNEL, runWatch, watchRequest } from './watch.js';
 
 /** "Liga a TV", "abaixa o volume da TV", "abre a Netflix na TV", "procura a TV na rede". */
 const TV = /\b(tv|tevê|teve|televisao|televisor|tv ?box)\b/;
+/** Falou da TV há pouco: "aumenta mais" é o volume dela, não o do computador. */
+const TALK_MS = 5 * 60 * 1000;
+let talk = { at: 0 };
+export const forgetTvTalk = () => { talk = { at: 0 }; };
+const CHANGE = new RegExp(`^(?:coloc|bot|poe|volt|vai|pass|mud|troc|abr)\\w* (?:l[a] )?(?:n?[oa]|pr[oa]|para(?: [oa])?|em) (?:canal )?(?:${CHANNEL.source.slice(2, -3)})(?: \\d+)?$`);
 const NICK = { prime: 'prime video', amazon: 'prime video', disney: 'disney plus', 'disney+': 'disney plus', hbo: 'max', 'hbo max': 'max' };
 
 /** "Quais são as etapas que eu tenho que fazer na televisão pra você se conectar?" */
@@ -15,11 +20,20 @@ const LINKING = /\b(conect\w*|conex\w+|configur\w+|control\w+|pare(ar|ia|amento)
 const NOT_LINK = /\b(celular|cabo|hdmi|video ?game|fone|caixa de som|projetos?|e-?mails?|commit|agenda|notion|wi ?fi)\b/;
 
 /** @returns {{ acao: 'como-conectar'|'tecla'|'abrir'|'procurar'|'situacao', tecla?: string, vezes?: number, app?: string }|null} */
-export function tvRequest(text) {
+export function tvRequest(text, now = Date.now()) {
   const raw = stripWakeWord(String(text));
-  const t = normalize(stripPoliteness(raw) || raw).replace(/[.!?]+$/, '');
+  let t = normalize(stripPoliteness(raw) || raw).replace(/[.!?]+$/, '');
+  // Falou do computador ou do celular: o assunto deixou de ser a TV
+  if (/\b(computador|pc|celular|telefone|spotify|navegador|discord|whats\w*)\b/.test(t)) talk = { at: 0 };
+  const near = now - talk.at < TALK_MS && !TV.test(t) && listTvs().length > 0;
+  if (near) {
+    const s = t.replace(/[,.;:!?]+/g, ' ').replace(/\s+/g, ' ').replace(/^(?:(?:ta|ok|agora|entao|ai|e|nao|isso|sim|pode) )+/, '').replace(/ (?:por favor|(?:pra|para) mim|ai)$/, '').trim();
+    if (/^(?:(?:aument|sob[ei]|abaix|baix|diminu)\w*(?: (?:o |um pouco|mais|volume|som|tudo|ate|ao|no|o) ?)*(?:maximo|minimo)?|(?:mais|bem mais) (?:alto|baixo)|(?:ate |no |ao )?(?:o )?maximo)$/.test(s)) t = `${/maximo/.test(s) ? 'aumenta no maximo' : /minimo/.test(s) ? 'abaixa no minimo' : /^(?:abaix|baix|diminu)|mais baixo/.test(s) ? 'abaixa' : 'aumenta'} o volume da tv`;
+    else if (CHANGE.test(s)) t = `${s} na tv`;
+    else if (/^(?:(?:aument|abaix|coloc|bot|deix)\w*) .*\b(?:volume|som)\b/.test(s) || /^(?:paus|despaus|continu|tir\w* o som|(?:avanc|volt|pul|adiant)\w* .*(?:segundos?|minutos?|pouco)$|(?:coloc|bot|vai|pass|pul)\w* .*\bepisodio\b|(?:(?:coloc|bot|pass|vai|volt)\w* )?(?:n?o |pr[oa] |para o )?(?:proximo (?:video|episodio)|(?:video|episodio) anterior)$)/.test(s)) t = `${s} na tv`;
+  }
   if (TV.test(t) && t.split(' ').length <= 35 && HOW.test(t) && LINKING.test(t) && !NOT_LINK.test(t)) return { acao: 'como-conectar' };
-  const watch = watchRequest(t);
+  const watch = watchRequest(t, { near });
   // "Abre a Netflix na TV": aplicativo conhecido abre direto
   if (watch && !(watch.acao === 'continuar' && Object.hasOwn(APPS, NICK[watch.nome] ?? watch.nome ?? ''))) return { acao: 'assistir', pedido: watch };
   if (!TV.test(t) || t.split(' ').length > 14) return null;
@@ -30,6 +44,8 @@ export function tvRequest(text) {
   if (/\b(volume|som)\b/.test(t) || /^(aument|abaix|diminu)\w* (a |o )?(tv|televisao)/.test(t)) {
     const valor = Number(t.match(/\b(?:em|para|pra|no|a) (\d{1,3})\b/)?.[1] ?? NaN);
     if (valor >= 0 && valor <= 100) return { acao: 'volume', valor };
+    if (/\bmaximo\b/.test(t)) return { acao: 'volume', valor: 100 };
+    if (/\bminimo\b/.test(t)) return { acao: 'volume', valor: 5 };
     if (/\b(aument\w+|sob(e|ir)|mais)\b/.test(t)) return key('mais', 5);
     if (/\b(abaix\w+|diminu\w+|baix(a|ar|e)|menos)\b/.test(t)) return key('menos', 5);
     if (/\b(tir(a|ar|e)|mudo|cort(a|ar))\b/.test(t)) return key('mudo');
@@ -61,7 +77,8 @@ const STEPS = [
 const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 /** @returns {Promise<{ fala: string, linhas?: string[], titulo?: string }>} */
-export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, open = device } = {}) {
+export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, open = device, guess, now = Date.now } = {}) {
+  if (r.acao !== 'como-conectar') talk = { at: now() };
   const [tv] = tvs();
   if (r.acao === 'como-conectar') return { fala: `${tv ? `Já controlo ${tv.nome}. Para outra: ` : ''}Primeiro, deixe a TV ligada e no mesmo Wi-Fi do computador. Se for Android, abra Configurações, Sobre, e aperte OK sete vezes em Número da versão. Depois, em Opções do desenvolvedor, ligue a Depuração USB e a de rede. Aí me diga: procura a TV na rede. E, na tela da TV, marque Sempre permitir. Se os sete toques não fizerem nada, o fabricante escondeu essa opção, e aí eu não consigo controlar.`, linhas: STEPS, titulo: 'Conectar a TV' };
   if (r.acao === 'situacao') return { fala: tv ? `Sim. Controlo ${tvs().map((x) => x.nome).join(' e ')}.` : NONE };
@@ -88,7 +105,7 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
     if (tv.tipo !== 'adb') return { fala: 'Isso só funciona na TV Box com Android.' };
     const state = await connect(tv.ip);
     if (state !== 'pronta') return { fala: state === 'permitir' ? ALLOW : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
-    return { fala: await runWatch(r.pedido, open(tv.ip)) };
+    return { fala: await runWatch(r.pedido, open(tv.ip), { guess }) };
   }
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
   const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes });

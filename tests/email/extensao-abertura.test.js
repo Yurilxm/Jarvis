@@ -44,5 +44,6 @@ test('versão antiga instalada é reconhecida', () => {
   };
   expect(state('1.0.1')).toBe('antiga');
   expect(state(extensionVersion())).toBe('ativa');
+  expect(state('1.1.0')).toBe('ativa'); // só mais lenta: excluir continua funcionando até a pessoa atualizar
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -376,7 +376,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         return json(res, 200, voice.command(body.acao));
       }
       if (url.pathname === '/api/email-excluir') {
-        const what = body.grupo === 'lixo' ? { grupo: 'lixo' } : Number.isInteger(body.id) && body.id > 0 ? { uid: body.id } : null;
+        const many = Array.isArray(body.ids) && body.ids.length > 0 && body.ids.length <= 200 && body.ids.every((n) => Number.isInteger(n) && n > 0);
+        const what = body.grupo === 'lixo' ? { grupo: 'lixo' } : many ? { uids: [...new Set(body.ids)] } : Number.isInteger(body.id) && body.id > 0 ? { uid: body.id } : null;
         if (!what) throw new HttpError(400, 'E-mail inválido.');
         if (!hub.trashMail(what)) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true });

@@ -216,7 +216,7 @@ export const setPreferred = (navegador, site) => updateVoiceConfig(site && Objec
 
 /** @returns {Promise<{ ok: boolean, speech: string }>} */
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
-export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel, goTo = async (...a) => (await import('./tabs.js')).goToTab(...a) } = {}) {
+export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel, goTo = async (...a) => (await import('./tabs.js')).siteTab(...a) } = {}) {
   if (r.acao === 'onde') return { ok: true, speech: `Abri ${opened.navegador ? `no ${browserName(opened.navegador)}` : 'no seu navegador padrão'}, em uma aba nova.` };
   const name = browserName(r.navegador);
   if (r.navegador && !find(r.navegador)) return { ok: false, speech: `Não achei o ${name} neste computador.` };
@@ -232,7 +232,7 @@ export async function webAction(r, { open = openWeb, find = findBrowser, prefer 
   }
   const url = r.acao === 'pesquisar' ? site.busca + encodeURIComponent(r.termo) : r.url ?? site.url;
   // Só para abrir o site: se ele já está em uma aba, vai até ela
-  const there = r.acao !== 'pesquisar' && site && url === site.url && !r.nova && await goTo(site.nome, r.navegador ?? ownBrowser(url) ?? readVoiceConfig().navegador);
+  const there = r.acao !== 'pesquisar' && site && url === site.url && !r.nova && await goTo(site.nome, url, r.navegador);
   if (there) {
     rememberWeb({ url, site: r.site, navegador: r.navegador });
     if (r.preferir) prefer(r.navegador, r.site);

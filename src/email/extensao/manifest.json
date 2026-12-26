@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Jarvis Quarentena",
   "description": "Move os e-mails que você aprovou no Jarvis entre a entrada, a Jarvis Quarentena e a lixeira. Nunca apaga de vez.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "browser_specific_settings": {
     "gecko": {
       "id": "quarentena@jarvis.local",

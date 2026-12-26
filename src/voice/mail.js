@@ -142,6 +142,20 @@ export async function mailAction(request, { speak, show, focus, onOutput, projec
     const kept = junk.length - selected.length;
     return ask(`Mando os ${n(selected.length)} do filtro lixo para a lixeira? ${topNames(selected)}${kept ? ` ${kept} com estrela ${kept === 1 ? 'fica' : 'ficam'} de fora.` : ''} ${TRASH_NOTE}`, 'Exclui os e-mails do filtro lixo', { tipo: 'lixeira', ids: selected.map((m) => m.messageId), uids: selected.map((m) => m.uid), de: 'entrada' });
   }
+  // Marcados um a um no painel: a escolha é da pessoa, então entra até importante, e a pergunta avisa
+  if (acao === 'lixeira' && Array.isArray(request.uids)) {
+    const picked = new Set();
+    for (const m of items.filter((x) => request.uids.includes(x.uid) && x.messageId && !x.starred)) {
+      picked.add(m);
+      if (m.category !== 'importante') for (const same of groupRepeated(items.filter((x) => x.category === m.category && !x.starred && x.messageId), { members: true }).find((g) => g.members.includes(m))?.members ?? []) picked.add(same);
+    }
+    const selected = [...picked].slice(0, MAX_ORDER);
+    if (!selected.length) return say('Esses e-mails não estão mais entre os não lidos. Clique em Atualizar.');
+    const important = selected.filter((m) => m.category === 'importante').length;
+    const list = selected.length <= 5 ? `São: ${selected.map((m) => `${who(m)}, “${safeText(m.subject, 40) || 'sem assunto'}”`).join('; ')}.` : topNames(selected);
+    const warn = important ? ` Atenção: ${important === 1 ? '1 parece importante' : `${important} parecem importantes`}.` : '';
+    return ask(`Mando ${selected.length === 1 ? 'o e-mail marcado' : `os ${n(selected.length)} marcados`} para a lixeira? ${list}${warn} ${TRASH_NOTE}`, 'Exclui os e-mails marcados', { tipo: 'lixeira', ids: selected.map((m) => m.messageId), uids: selected.map((m) => m.uid), de: 'entrada', escolhido: true });
+  }
   if (acao === 'lixeira' && Number.isInteger(request.uid)) {
     const chosen = items.find((m) => m.uid === request.uid);
     if (!chosen) return say('Esse e-mail não está mais entre os não lidos. Clique em Atualizar.');
@@ -282,7 +296,7 @@ export async function runApprovedMail(run, { speak, openWindow, mail = {} }) {
   if (order.ids.length > 100) await speak(`Movendo ${n(order.ids.length)}, um instante.`);
   const limit = Date.now() + d.resultMs;
   while (order.estado === 'aprovada' && Date.now() < limit) {
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 60));
     order = readOrder(order.id) ?? order;
   }
   if (order.estado === 'aprovada') return fail('O Thunderbird ainda está trabalhando nisso. Depois pergunte: como está a quarentena?');

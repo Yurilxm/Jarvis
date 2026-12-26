@@ -20,6 +20,7 @@ import { runTabs, tabsRequest } from '../pc/tabs.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { forgetPhone, phoneAction, phoneRequest } from '../phone/requests.js';
+import { guessTitle } from '../ai/title-guess.js';
 import { runTv, tvRequest } from '../tv/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
@@ -112,7 +113,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
   } else if (tipo === 'tv') {
     if (pedido.acao === 'procurar') await speak('Vou procurar na rede. Leva uns dez segundos.', { bargeIn: false });
     if (pedido.acao === 'assistir' && !/^(pausar|tocar|escolher|pular)$/.test(pedido.pedido.acao) && !(pedido.pedido.passo && !pedido.pedido.nome)) await speak('Já vou. Leva alguns segundos na TV.', { bargeIn: false });
-    const { fala, linhas, titulo } = await runTv(pedido, deps.tv);
+    const { fala, linhas, titulo } = await runTv(pedido, { guess: guessTitle, ...deps.tv });
     if (linhas?.length) onOutput?.(titulo ?? 'Aparelhos na rede', linhas);
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'contagem') await speak(runCount(pedido, deps.contagem), { maxChars: 700 });

@@ -8,7 +8,7 @@ import { handleExtensionMessage, pendingOrder } from './quarantine.js';
  * JSON. Não abre porta de rede. Nada além do protocolo pode ir para o stdout.
  */
 const MAX_MESSAGE = 4 * 1024 * 1024;
-const WATCH_MS = 500;
+const WATCH_MS = 100;
 let buffer = Buffer.alloc(0);
 let sent = null; // a última ordem entregue
 let watching = null;

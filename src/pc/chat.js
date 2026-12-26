@@ -68,7 +68,7 @@ const asksBeforeSending = () => { try { return readRuntimeVoiceConfig().confirma
 let last = null;
 /** Falou-se desta pessoa em outro lugar, como nas notificações do celular: "agora visualiza" é dela. */
 export const noteChatPerson = (nome, app = 'whatsapp', now = Date.now()) => { recent = { at: now, app, nome }; };
-export const forgetChat = () => { waiting = null; recent = { at: 0 }; draft = null; last = null; };
+export const forgetChat = () => { reacted = { at: 0 }; waiting = null; recent = { at: 0 }; draft = null; last = null; };
 const pattern_ = /\bnome\b|\bcontato\b/i;
 /** "Caramba!" depois de "Para quem?" não é o nome de ninguém. */
 const EXCLAIM = /^(caramba|nossa|poxa|puxa|droga|eita|opa|uau|ue|aff|credo|meu deus|que isso|serio|legal|beleza|obrigad[oa]|valeu|calma|espera|ta|ok|hum+|ah|oi|ola|alo)( \w+)?$/;
@@ -191,17 +191,25 @@ function viewRequest(text, now) {
 }
 
 /** "Curte a última mensagem do Bruno, coloca um coraçãozinho": reage à última mensagem recebida. */
-const REACTIONS = [[/\bcora[cç]\w*|\bamei\b|\bama\b/, '❤️'], [/\brisad\w*|\brindo\b|\bkk+\b|\bengracad\w*/, '😂'], [/\bsurpres\w*|\buau\b|\bespant\w*/, '😮'], [/\btrist\w*|\bchor\w*/, '😢'], [/\brez\w*|\bamem\b|\borac\w*|\bmaos? junt\w*/, '🙏'], [/\bjoinha\b|\bcurt\w*|\bpositiv\w*|\blike\b/, '👍']];
+const REACTIONS = [[/\bcora[cç]\w*|\bamei\b|\bama\b/, '❤️'], [/\bris[oa]\w*|\brindo\b|\brir\b|\bk{2,}\b|\b(?:ha){2,}\b|\bengracad\w*/, '😂'], [/\bsurpres\w*|\buau\b|\bespant\w*|\btrist\w*|\bchor\w*|\brez\w*|\bamem\b|\borac\w*|\bmaos? junt\w*/, null], [/\bjoinha\b|\bmaozinha\b|\bcurt\w*|\bpositiv\w*|\blike\b/, '👍']];
+const FACE = '(?:cora[cç]\\w*|joinha|maozinha|ris\\w*|carinha|like|curtida|reac\\w+)';
+let reacted = { at: 0 };
 export function reactRequest(text, now) {
   const said = stripWakeWord(String(text)).trim();
   const t = normalize(said);
-  if (/["“”:]/.test(said) || /^nao\b|\bnao (?:e para |e pra )?(?:curt|reag)|^(?:como|por ?que)\b|\b(?:youtube|video|instagram|post|filme|musica|e ?mails?|discord|curtiu|reagiu)\b/.test(t)) return null;
+  if (/["“”:]/.test(said) || /^nao\b|\bnao (?:e para |e pra )?(?:curt|reag)|^(?:como|por ?que)\b|\b(?:youtube|video|instagram|post|filme|musica|e ?mails?|discord|curtiu|reagiu|tv|televisao)\b/.test(t)) return null;
   const onMessage = /\b(?:mensage(?:m|ns)|recado|audio|foto|figurinha)\b/.test(t);
   const verb = /\b(?:curt(?:e|ir|a)|reag(?:e|ir|a))\b/.test(t);
-  if (!verb && !(onMessage && /\b(?:coloc|bot|deix|poe|por|mand|d[ae])\w* (?:um |uma |o |a )?(?:cora[cç]\w*|joinha|risad\w*|like|curtida|reac\w+)\b.*\bn[ao]s?\b/.test(t))) return null;
-  const who = senderOf(said) ?? said.match(/(?<!\p{L})(?:mensagem|recado|[áa]udio|foto|figurinha)\s+(?:que\s+)?d[aeo]\s+((?:(?:minha|meu)\s+)?[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]*){0,2})/u)?.[1];
-  const emoji = REACTIONS.find(([re]) => re.test(t))?.[1] ?? '👍';
-  if (who) return { acao: 'reagir', app: 'whatsapp', nome: who, emoji };
+  const put = new RegExp(`\\b(?:coloc|bot|deix|poe|por|mand|troc|mud|d[ae])\\w* (?:la |ai |pra mim |agora )*(?:para |pra |por )?(?:um |uma |o |a )?${FACE}\\b`).test(t);
+  const known = REACTIONS.find(([re]) => re.test(t));
+  const emoji = known ? known[1] : '👍';
+  // "Agora bota um coraçãozinho", logo depois de reagir: é na mesma mensagem
+  const again = now - reacted.at < 5 * 60 * 1000 && t.split(' ').length <= 12 && (put || verb) && !/\b(?:para|pra|pro) (?!mim\b)(?:[oa] |minha |meu )?(?!cora|joinha|ris|maozinha|carinha)\p{L}+/u.test(t);
+  if (!verb && !(put && onMessage && /\bn[ao]s?\b/.test(t)) && !again) return null;
+  const who = senderOf(said) ?? said.match(/(?<!\p{L})(?:mensagem|recado|[áa]udio|foto|figurinha)\s+(?:que\s+)?d[aeo]\s+((?:(?:minha|meu)\s+)?[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]*){0,2})/u)?.[1]
+    ?? said.match(/(?<!\p{L})que\s+(?:[oa]\s+)?((?:(?:minha|meu)\s+)?[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]*){0,2})\s+(?:(?:me|j[áa]|tinha|acabou de|tem)\s+)*(?:mand|envi|escrev)/u)?.[1]?.replace(/^(?:minha|meu)\s+/i, '');
+  if (who && !/^(?:ele|ela|dele|dela|eu)$/i.test(who)) return { acao: 'reagir', app: 'whatsapp', nome: who, emoji };
+  if (again) return { acao: 'reagir', app: 'whatsapp', nome: reacted.nome, emoji };
   if (!onMessage) return null;
   return { acao: 'reagir', app: 'whatsapp', emoji, ...(recent.nome && recent.app !== 'discord' && now - recent.at < 5 * 60 * 1000 ? { nome: recent.nome } : {}) };
 }
@@ -469,6 +477,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     return { fala: `Guardei: ${r.pares.map(([nick, name]) => `${shownNick(nick)} é ${name}`).join(', ')}.` };
   }
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
+  if (r.acao === 'reagir' && !r.emoji) return { fala: 'Reajo com joinha, coração ou riso. Diga, por exemplo: coloca um coração na mensagem da Ana.' };
   // Um programa que não respondeu não pode derrubar o pedido inteiro
   const reach = drive;
   drive = (which, order) => reach(which, order).catch(() => ({ estado: 'parado' }));
@@ -637,6 +646,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) { last = { at: now(), em: now(), pedido: { ...r, texto: parts.at(-1), partes: undefined }, enviado: true }; if (draft) draft.enviado = true; }
   if (/^(gravar|abrir)$/.test(r.acao) && res.estado === 'tela-cheia') return { pergunta: OVER(r.nome, r.acao), pedido: { ...r, porCima: true } };
   if (r.acao === 'reagir') {
+    if (/^(ok|ja-reagiu|nao-reagiu)$/.test(res.estado)) reacted = { at: now(), nome: r.nome };
     const said = { ok: `Pronto, coloquei ${r.emoji} na última mensagem de ${r.nome}.`, 'ja-reagiu': `A última mensagem de ${r.nome} já tem ${r.emoji}.`, 'sem-mensagem': `Não achei mensagem recebida de ${r.nome} para reagir.`, 'nao-reagiu': `Toquei no ${r.emoji}, mas não consegui confirmar se apareceu na mensagem de ${r.nome}. Confira no WhatsApp.`, 'sem-reacao': 'O WhatsApp não mostrou as reações agora, então não fiz nada. Tente de novo.' }[res.estado];
     if (said) return { fala: said };
   }

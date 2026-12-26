@@ -2,10 +2,11 @@ import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingP
 import { normalize } from './intentMatcher.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
+import { siteTab } from '../pc/tabs.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { siteTab, browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -81,6 +82,10 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   if (r.tipo === 'site' && !r.claro && !/^(google|drive|google drive|gmail)$/.test(r.alvo)) {
     const app = (await Promise.resolve(d.listApps()).catch(() => [])).find((a) => normalize(a.nome) === r.alvo);
     if (app && await d.launchApp(app)) return say(`Abri o ${app.nome}.`);
+  }
+  if (r.tipo === 'site') {
+    const there = await d.siteTab(r.alvo, r.url);
+    if (there) return say(there === 'atras' ? `O ${capital(r.alvo)} já está aberto, atrás da sua tela cheia.` : `O ${capital(r.alvo)} já estava aberto. Fui até a aba.`);
   }
   if (r.tipo === 'site') return (await d.openUrl(r.url)) ? say(`Abri o ${capital(r.alvo)}.`) : say('Não consegui abrir o navegador.', 'error');
 

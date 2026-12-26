@@ -10,6 +10,10 @@ import { listProfiles, thunderbirdRoot } from './thunderbird.js';
 /** A extensão procura o Jarvis a cada minuto; sem dois contatos seguidos, algo parou. */
 export const CONTACT_MS = 150 * 1000;
 
+/** A partir desta, move tudo o que o Jarvis pede; as seguintes só são mais rápidas. */
+const WORKS_SINCE = [1, 1];
+const works = (version) => { const [a = 0, b = 0] = String(version).split('.').map(Number); return a > WORKS_SINCE[0] || (a === WORKS_SINCE[0] && b >= WORKS_SINCE[1]); };
+
 export function thunderbirdRunning() {
   if (process.platform !== 'win32') return spawnSync('pgrep', ['-x', 'thunderbird']).status === 0;
   const res = spawnSync('tasklist', ['/FI', 'IMAGENAME eq thunderbird.exe', '/NH'], { encoding: 'latin1', windowsHide: true });
@@ -64,7 +68,7 @@ export function installedState(profiles) {
       const { addons = [] } = JSON.parse(fs.readFileSync(path.join(profile, 'extensions.json'), 'utf-8'));
       read = true;
       const found = addons.find((a) => a.id === EXTENSION_ID);
-      if (found?.active) return found.version && found.version !== extensionVersion() ? 'antiga' : 'ativa';
+      if (found?.active) return found.version && found.version !== extensionVersion() && !works(found.version) ? 'antiga' : 'ativa';
       if (found) state = 'desativada';
     } catch { /* perfil nunca usado */ }
   }

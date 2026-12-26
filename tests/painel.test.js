@@ -374,7 +374,7 @@ test('voz: liga um processo só e avisa se ele cair', async () => {
 
 test('lixeirinha: só aceita um id ou o grupo lixo, e nada sai sem o "Sim"', async () => {
   handle.mockImplementation(async (_t, o) => (o.confirmed ? (await o.speak('na lixeira'), { action: 'done', emails: { uids: [7], desfeito: false } }) : { action: 'confirm', question: 'Mando para a lixeira?', match: { run: { tipo: 'lixeira' } } }));
-  for (const body of [{}, { id: '7' }, { id: -1 }, { grupo: 'importante' }]) expect((await post('/api/email-excluir', body)).status).toBe(400);
+  for (const body of [{}, { id: '7' }, { id: -1 }, { grupo: 'importante' }, { ids: [] }, { ids: ['7'] }, { ids: [1, -2] }]) expect((await post('/api/email-excluir', body)).status).toBe(400);
   expect((await call('/api/email-excluir', { method: 'POST', body: { id: 7 }, headers: auth({ origin: 'https://fora.example' }) })).status).toBe(403);
   expect(handle).not.toHaveBeenCalled();
   const sairam = jest.fn();

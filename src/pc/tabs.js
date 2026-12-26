@@ -1,7 +1,8 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { handsOff } from '../utils/hands-off.js';
 import { powershell } from './apps.js';
-import { browserName, openWeb, rememberTabs } from './web.js';
+import { readVoiceConfig } from '../voice/config.js';
+import { browserName, openWeb, ownBrowser, rememberTabs } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /**
@@ -25,7 +26,7 @@ export function tabsRequest(text, now = Date.now()) {
   if ((!about && !going) || /\bnao\b|\b(planilha|excel|terminal|painel|celular|telefone)\b/.test(all) || all.split(' ').length > 30) return null;
   const navegador = all.match(/\b(brave|chrome|edge|opera)\b/)?.[1] ?? (going ? talk.navegador : undefined);
   const base = navegador ? { navegador } : {};
-  const at = all.search(/\b(fech|encerr|tir|elimin)\w*/);
+  const at = all.search(about ? /\b(fech|encerr|tir|elimin|apag|exclu|delet|remov)\w*/ : /\b(fech|encerr|tir|elimin)\w*/);
   if (at < 0) {
     if (!about) return null;
     if (/\b(quantas|quais)\b/.test(all) && !/\b(abr|pesquis|clic)\w*/.test(all)) return { acao: 'listar', ...base };
@@ -85,6 +86,8 @@ export async function goToTab(nome, navegador, { drive = driveTabs, windows = pr
   const r = await drive({ op: 'ir', processo: PROCESS[navegador], padrao: `^(\\(\\d+\\) )?${name}( [-–—|].*)?$|[-–—|/] ${name}( [-–—] .*)?$` }).catch(() => null);
   return r?.estado === 'ok' ? (r.atras ? 'atras' : true) : false;
 }
+/** Procura no navegador em que esse site abriria. */
+export const siteTab = (nome, url, navegador) => goToTab(nome, navegador ?? ownBrowser(url) ?? readVoiceConfig().navegador);
 export const driveTabs = async (order, { run = powershell } = {}) => JSON.parse(await run(SCRIPT, { JARVIS_ABAS: JSON.stringify(order) }, 40000));
 
 const title = (s) => String(s).replace(/\s+[-–—]\s+(?:uso de mem[óo]ria|memory usage|reproduzindo|playing|[áa]udio|inativ|inactive).*$/iu, '').replace(/\s+/g, ' ').trim();

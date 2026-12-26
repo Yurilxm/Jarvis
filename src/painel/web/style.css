@@ -192,6 +192,14 @@ form .erro:not(:empty) { margin-top: 6px; }
 .excluir svg, .excluir-todos svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .excluir-todos { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 
+.marcar { flex: none; display: grid; place-items: center; width: 40px; min-height: 52px; margin-left: -10px; cursor: pointer; }
+.marcar input, .marcados input { width: 18px; height: 18px; margin: 0; accent-color: var(--sinal); cursor: pointer; }
+.item.com-lixeira .marcar + button.email { margin-left: 0; }
+.marcados { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; background: var(--caixa); }
+.marcados label { display: flex; align-items: center; gap: 11px; min-height: 44px; cursor: pointer; }
+.marcados .excluir-todos { margin: 0; }
+.marcados .excluir-todos[hidden] { display: none; }
+
 /* ─── E-mail: ícone, remetente, assunto e motivo ─── */
 .icone { display: block; width: 36px; height: 36px; }
 .item.clicavel button.email { display: grid; grid-template-columns: 36px 1fr; column-gap: 12px; align-items: start; }
