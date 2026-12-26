@@ -65,6 +65,13 @@ export class PanelHub extends EventEmitter {
     return this.add('leitura', '', { titulo, texto, cortado });
   }
 
+  /** Cartões com as notificações do celular: só na memória, como o resto da conversa. */
+  addNotifications(itens) {
+    const s = (v, max) => String(v ?? '').slice(0, max);
+    const cards = (Array.isArray(itens) ? itens : []).slice(0, 20).map((n) => ({ app: s(n?.app, 40), marca: n?.marca ? s(n.marca, 30) : null, de: s(n?.de, 80), texto: s(n?.texto, 400), em: Number(n?.em) || 0 }));
+    return cards.length ? this.add('avisos', '', { itens: cards }) : null;
+  }
+
   addOutput(command, lines) {
     if (lines.length) this.add('saida', lines.slice(0, MAX_OUTPUT_LINES).join('\n'), { titulo: command });
   }
@@ -195,6 +202,7 @@ export class PanelHub extends EventEmitter {
         ...(this.screen.show ? this.screen : {}),
         speak: async (t) => { spoke = true; this.add('jarvis', t); },
         onOutput: (command, lines) => this.addOutput(command, lines),
+        onCards: (itens) => this.addNotifications(itens),
         ...(this.toPhone ? { toPhone: this.toPhone } : {}),
         fromPhone,
         ...(waiting ? { pending: waiting.match } : {}),

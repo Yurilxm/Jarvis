@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="atalho_tv">TV</string>
     <color name="fundo">#0A0F13</color>
     <color name="sinal">#6FD3E6</color>
     <style name="Tema" parent="android:Theme.Material.NoActionBar">

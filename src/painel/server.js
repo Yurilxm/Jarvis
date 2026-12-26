@@ -5,6 +5,7 @@ import http from 'node:http';
 import { PHONE_PORT } from '../phone/adb.js';
 import { findPhone, listPhones, Pairing } from './phones.js';
 import { PHONE_ACTIONS } from '../phone/requests.js';
+import { MARK } from '../phone/notifications.js';
 
 /**
  * Servidor do painel. Escuta só em 127.0.0.1, então a rede não o alcança.
@@ -185,8 +186,9 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
 
     if (req.method === 'POST' && url.pathname === '/interno/mensagem') {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
-      const { de, texto, titulo } = await readJson(req);
+      const { de, texto, titulo, itens } = await readJson(req);
       if (de === 'limpar') { hub.clear(); return json(res, 200, { ok: true }); }
+      if (de === 'avisos') { hub.addNotifications(itens); return json(res, 200, { ok: true }); }
       if (!['voce', 'jarvis', 'saida'].includes(de) || typeof texto !== 'string') throw new HttpError(400, 'Mensagem inválida.');
       hub.add(de, texto, typeof titulo === 'string' ? { titulo: titulo.slice(0, 200) } : {});
       return json(res, 200, { ok: true });
@@ -351,7 +353,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       if (url.pathname === '/api/celular-resposta') {
         if (!phone) throw new HttpError(403, 'Só o celular responde aqui.');
-        waiting.get(body.id)?.(String(body.texto ?? '').slice(0, 400));
+        waiting.get(body.id)?.(String(body.texto ?? '').slice(0, String(body.texto).startsWith(MARK) ? 12000 : 400));
         return json(res, 200, { ok: true });
       }
       // Toque da pessoa na imagem da tela: vale como o mouse dela, por isso só do celular pareado
@@ -363,7 +365,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         try { ok = await (onTv ? tv.tocar(body) : tap(body)); } catch (err) {
           if (onTv) throw new HttpError(409, err.message); throw new HttpError(502, 'Não consegui clicar. O computador pode estar bloqueado.'); }
         if (!ok) throw new HttpError(400, 'Toque inválido.');
-        return json(res, 200, { ok: true });
+        return json(res, 200, { ok: true, ...(typeof ok === 'string' ? { fala: ok } : {}) });
       }
       if (url.pathname === '/api/confirmar') {
         if (!hub.answer(body.id, body.aceitar === true)) throw new HttpError(409, 'Essa pergunta não vale mais.');

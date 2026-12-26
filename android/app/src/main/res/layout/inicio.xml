@@ -4,6 +4,9 @@
 
     <WebView android:id="@+id/pagina" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
 
+    <!-- A TV sem o computador: página de dentro do aplicativo -->
+    <WebView android:id="@+id/tv" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+
     <ScrollView android:id="@+id/conexao" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical" android:padding="28dp">
             <TextView android:id="@+id/titulo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Procurando o computador" android:textColor="#E8F0F4" android:textSize="24sp" android:textStyle="bold" />
@@ -12,6 +15,7 @@
             <Button android:id="@+id/tailscale" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="8dp" android:text="Abrir o Tailscale" android:textAllCaps="false" android:textSize="17sp" android:visibility="gone" />
             <Button android:id="@+id/ligar" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="8dp" android:text="Ligar o computador" android:textAllCaps="false" android:textSize="17sp" android:visibility="gone" />
             <Button android:id="@+id/outras" style="?android:attr/borderlessButtonStyle" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Mudar o endereço" android:textAllCaps="false" android:textColor="#9DB0BC" android:textSize="15sp" android:visibility="gone" />
+            <Button android:id="@+id/so_tv" style="?android:attr/borderlessButtonStyle" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="16dp" android:text="Usar só a TV" android:textAllCaps="false" android:textColor="#9DB0BC" android:textSize="15sp" android:visibility="gone" />
             <LinearLayout android:id="@+id/manual" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:labelFor="@+id/endereco" android:text="Endereço do Tailscale. No computador, ele aparece com: jarvis celular lista" android:textColor="#9DB0BC" android:textSize="15sp" />
                 <EditText android:id="@+id/endereco" android:layout_width="match_parent" android:layout_height="56dp" android:hint="meu-pc.nome.ts.net" android:importantForAutofill="no" android:inputType="textUri" android:maxLines="1" android:textColor="#E8F0F4" android:textColorHint="#7D919E" />

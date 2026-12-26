@@ -76,7 +76,7 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
 const INFO = new Set(['info', 'listar', 'ler']);
 
 /** @returns {Promise<{ action: string, aside?: boolean, question?: string, match?: object }>} `aside`: só consultou, uma pergunta em aberto continua valendo */
-export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, fromKeyboard = false, deps = {} }) {
+export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, onCards, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'limpar') {
     forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites();
@@ -102,7 +102,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'tv') {
     if (pedido.acao === 'procurar') await speak('Vou procurar na rede. Leva uns dez segundos.', { bargeIn: false });
-    if (pedido.acao === 'assistir' && !/^(pausar|tocar|escolher|pular)$/.test(pedido.pedido.acao)) await speak('Já vou. Leva alguns segundos na TV.', { bargeIn: false });
+    if (pedido.acao === 'assistir' && !/^(pausar|tocar|escolher|pular)$/.test(pedido.pedido.acao) && !(pedido.pedido.passo && !pedido.pedido.nome)) await speak('Já vou. Leva alguns segundos na TV.', { bargeIn: false });
     const { fala, linhas, titulo } = await runTv(pedido, deps.tv);
     if (linhas?.length) onOutput?.(titulo ?? 'Aparelhos na rede', linhas);
     await speak(fala, { maxChars: 700 });
@@ -154,7 +154,7 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(result);
   }
   else if (tipo === 'lembrete') await speak(runReminder(pedido));
-  else if (tipo === 'celular') await speak(await phoneAction(pedido, { ...(toPhone ? { send: toPhone } : {}), ...deps.celular }));
+  else if (tipo === 'celular') await speak(await phoneAction(pedido, { ...(toPhone ? { send: toPhone } : {}), cards: onCards, ...deps.celular }), { maxChars: 1200 });
   else if (tipo === 'testes') await speak(await ciStatus(pedido.atual ? { projeto: project } : pedido, deps.testes), { maxChars: 700 });
   else await speak(await runFile(pedido, { extra: projects.map((p) => p.path), ...deps.arquivo }));
   return { action: 'done', aside: tipo === 'testes' || INFO.has(pedido.acao) };

@@ -41,6 +41,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/atalhos" />
             <!-- Segurar o botão do celular chama o Jarvis, se a pessoa o escolher como assistente -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
@@ -50,7 +51,7 @@
         <service android:name=".Avisos" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Recebe lembretes do computador da própria pessoa, sem servidor de terceiros" />
         </service>
-        <!-- "Tem mensagem no meu telefone?": quantas e de quem, nunca o texto -->
+        <!-- "Tem mensagem no meu telefone?": quantas, de quem e o que dizem; código de confirmação não sai do celular -->
         <service android:name=".Notificacoes" android:exported="true" android:label="Jarvis: ver notificações" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>

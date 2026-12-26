@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { dataPath } from '../config/paths.js';
 import { listTvs } from '../tv/store.js';
 
 export const PHONE_PORT = 4747; // a que o aplicativo usa, seja qual for a do painel
@@ -14,8 +15,37 @@ export function findAdb(env = process.env, exists = fs.existsSync) {
   return [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Android', 'Sdk')].filter(Boolean).map((d) => path.join(d, 'platform-tools', name)).find((f) => exists(f)) ?? null;
 }
 
+/**
+ * A TV Box atende um controlador por vez. Sem uso, o computador a solta, para o
+ * aplicativo do celular poder controlá-la mesmo se o computador dormir de repente.
+ */
+export const TV_IDLE_MS = 60000;
+const idle = new Map();
+/** O painel, a voz e o terminal usam a mesma ligação: a hora do último uso fica em um arquivo, para um não soltar a TV do outro. */
+const used = () => dataPath('tv-em-uso');
+const lastUse = () => { try { return fs.statSync(used()).mtimeMs; } catch { return 0; } };
+let noted = 0;
+export function usingTv(ip, { run = runAdb } = {}) {
+  if (Date.now() - noted > 5000) { noted = Date.now(); try { fs.mkdirSync(path.dirname(used()), { recursive: true }); fs.writeFileSync(used(), ''); } catch { /* só atrasa a soltura */ } }
+  const later = (ms) => {
+    clearTimeout(idle.get(ip));
+    const timer = setTimeout(() => {
+      const rest = TV_IDLE_MS + 5000 - (Date.now() - lastUse());
+      if (rest > 0 && rest <= TV_IDLE_MS + 5000) { later(rest); return; }
+      idle.delete(ip);
+      run(['disconnect', `${ip}:5555`]).catch(() => {});
+    }, ms);
+    timer.unref?.();
+    idle.set(ip, timer);
+  };
+  later(TV_IDLE_MS);
+}
+const tvOf = (args) => (args[0] === '-s' || args[0] === 'connect' ? args[1].match(/^(\d+\.\d+\.\d+\.\d+):5555$/)?.[1] : null);
+
 export const runAdb = (args, timeout = 15000) => new Promise((resolve, reject) => {
   const adb = findAdb();
+  const tv = tvOf(args);
+  if (adb && tv) usingTv(tv);
   if (!adb) return reject(new Error('Não achei o adb. Instale o Android SDK Platform-Tools.'));
   return execFile(adb, args, { windowsHide: true, timeout, encoding: 'utf-8' }, (err, out, stderr) => (err ? reject(new Error(String(stderr || out || err.message).trim().split('\n').at(-1).slice(0, 200))) : resolve(out)));
 });

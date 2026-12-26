@@ -354,7 +354,7 @@ export async function executeIntent(match, opts = {}) {
   if (argv[0] === "__mail__" || argv[0] === "__mail_run__") return runMail(match, opts, { speak, show, focus, openWindow });
   if (argv[0] === "__local__") {
     try {
-      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), fromAI: Boolean(opts.fromAI), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, onOutput: opts.onOutput, fromKeyboard: opts.fromKeyboard, deps: opts.local });
+      const result = await localAction(match.local, { speak, confirmed: Boolean(opts.confirmed), fromAI: Boolean(opts.fromAI), project: match.project ?? currentProject(cwd), projects: opts.projects ?? workspaceProjects(), toPhone: opts.toPhone, openWindow, onOutput: opts.onOutput, onCards: opts.onCards, fromKeyboard: opts.fromKeyboard, deps: opts.local });
       if (match.local.tipo === "projeto-novo") projectsCache.at = 0;
       return { ...result, intent, tipo: match.local.tipo, ...(result.match ? { match: { ...result.match, intent } } : {}) };
     } catch (err) {

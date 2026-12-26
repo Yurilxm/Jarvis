@@ -770,10 +770,11 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Modo trabalho" | Faz os passos da rotina, em ordem |
 | "Cheguei em casa", "modo cinema", "tô saindo de casa" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
 | "Como eu conecto a TV?", "procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
+| "Coloca Naruto temporada 2 episódio 5 no minuto 10 na TV", "coloca o filme Creed 2 na TV" | Vai direto ao ponto pedido. Sem o minuto, começa do início |
 | "Continua Black Clover na TV", "próximo episódio", "pausa a TV", "pesquisa lofi no YouTube da TV" | Assiste pela TV Box: Brasil TV e YouTube |
 | "Abre a Globo", "coloca no SBT na TV", "salva meus canais favoritos" | Troca de canal: primeiro nos seus favoritos, depois na pesquisa |
 | "Volta 15 segundos", "avança um minuto na TV" | Pula no vídeo da TV. No celular, em Ver a tela → TV, há botões de 5 segundos |
-| "Tem mensagem no WhatsApp do meu telefone?", "deixa a tela do celular ligada por 10 minutos" | Consulta e ajusta o celular, com a sua permissão em Ajustes |
+| "Tem mensagem no WhatsApp do meu telefone?", "deixa a tela do celular ligada por 10 minutos" | Lê as notificações, com cartões na conversa, e ajusta o celular, com a sua permissão em Ajustes |
 | "Minha mãe é a Marisa, meu pai é o Carlos" | Guarda quem é quem, para "manda oi pra minha mãe" |
 | "Muda a reunião de amanhã para segunda às 15 horas" | Cria no horário novo e só depois apaga o antigo, com pergunta |
 | "Coloca pagar a luz até sexta no Notion com prioridade alta" | Usa as colunas de data e de prioridade, se a tabela tiver |

@@ -1,5 +1,7 @@
 import { editDistance, normalize } from '../voice/intentMatcher.js';
 import { listChannels, savedTabs, saveChannels } from './channels.js';
+import { titleRequest } from './title-request.js';
+import { episodeRow, has, videoOnly } from './tree.js';
 import { fullscreen } from './ui.js';
 
 /**
@@ -9,19 +11,24 @@ import { fullscreen } from './ui.js';
  */
 const YT = 'com.google.android.youtube.tv';
 const BR = 'com.interactive.brasiliptv';
-const KEY = { voltar: 4, ok: 23, direita: 22, tocar: 126, pausar: 127, alternar: 85, avancar: 90, retroceder: 89 };
-/** Quanto cada toque pula. O do Brasil TV foi conferido na TV; o do YouTube é o costumeiro. */
+const KEY = { voltar: 4, ok: 23, cima: 19, baixo: 20, esquerda: 21, direita: 22, proximo: 87, anterior: 88, tocar: 126, pausar: 127, alternar: 85, avancar: 90, retroceder: 89 };
+/** Quanto cada toque pula: a seta no Brasil TV, conferida na TV; no YouTube, o costumeiro da tecla de avançar. */
 const STEP = { [BR]: 5, [YT]: 10 };
 
-const words = (s) => normalize(String(s)).replace(/\btemporada\b/g, 'temp').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w && !/^(o|a|os|as|de|do|da|the|normal)$/.test(w));
+/** "Creed II" é o "Creed 2" que a pessoa fala. V e X sozinhos podem ser só letras. */
+const ROMAN = { ii: 2, iii: 3, iv: 4, vi: 6, vii: 7, viii: 8, ix: 9 };
+const words = (s) => normalize(String(s)).replace(/\btemporada\b/g, 'temp').replace(/\b(?:i{2,3}|iv|vi{1,3}|ix)\b/g, (n) => ROMAN[n]).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w && !/^(o|a|os|as|de|do|da|the|normal)$/.test(w));
 const near = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && editDistance(a, b) <= (a.length >= 8 ? 2 : 1));
 /** O nome falado cabe nesse título? "black cover" vale para "Black Clover Temp.1". */
 export function sameTitle(said, title) {
   const want = words(said);
   const have = words(title);
-  return want.length > 0 && (want.every((w) => have.some((h) => near(w, h))) || near(want.join(''), have.filter((w) => !/^(temp|\d+)$/.test(w)).join('')));
+  return want.length > 0 && (want.every((w) => have.some((h) => near(w, h))) || (want.every((w) => !/^\d+$/.test(w) || have.includes(w)) && near(want.filter((w) => !/^\d+$/.test(w)).join(''), have.filter((w) => !/^(temp|\d+)$/.test(w)).join(''))));
 }
-const best = (said, list) => list.find((n) => words(n.texto).join(' ') === words(said).join(' ')) ?? list.find((n) => sameTitle(said, n.texto));
+/** Sem número no pedido, a continuação ("Creed III") fica depois do primeiro filme. */
+const sequel = (said, title) => words(String(title).replace(/ ?Temp\.? ?\d+/i, '')).some((w) => /^\d$/.test(w) && !words(said).includes(w));
+const inOrder = (said, list) => [...list].sort((a, b) => sequel(said, a.texto) - sequel(said, b.texto));
+const best = (said, list) => list.find((n) => words(n.texto).join(' ') === words(said).join(' ')) ?? inOrder(said, list).find((n) => sameTitle(said, n.texto));
 /** "HD mais" e "HD+" são outro canal, não o HD. */
 const plus = (s) => String(s).replace(/\b(u?hd) ?(?:\+|mais\b|plus\b)/gi, '$1mais').replace(/\bsport tv\b/i, 'sportv').replace(/\bbandeirantes\b/i, 'band');
 const bestChannel = (said, list) => { const hit = best(plus(said), list.map((n, i) => ({ texto: plus(n.texto), i }))); return hit ? list[hit.i] : null; };
@@ -32,14 +39,24 @@ const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x < b.x + b.w && a.y < b.
 
 class Lost extends Error {}
 
+/** Botões pelo nome interno, sem textos: 0,1 s, contra 3 a 8 s de `read`. */
+async function look(d) {
+  const nodes = (await d.top()).filter((n) => n.visivel && n.w > 0 && n.h > 0);
+  return nodes.length ? nodes : d.read();
+}
+/** Espera um botão aparecer. */
+async function untilSeen(d, id, ms = 5000) {
+  for (let spent = 0; ; spent += 250) { const nodes = await look(d); if (byId(nodes, id).length || spent >= ms) return nodes; await d.wait(250); }
+}
+
 async function until(d, test, ms = 12000) {
-  for (let spent = 0; spent <= ms; spent += 700) { if (test(await d.focus())) return true; await d.wait(700); }
+  for (let spent = 0; spent <= ms; spent += 300) { if (test(await d.focus())) return true; await d.wait(300); }
   return false;
 }
 
 /** Leva o Brasil TV à tela inicial, de onde estiver. */
 async function home(d) {
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 16; i++) {
     const at = await d.focus();
     if (!at.startsWith(`${BR}/`)) {
       const out = String(await d.shell('monkey', '-p', BR, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1').catch((err) => err.message));
@@ -47,12 +64,17 @@ async function home(d) {
       await until(d, (f) => /HomeActivity$/.test(f), 20000);
     } else if (/WelcomeActivity$/.test(at)) await d.wait(1200);
     else if (/HomeActivity$/.test(at)) {
-      const nodes = await d.read();
+      const nodes = await look(d);
       // Com um canal em tela cheia, os botões do início continuam na lista, mas por baixo
       if (byId(nodes, 'mImgRecords').length && !fullscreen(nodes)) return nodes;
       await d.key(KEY.voltar);
       await d.wait(900);
-    } else { await d.key(KEY.voltar); await d.wait(900); }
+    } else {
+      // Com o cursor no campo da pesquisa, "voltar" não faz nada
+      if (/VodSearchActivity$/.test(at) && (await d.top()).some((n) => n.foco && n.id === 'etSearchInput')) { await d.press(KEY.baixo); await d.wait(300); }
+      await d.key(KEY.voltar);
+      await d.wait(900);
+    }
   }
   throw new Lost('O Brasil TV não chegou à tela inicial. Veja se apareceu algum aviso na TV.');
 }
@@ -63,9 +85,17 @@ async function press(d, nodes, id) {
   await d.tap(node);
 }
 
+/** Toca em um botão do início só quando ele parou de mudar de lugar. */
+async function steady(d, id) {
+  let [node] = byId(await home(d), id);
+  for (let i = 0; i < 6; i++) { await d.wait(250); const [now] = byId(await look(d), id); const same = now && node && now.x === node.x && now.y === node.y; node = now ?? node; if (same) break; }
+  await press(d, node ? [node] : [], id);
+}
+
 const TABS = ['tv', 'jogos', 'destaques', 'filmes', 'series', 'kids', 'anime', 'explorar'];
-async function openTab(d, aba, { nodes } = {}) {
-  nodes ??= await home(d);
+async function openTab(d, aba) {
+  await home(d);
+  const nodes = await d.read();
   const tabs = byId(nodes, 'mRlTabItem').map((box) => ({ box, nome: normalize(byId(nodes, 'mTextTitle').find((t) => inside(t, box))?.texto ?? '') }));
   // "Kids" é um desenho, sem texto
   const tab = tabs.find((t) => t.nome === aba) ?? (aba === 'kids' ? tabs.find((t) => !t.nome) : null);
@@ -76,32 +106,270 @@ async function openTab(d, aba, { nodes } = {}) {
 
 const LISTS = { historico: 'mRbHistory', favoritos: 'mRbFavorite', 'minha lista': 'mRbSubscribe' };
 async function openList(d, lista = 'historico') {
-  await press(d, await home(d), 'mImgRecords');
-  if (!await until(d, (f) => /MyRecordActivity$/.test(f))) throw new Lost('A listagem do Brasil TV não abriu.');
+  let open = false;
+  // Logo que o início aparece, os botões ainda mudam de lugar: errou, tenta de novo
+  for (let i = 0; i < 3 && !open; i++) {
+    await steady(d, 'mImgRecords');
+    // Nada abriu: há uma janela por cima, como um aviso do aplicativo
+    if (!await until(d, (f) => f && !/HomeActivity$/.test(f), 5000)) { await d.press(KEY.voltar); await d.wait(900); }
+    open = /MyRecordActivity$/.test(await d.focus());
+  }
+  if (!open) throw new Lost('A listagem do Brasil TV não abriu.');
+  // A página abre na última parte usada, que pode não ser a pedida
+  await press(d, await untilSeen(d, LISTS[lista]), LISTS[lista]);
   await d.wait(900);
-  let nodes = await d.read();
-  if (lista !== 'historico') { await press(d, nodes, LISTS[lista]); await d.wait(1500); nodes = await d.read(); }
-  return nodes;
+  return d.read();
 }
 
 const shows = (nodes) => byId(nodes, 'tvVideoName').map((n) => {
   const above = byId(nodes, 'tvUpdateNum').find((e) => Math.abs(e.x - n.x) < 60 && e.y < n.y && n.y - e.y < 200);
-  return { ...n, episodio: Number(above?.texto.match(/episodio (\d+)|episódio (\d+)/i)?.slice(1).find(Boolean) ?? 0) || null };
+  const state = byId(nodes, 'tvVideoState').find((e) => Math.abs(e.x - n.x) < 60 && e.y < n.y && n.y - e.y < 200);
+  return { ...n, temporada: Number(`${state?.texto ?? ''} ${n.texto}`.match(/temp\.? ?(\d+)/i)?.[1] ?? 0) || null, episodio: Number(above?.texto.match(/episodio (\d+)|episódio (\d+)/i)?.slice(1).find(Boolean) ?? 0) || null };
 });
 
-/** Na página do título: aceita "Continuar" e devolve a tela com os botões. */
-async function details(d) {
+/** "Começar a partir de: 00:41:55", na pergunta do aplicativo, em segundos. */
+const savedTime = (nodes) => byId(nodes, 'mTvPlayPositon')[0]?.texto.match(/(\d+):(\d+):(\d+)/)?.slice(1).reduce((a, b) => a * 60 + Number(b), 0) ?? null;
+/** Série tem temporada ou lista de episódios; filme, não. */
+const isSeries = (nodes) => ['llSeanson', 'mSelectionView'].some((id) => byId(nodes, id).length);
+
+/** Na página do título: responde "Continuar" ou "Começar do início" (`zero`) e devolve a tela com os botões. */
+async function details(d, zero = () => false) {
   if (!await until(d, (f) => /VodDetailsActivity$/.test(f))) throw new Lost('O título não abriu no Brasil TV.');
-  await d.wait(1500);
-  for (let i = 0; i < 4; i++) {
-    const nodes = await d.read();
-    if (byId(nodes, 'mBtnContinue').length) await press(d, nodes, 'mBtnContinue');
-    else if (byId(nodes, 'mLayoutFullscreen').length || fullscreen(nodes)) return nodes;
-    await d.wait(1200);
+  for (let i = 0; i < 12; i++) {
+    await d.wait(i ? 500 : 900); // a pergunta "Continuar" aparece um pouco depois
+    const nodes = await look(d);
+    if (byId(nodes, 'mBtnContinue').length) { await press(d, nodes, byId(nodes, 'mBtnReplay').length && zero(nodes) ? 'mBtnReplay' : 'mBtnContinue'); await d.wait(700); }
+    // Tocando, a pergunta já não vem; carregando, ela ainda pode aparecer
+    else if ((byId(nodes, 'mLayoutFullscreen').length || fullscreen(nodes)) && (i > 6 || await d.playing())) return nodes;
   }
   throw new Lost('O título abriu, mas não achei os botões dele.');
 }
-const enlarge = async (d, nodes) => { if (!fullscreen(nodes)) await press(d, nodes, 'mLayoutFullscreen'); };
+
+/** Espera a tela ficar como se quer, olhando o desenho interno, que é rápido. */
+async function untilTop(d, test, ms = 1500) {
+  for (let spent = 0; ; spent += 150) { const nodes = await d.top(); const ok = test(nodes); if (ok) return ok; if (spent >= ms) return null; await d.wait(150); }
+}
+/** Na página do título, põe o vídeo na tela cheia, onde as teclas dele valem. @returns {Promise<boolean>} */
+export async function onVideo(d) {
+  let nodes = await d.top();
+  if (videoOnly(nodes)) return true;
+  if (has(nodes, 'mPlaySettingView')) { await d.press(KEY.voltar); return Boolean(await untilTop(d, videoOnly)); }
+  for (let i = 0; i < 3; i++) {
+    const button = nodes.find((n) => n.visivel && n.id === 'mBtnContinue') ?? nodes.find((n) => n.visivel && n.id === 'mLayoutFullscreen');
+    if (!button) return false;
+    // O foco costuma estar no próprio vídeo: OK é mais rápido que o toque
+    if (nodes.some((n) => n.foco && (n.id === 'mPlayerWindow' || n.id === button.id))) await d.press(KEY.ok); else await d.tap(button);
+    if (await untilTop(d, (n) => videoOnly(n) || (button.id === 'mBtnContinue' && !has(n, 'mBtnContinue')), 3000) && videoOnly(nodes = await d.top())) return true;
+  }
+  return false;
+}
+
+/** Abre a lista de episódios por cima do vídeo. Depois de um toque na tela, a primeira tecla só acorda o controle. */
+async function openRow(d) {
+  let row = null;
+  // Enquanto o episódio carrega ela não abre: insiste. Aberta sem episódios, é filme
+  for (let i = 0; i < 8 && !row; i++) {
+    if (i && has(await d.top(), 'mPlaySettingView')) break;
+    await d.press(KEY.baixo);
+    row = await untilTop(d, episodeRow, 900);
+  }
+  return row;
+}
+
+const playingSoon = async (d, ms = 20000) => { for (let spent = 0; spent <= ms; spent += 400) { if (await d.playing()) return true; await d.wait(400); } return false; };
+const BAR_EDGE = 24; // a barra tem essa margem de cada lado, medida na TV
+/** Toca na barra do vídeo: 0 é o começo, 1 é o fim. */
+async function seekBar(d, part) {
+  if (!await onVideo(d)) return false;
+  if (has(await d.top(), 'mIvPlayStatus')) await d.press(KEY.alternar);
+  if (!await playingSoon(d)) return false; // enquanto carrega, ele ignora o pulo
+  await d.wait(800);
+  for (let i = 0; i < 4; i++) {
+    const find = (nodes) => nodes.find((n) => n.id === 'mPreviewSeekBar' && n.visivel && n.w > 0);
+    let bar = find(await d.top());
+    if (!bar) { await d.press(KEY.direita); bar = await untilTop(d, find, 900); }
+    if (!bar) continue;
+    // O relógio ao lado se atualiza a cada segundo e, passando de uma hora, estreita a barra: mede depois disso
+    await d.wait(1100);
+    bar = find(await d.top());
+    if (!bar) continue;
+    const before = await d.seeks();
+    await d.tap({ ...bar, x: bar.x + BAR_EDGE + (bar.w - 2 * BAR_EDGE) * part, w: 0 });
+    for (let j = 0; j < 12; j++) { if (await d.seeks() !== before) return true; await d.wait(250); }
+  }
+  return false;
+}
+/**
+ * Vai a um tempo exato. O aplicativo não conta a duração, mas diz onde parou ao
+ * reabrir o título: pula para o meio, sai, lê, e daí calcula o lugar na barra.
+ * @returns {Promise<'ok'|'passou'|null>}
+ */
+async function goTo(d, segundos, card) {
+  if (segundos <= 0) return await seekBar(d, 0) ? 'ok' : null;
+  if (!await seekBar(d, 0.5)) return null;
+  await d.wait(1500);
+  await d.press(KEY.alternar);
+  await d.wait(400);
+  let page = [];
+  for (let i = 0; i < 4 && /VodDetailsActivity$/.test(await d.focus()); i++) {
+    // Sem o nome no pedido, quem diz qual é o título é a página dele
+    if (!card && !page.length && !videoOnly(await d.top())) page = await d.read();
+    await d.press(KEY.voltar);
+    await d.wait(900);
+  }
+  if (/MyRecordActivity$/.test(await d.focus())) {
+    // A ordem do histórico pode ter mudado ou não: acha pelo nome, para nunca abrir outro título
+    const list = shows(await d.read());
+    const texts = page.map((n) => words(n.texto).join(' '));
+    const bare = (s) => words(String(s).replace(/ ?Temp\.? ?\d+/i, '')).join(' ');
+    const same = list.filter((n) => (card ? n.texto === card.texto : texts.includes(bare(n.texto))));
+    card = same.length === 1 ? { ...same[0] } : null;
+  }
+  if (!card) return null;
+  // A pergunta some sozinha em 5 segundos: abre e lê na mesma ida
+  const middle = savedTime(await d.read([`input tap ${Math.round(card.x + card.w / 2)} ${Math.round(card.y + card.h / 2)}`, 'sleep 1.5']));
+  await details(d);
+  if (!middle) return null;
+  const total = (middle - 2) * 2;
+  if (segundos >= total - 20) return 'passou';
+  return await seekBar(d, segundos / total) ? 'ok' : null;
+}
+
+/** Escolhe a temporada na página do título. */
+async function chooseSeason(d, temporada) {
+  if (videoOnly(await d.top())) { await d.press(KEY.voltar); await d.wait(900); }
+  let nodes = await d.read();
+  if (byId(nodes, 'mBtnContinue').length) { await press(d, nodes, 'mBtnContinue'); await d.wait(900); nodes = await d.read(); }
+  const is = (n) => Number(n.texto.match(/^temporada (\d+)$/i)?.[1]) === temporada;
+  const now = byId(nodes, 'tvSeanson');
+  if (now.length === 1 && is(now[0])) return true;
+  if (!now.length) return false;
+  await d.tap(now[0]);
+  await d.wait(900);
+  let before = '';
+  for (let i = 0; i < 6; i++) {
+    nodes = await d.read();
+    const list = byId(nodes, 'tvSeanson').filter((n) => n.y + n.h / 2 < 1075);
+    const hit = list.find(is);
+    if (hit) { await d.tap(hit); await d.wait(2500); return true; }
+    const seen = list.map((n) => n.texto).join();
+    if (!list.length || seen === before) break;
+    before = seen;
+    const x = String(Math.round(list[0].x + 60));
+    const up = i < 4 && temporada < Math.max(...list.map((n) => Number(n.texto.match(/\d+/) ?? 0)));
+    await d.shell('input', 'swipe', x, up ? '1040' : '760', x, up ? '760' : '1040', '500');
+    await d.wait(500);
+  }
+  await d.press(KEY.voltar);
+  return false;
+}
+
+const clock = (s) => { const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60; return [h && `${h} ${h === 1 ? 'hora' : 'horas'}`, m && `${m} ${m === 1 ? 'minuto' : 'minutos'}`, x && `${x} segundos`].filter(Boolean).join(' e '); };
+/** Título, temporada, episódio e minuto em um pedido só. Filme sem minuto começa do zero. @returns {Promise<string>} */
+async function openTitle(d, r) {
+  let card = null;
+  let nome = 'isso';
+  if (r.nome) {
+    const fits = (list) => { const same = inOrder(r.nome, list.filter((n) => sameTitle(r.nome, n.texto))); return same.find((n) => r.temporada && n.temporada === r.temporada) ?? same.find((n) => words(n.texto).join(' ') === words(r.nome).join(' ')) ?? same[0] ?? null; };
+    card = fits(shows(await openList(d)));
+    if (!card) {
+      const list = await search(d, r.nome);
+      // "Supernatural" aqui se chama "Sobrenatural": se só veio um título, é ele
+      card = fits(list) ?? (list.length && new Set(list.map((n) => n.texto)).size === 1 ? list.find((n) => n.temporada === r.temporada) ?? list[0] : null);
+      if (!card) return list.length ? `Não achei ${r.nome} com esse nome. Achei: ${say(list)}. Diga: abre o primeiro na TV.` : `Não achei ${r.nome} no Brasil TV.`;
+    }
+    nome = title(card.texto).replace(/, temporada \d+$/, '');
+    await d.tap(card);
+  } else if (!/brasiliptv\/.*VodDetailsActivity$/.test(await d.focus())) return 'Não tem um título aberto no Brasil TV. Diga também o nome dele.';
+  let series = !r.filme;
+  let resumed = false;
+  let asked = false;
+  const fresh = r.segundos === 0 && !r.episodio && !r.temporada;
+  const page = await details(d, (nodes) => { asked = true; series = isSeries(nodes); resumed = series && !fresh; return !resumed; });
+  series = isSeries(page) || (series && fullscreen(page));
+  if (r.temporada && !(card?.temporada === r.temporada) && !await chooseSeason(d, r.temporada)) return `Não achei a temporada ${r.temporada} de ${nome}.`;
+  const numero = r.episodio ?? (r.temporada ? 1 : null);
+  if (numero && !await episode(d, numero)) return series ? `Abri ${nome}, mas não achei o episódio ${numero}.` : `Abri ${nome}. Parece ser um filme: não tem episódios.`;
+  if (!await onVideo(d)) return `Abri ${nome}, mas o vídeo não foi para a tela cheia.`;
+  const what = [`${r.nome ? nome : 'Pronto'}`, r.temporada && `temporada ${r.temporada}`, numero && `episódio ${numero}`].filter(Boolean).join(', ');
+  // A pergunta não veio: pode ter continuado de onde parou
+  if (!series && !asked && !r.segundos && r.nome && !await seekBar(d, 0)) return `Coloquei ${what}, mas não consegui voltar para o início.`;
+  if (!r.segundos) return r.nome || numero ? `Coloquei ${what}${resumed && !numero ? ', de onde você parou' : ', do início'}.`.replace('Coloquei Pronto, ', 'Coloquei ') : await seekBar(d, 0) ? 'Voltei para o início.' : 'Não consegui voltar para o início.';
+  const went = await goTo(d, r.segundos, card);
+  if (went === 'passou') return `Coloquei ${what}, mas ele tem menos de ${clock(r.segundos)}.`.replace('Coloquei Pronto, ', 'Coloquei ');
+  return went ? `Coloquei ${what}, em ${clock(r.segundos)}.`.replace(/Coloquei Pronto, /, 'Coloquei ') : `Coloquei ${what}, mas não consegui ir para o minuto pedido.`.replace('Coloquei Pronto, ', 'Coloquei ');
+}
+
+/** Um episódio pelo número, sem sair do vídeo. Só escolhe depois de ler o número em foco. @returns {Promise<boolean>} */
+async function numberedEpisode(d, numero) {
+  if (!await onVideo(d) || !await openRow(d)) return false;
+  const texts = async () => { const all = await d.read(); const from = all.findIndex((n) => n.id === 'mPlaySettingView'); const end = all.findIndex((n, i) => i > from && n.id === 'llMeun'); return from < 0 ? [] : all.slice(from, end < 0 ? undefined : end); };
+  const close = async () => { await d.press(KEY.voltar); await untilTop(d, videoOnly, 900); return false; };
+  const shown = byId(await texts(), 'mTextTitle');
+  const range = (n) => n.texto.match(/^(\d+) ?- ?(\d+)$/)?.slice(1).map(Number);
+  const group = shown.find((n) => { const r = range(n); return r && numero >= r[0] && numero <= r[1]; });
+  if (shown.some(range) && !group) return close();
+  if (group) { await d.tap(group); await d.wait(400); }
+  for (let i = 0; i < 4 && !episodeRow(await d.top())?.some((e) => e.foco); i++) { await d.press(KEY.cima); await d.wait(200); }
+  const first = group ? range(group)[0] : 1;
+  await d.press(...Array(20).fill(KEY.esquerda)); // o grupo pode abrir onde parou
+  if (numero > first) await d.press(...Array(numero - first).fill(KEY.direita));
+  await d.wait(300);
+  const seen = await texts();
+  const focused = seen.filter((n) => n.foco).at(-1);
+  if (!focused) return close();
+  const under = byId(seen, 'mTextTitle').find((n) => inside(n, focused))?.texto;
+  // O que está tocando mostra um desenho no lugar do número: confere pelos vizinhos e volta ao começo dele
+  if (!under && episodeRow(await d.top())?.some((e) => e.foco && e.tocando)
+    && byId(seen, 'mTextTitle').some((n) => Math.abs(n.y - focused.y) < 20 && Number(n.texto) === numero + Math.sign(n.x - focused.x) && Math.abs(n.x - focused.x) < 200)) { await close(); await seekBar(d, 0); return true; }
+  if (under !== String(numero)) return close();
+  await d.press(KEY.ok);
+  await d.wait(500);
+  if (!videoOnly(await d.top())) await close();
+  return true;
+}
+
+/**
+ * Próximo ou anterior sem sair do vídeo: a seta para baixo abre a lista por
+ * cima dele, e o desenho interno diz qual episódio está tocando.
+ * @returns {Promise<{ numero: number|null }|'sem-lista'|'limite'|null>} null se não deu para saber
+ */
+async function besideEpisode(d, passo) {
+  if (!await onVideo(d)) return null;
+  let row = await openRow(d);
+  const close = async (result) => { await d.press(KEY.voltar); await untilTop(d, videoOnly, 900); return result; };
+  if (!row) return has(await d.top(), 'mPlaySettingView') ? close('sem-lista') : null;
+  for (let i = 0; i < 4 && !row.some((e) => e.foco); i++) { await d.press(KEY.cima); await d.wait(200); row = episodeRow(await d.top()) ?? row; }
+  if (!row.some((e) => e.foco)) return close(null);
+  const see = async () => { await d.wait(250); return episodeRow(await d.top()) ?? []; };
+  // A lista abre no começo do grupo: anda até aparecer o que está tocando
+  for (let i = 0; i < 5 && !row.some((e) => e.tocando); i++) { await d.press(...Array(5).fill(KEY.direita)); row = await see(); }
+  if (!row.some((e) => e.tocando)) return close(null);
+  for (let i = 0; i < 3; i++) {
+    const away = row.findIndex((e) => e.tocando) + passo - row.findIndex((e) => e.foco);
+    if (!away) break;
+    await d.press(...Array(Math.abs(away)).fill(away > 0 ? KEY.direita : KEY.esquerda));
+    row = await see();
+  }
+  const playing = row.findIndex((e) => e.tocando);
+  if (playing + passo !== row.findIndex((e) => e.foco)) {
+    // Fim do grupo ("1-20"): o seguinte fica na linha de baixo, um para o lado
+    if (playing < 0 || !row[playing].foco) return close(null);
+    const group = async () => { await d.wait(250); const n = (await d.top()).filter((x) => x.foco).at(-1); return n?.pai ? n.pai.filhos.indexOf(n) : -1; };
+    await d.press(KEY.baixo);
+    const from = await group();
+    await d.press(passo > 0 ? KEY.direita : KEY.esquerda);
+    if ((await see()).some((e) => e.foco) || await group() === from) return close('limite');
+    await d.press(KEY.cima);
+    row = await see();
+    if (row.some((e) => e.tocando) || !row.some((e) => e.foco)) return close('limite');
+    if (passo < 0) for (let i = 0; i < 4; i++) await d.press(...Array(6).fill(KEY.direita));
+  }
+  await d.press(KEY.ok);
+  await d.wait(500);
+  if (!videoOnly(await d.top())) await close(null);
+  return { numero: null };
+}
 
 /** Acha no histórico, rolando um pouco. Sem nome, é o último assistido. */
 async function fromHistory(d, nome) {
@@ -119,19 +387,20 @@ async function fromHistory(d, nome) {
 }
 
 async function search(d, termo) {
-  await press(d, await home(d), 'mIvSearch');
+  await steady(d, 'mIvSearch');
   if (!await until(d, (f) => /VodSearchActivity$/.test(f))) throw new Lost('A pesquisa do Brasil TV não abriu.');
-  await d.wait(600);
+  await untilSeen(d, 'mBtKeySearch');
   await d.type(termo);
-  await press(d, await d.read(), 'mBtKeySearch');
+  await press(d, await look(d), 'mBtKeySearch');
   await d.wait(2500);
   const nodes = await d.read();
   return byId(nodes, 'mVpSearchResult').length ? shows(nodes) : [];
 }
 
 async function episode(d, numero) {
-  let nodes = await details(d);
-  if (fullscreen(nodes)) { await d.key(KEY.voltar); await d.wait(1200); nodes = await d.read(); }
+  if (has(await d.top(), 'mPlayerWindow') && await numberedEpisode(d, numero)) return true;
+  if (fullscreen(await details(d))) { await d.key(KEY.voltar); await d.wait(1000); }
+  let nodes = await d.read();
   const find = () => byId(nodes, 'mTextTitle').find((n) => n.texto === String(numero));
   const group = byId(nodes, 'mTextTitle').find((n) => { const m = n.texto.match(/^(\d+) ?- ?(\d+)$/); return m && numero >= m[1] && numero <= m[2]; });
   if (!find() && group) { await d.tap(group); await d.wait(900); nodes = await d.read(); }
@@ -146,7 +415,8 @@ async function episode(d, numero) {
   if (!find()) return false;
   await d.tap(find());
   await d.wait(2500);
-  await enlarge(d, await details(d));
+  await details(d);
+  await onVideo(d);
   return true;
 }
 
@@ -165,13 +435,13 @@ const PANEL_CLOSES = 7000; // o painel do lado se fecha sozinho sem uso
 
 /** Um canal em tela cheia, com o painel do lado fechado: ponto de partida de tudo. */
 async function toLive(d) {
-  let nodes = /brasiliptv\/.*HomeActivity$/.test(await d.focus()) ? await d.read() : [];
+  let nodes = /brasiliptv\/.*HomeActivity$/.test(await d.focus()) ? await look(d) : [];
   if (fullscreen(nodes) && byId(nodes, 'mFlMainLive').length) {
     if (byId(nodes, 'mLvTab').length) await d.wait(PANEL_CLOSES);
     return;
   }
   nodes = await home(d);
-  if (!byId(nodes, 'mFlMainLive').length) { await openTab(d, 'tv', { nodes }); nodes = await d.read(); }
+  if (!byId(nodes, 'mFlMainLive').length) { await openTab(d, 'tv'); nodes = await untilSeen(d, 'mFlMainLive'); }
   await press(d, nodes, 'mFlMainLive');
   await d.wait(2000);
 }
@@ -258,17 +528,41 @@ async function channel(d, nome) {
 
 async function playPause(d, tocar) {
   const at = await d.focus();
+  if (/brasiliptv\/.*VodDetailsActivity$/.test(at) && await onVideo(d)) {
+    // O som some também enquanto o vídeo carrega: quem diz se está pausado é o ícone
+    const right = (nodes) => videoOnly(nodes) && has(nodes, 'mIvPlayStatus') !== tocar;
+    if (right(await d.top())) return true;
+    await d.key(KEY.alternar);
+    return Boolean(await untilTop(d, right, 2500));
+  }
   // O Brasil TV só obedece à tecla que alterna: confere antes, para não fazer o contrário
   if (at.startsWith(`${BR}/`) && await d.playing() === tocar) return true;
   const code = at.startsWith(`${BR}/`) ? KEY.alternar : tocar ? KEY.tocar : KEY.pausar;
   await d.key(code);
-  await d.wait(1500);
-  if (await d.playing() === tocar) return true;
-  if (!/brasiliptv\/.*VodDetailsActivity$/.test(at)) return false;
-  // Na janela pequena o aplicativo ignora a tecla: só em tela cheia
-  const nodes = await d.read();
-  if (!fullscreen(nodes)) { await enlarge(d, nodes); await d.wait(1500); await d.key(code); await d.wait(1500); }
-  return await d.playing() === tocar;
+  for (let i = 0; i < 8; i++) { await d.wait(250); if (await d.playing() === tocar) return true; }
+  return false;
+}
+
+/** O controle está no vídeo, e não na página que ficou por trás? */
+const inPlayer = (nodes) => nodes.some((n) => { if (!n.foco) return false; for (let p = n; p; p = p.pai) if (p.id === 'mPlayerWindow') return true; return false; });
+/** Pula `times` vezes no vídeo aberto. No Brasil TV, com a barra do vídeo escondida, o primeiro toque só a mostra. @returns {Promise<boolean>} */
+export async function skip(d, times) {
+  const n = Math.abs(times);
+  if (!/brasiliptv\/.*VodDetailsActivity$/.test(await d.focus())) { await d.key(times > 0 ? KEY.avancar : KEY.retroceder, n); return true; }
+  if (!await onVideo(d)) return false;
+  const key = times > 0 ? KEY.direita : KEY.esquerda;
+  // As setas só pulam com o foco na barra. Depois de um toque na tela, ele fica na página
+  // de trás. Um toque no vídeo esconde a barra; com ela escondida, a primeira seta a mostra e leva o foco
+  const ready = (nodes) => has(nodes, 'mSeekBar') && inPlayer(nodes);
+  for (let i = 0; i < 3 && !ready(await d.top()); i++) {
+    if (has(await d.top(), 'mSeekBar')) await d.tap({ id: 'video', x: 960, y: 400, w: 0, h: 0 });
+    if (!await untilTop(d, (nodes) => !has(nodes, 'mSeekBar'), 6000)) return false;
+    await d.press(key);
+    await untilTop(d, ready, 900);
+  }
+  if (!ready(await d.top())) return false;
+  await d.key(key, n);
+  return true;
 }
 
 /** Avança ou volta alguns segundos. @returns {Promise<string>} */
@@ -279,12 +573,9 @@ async function jump(d, segundos) {
   if (/brasiliptv\/.*HomeActivity$/.test(at)) return 'Canal ao vivo não avança nem volta.';
   if (app === BR) {
     if (!/VodDetailsActivity$/.test(at)) return 'Não tem um vídeo aberto na TV.';
-    const nodes = await d.read();
-    if (!fullscreen(nodes)) { await enlarge(d, nodes); await d.wait(2000); }
   }
-  // Um toque por vez: vários no mesmo comando contam como um só
-  const times = Math.max(1, Math.min(36, Math.round(Math.abs(segundos) / STEP[app])));
-  await d.shell(`i=0; while [ $i -lt ${times} ]; do input keyevent ${segundos > 0 ? KEY.avancar : KEY.retroceder}; i=$((i+1)); done`);
+  const times = Math.max(1, Math.min(120, Math.round(Math.abs(segundos) / STEP[app])));
+  if (!await skip(d, segundos > 0 ? times : -times)) return 'O vídeo não aceitou o pulo agora. Me peça de novo em alguns segundos.';
   const total = times * STEP[app];
   const tempo = total >= 60 && total % 60 === 0 ? `${total / 60} ${total === 60 ? 'minuto' : 'minutos'}` : `${total} segundos`;
   return `${segundos > 0 ? 'Avancei' : 'Voltei'} ${tempo}.`;
@@ -320,7 +611,8 @@ export async function runWatch(r, d) {
       const item = shows(await d.read())[r.numero - 1];
       if (!item) return 'Não achei esse item na tela da TV.';
       await d.tap(item);
-      await enlarge(d, await details(d));
+      await details(d);
+      await onVideo(d);
       return `Abri ${title(item.texto)}.`;
     }
     if (r.acao === 'inicio-app') { await home(d); return 'Abri o Brasil TV.'; }
@@ -340,7 +632,20 @@ export async function runWatch(r, d) {
     }
     if (r.acao === 'episodio') {
       let show = null;
-      const open = /brasiliptv\/.*VodDetailsActivity$/.test(await d.focus());
+      const at = await d.focus();
+      const open = /brasiliptv\/.*VodDetailsActivity$/.test(at);
+      if (r.passo && !r.nome) {
+        const vez = r.passo > 0 ? 'próximo' : 'anterior';
+        if (at.startsWith(`${YT}/`)) { await d.key(r.passo > 0 ? KEY.proximo : KEY.anterior); return `Pedi o vídeo ${vez} ao YouTube.`; }
+        if (open) {
+          const done = await besideEpisode(d, r.passo);
+          if (done?.numero === null) return r.passo > 0 ? 'Coloquei o próximo episódio.' : 'Voltei para o episódio anterior.';
+          if (done === 'sem-lista') return 'Isso não tem lista de episódios. Deve ser um filme.';
+          if (done === 'limite') return `Não há episódio ${vez} nesta temporada.`;
+          if (!await d.playing()) return 'O episódio ainda está carregando. Me peça de novo em alguns segundos.';
+          return 'Não consegui ver qual episódio está passando. Diga o número, por exemplo: coloca o episódio 5 na TV.';
+        }
+      }
       if (r.passo || r.nome || !open) {
         show = await fromHistory(d, r.nome);
         if (!show) return r.nome ? `Não achei ${r.nome} no seu histórico.` : 'Seu histórico do Brasil TV está vazio.';
@@ -349,10 +654,14 @@ export async function runWatch(r, d) {
       const numero = r.numero ?? show.episodio + r.passo;
       return numero > 0 && await episode(d, numero) ? `Coloquei o episódio ${numero}${show ? ` de ${title(show.texto)}` : ''}.` : `Não achei o episódio ${Math.max(0, numero)}.`;
     }
+    if (r.acao === 'titulo') return await openTitle(d, r);
+    // "Coloca Creed 2": acha onde estiver e já põe para tocar
+    if (r.acao === 'continuar' && r.nome && !r.retomar) return await openTitle(d, { nome: r.nome });
     if (r.acao === 'continuar') {
       const show = await fromHistory(d, r.nome);
       if (show) {
-        await enlarge(d, await details(d));
+        await details(d);
+        await onVideo(d);
         return `Abri ${title(show.texto)}${show.episodio ? `, episódio ${show.episodio}` : ''}, de onde você parou.`;
       }
       if (!r.nome) return 'Seu histórico do Brasil TV está vazio.';
@@ -400,8 +709,10 @@ export function watchRequest(t) {
   if (/^(?:atualiz|salv|guard|grav|l[ei]|quais|mostr|list)\w* .*\bcana(?:l|is) favoritos\b/.test(t) || /^(?:atualiz|salv|guard)\w* .*\bfavoritos .*\btv\b/.test(t)) return { acao: 'salvar-canais' };
   if (!t || t.split(' ').length > 22 || /\bnao\b|^(por ?que|o que|quanto|quando|qual|quem|onde|sera|se)\b|\b(compr\w+|preco|lembr\w+|avis\w+|agenda|whats ?app|mensagem|navegador|chrome|brave)\b/.test(t)) return null;
   const brasil = /\b(brasil tv|tv brasil)\b/.test(t);
-  const skip = jumpRequest(t);
-  if (skip) return skip;
+  const jumped = jumpRequest(t);
+  if (jumped) return jumped;
+  const full = titleRequest(t);
+  if (full) return full;
   const step = t.match(/^(?:(?:coloca|passa|vai|volta|bota|poe|abre|solta|pula)r? )?(?:n?o |pr[oa] |para o )?(proximo episodio|episodio seguinte|episodio anterior|(?<=pula(?:r)? o )episodio(?= n[ao] ))(?: (?:de|do|da) (.+?))?(?: n[ao] (?:brasil tv|tv brasil|tv|televisao))?$/);
   if (step) return { acao: 'episodio', passo: /anterior/.test(step[1]) ? -1 : 1, ...(step[2] && !/^(brasil tv|tv)$/.test(step[2]) ? { nome: step[2] } : {}) };
   if (!TV_WORD.test(t)) return null;
@@ -432,9 +743,9 @@ export function watchRequest(t) {
   if (/^canal /.test(what) || CHANNEL.test(what)) return { acao: 'canal', nome: what.replace(/^canal (?:d[eoa] )?/, '') };
   if (/^(?:episodio |que |de onde )?.*\b(?:eu )?(?:tava|estava|parei|parou)\b/.test(what)) {
     const nome = what.match(/\bepisodio (?:de|do|da) (.+?) (?:que|de onde)\b/)?.[1] ?? what.match(/^(.+?) (?:que|de onde) (?:eu )?(?:tava|estava|parei)/)?.[1];
-    return { acao: 'continuar', ...(nome && !/^(episodio|ultimo|anime|serie|filme)$/.test(nome) ? { nome } : {}) };
+    return { acao: 'continuar', retomar: true, ...(nome && !/^(episodio|ultimo|anime|serie|filme)$/.test(nome) ? { nome } : {}) };
   }
   const nome = what.replace(/^(?:assistindo|assistir|ver|vendo|passar) (?:[oa] )?/, '').replace(/^(?:anime|filme|serie|desenho|episodio) (?:d[eoa] )?/, '');
   if (NOT_TITLE.test(nome)) return resume ? { acao: 'continuar' } : null;
-  return { acao: 'continuar', nome };
+  return { acao: 'continuar', nome, ...(resume ? { retomar: true } : {}) };
 }

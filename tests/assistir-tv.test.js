@@ -13,7 +13,7 @@ const BR = 'com.interactive.brasiliptv/';
 
 /** Uma TV Box de mentira, com as telas do Brasil TV que importam. */
 function fakeBox({ at = 'inicio', som = true, canais = ['SBT HD', 'SBT UHD'] } = {}) {
-  const s = { at, som, canal: '007', digitado: '', feito: [] };
+  const s = { at, som, canal: '007', digitado: '', feito: [], ep: 35, cursor: 0, filme: false, pulos: 0 };
   const screens = {
     inicio: () => [node('mImgRecords', '', 1291, 40, 65, 65), node('mIvSearch', '', 1101, 40, 65, 65), node('mFlMainLive', '', 657, 281, 1173, 660), ...['TV', 'FILMES', ''].flatMap((t, i) => [node('mRlTabItem', '', 90 + i * 200, 161, 190, 68), ...(t ? [node('mTextTitle', t, 100 + i * 200, 161, 90, 65)] : [])])],
     canal: () => [node('mImgRecords', '', 1291, 40, 65, 65), node('mFlMainLive', '', 0, 0, 1920, 1080), node('mPlayFrameLayout', '', 0, 0, 1920, 1080)],
@@ -21,12 +21,12 @@ function fakeBox({ at = 'inicio', som = true, canais = ['SBT HD', 'SBT UHD'] } =
     favoritos: () => [...screens.painel(), node('mFlChildContent', '', 120, 0, 680, 1080), node('mTvColumnTitle', 'Favorito', 156, 0, 644, 90), node('mLvChannelList', '', 120, 92, 680, 876), ...FAVORITOS.map((c, i) => node('mTvChannelName', c, 305, 107 + i * 112, 300, 38)), node('mLvChannelList', '', 101, 60, 500, 600), node('mTvChannelName', 'Globo errada', 274, 172, 270, 38)],
     lupa: () => [...screens.painel(), node('mEditSearch', s.digitado, 165, 74, 530, 68), ...(s.digitado ? canais.map((c, i) => node('mTextChannel', c, 872, 92 + i * 83, 348, 83)) : [])],
     info: () => [...screens.canal(), node('mChannelName', s.canal, 426, 871, 231, 48)],
-    lista: () => [['Black Clover Temp.1', 35], ['Os Originais Temp.2', 13]].flatMap(([n, e], i) => [node('tvUpdateNum', `Assistiu até o episódio ${e}`, 439 + i * 274, 446, 218, 100), node('tvVideoName', n, 441 + i * 274, 549, 214, 72)]),
+    lista: () => [node('mRbHistory', '', 0, 200, 300, 60), ...[['Black Clover Temp.1', 35], ['Os Originais Temp.2', 13]].flatMap(([n, e], i) => [node('tvUpdateNum', `Assistiu até o episódio ${e}`, 439 + i * 274, 446, 218, 100), node('tvVideoName', n, 441 + i * 274, 549, 214, 72)])],
     pergunta: () => [node('mBtnContinue', 'Continuar', 988, 657, 320, 68)],
     titulo: () => [node('mPlayerWindow', '', 1075, 50, 765, 430), node('mLayoutFullscreen', '', 80, 540, 276, 68), node('mTextTitle', '1-20', 398, 657, 150, 50), node('mTextTitle', '21-40', 558, 657, 150, 50), ...[35, 36, 37].map((n, i) => node('mTextTitle', String(n), 80 + i * 160, 759, 150, 72))],
     cheia: () => [node('mPlayerWindow', '', 0, 0, 1920, 1080), node('mTvSubtitle', 'legenda', 600, 918, 700, 100)],
   };
-  const focus = { inicio: 'HomeActivity', canal: 'HomeActivity', painel: 'HomeActivity', favoritos: 'HomeActivity', lupa: 'HomeActivity', info: 'HomeActivity', lista: 'MyRecordActivity', pergunta: 'VodDetailsActivity', titulo: 'VodDetailsActivity', cheia: 'VodDetailsActivity' };
+  const focus = { inicio: 'HomeActivity', canal: 'HomeActivity', painel: 'HomeActivity', favoritos: 'HomeActivity', lupa: 'HomeActivity', info: 'HomeActivity', lista: 'MyRecordActivity', faixa: 'VodDetailsActivity', pergunta: 'VodDetailsActivity', titulo: 'VodDetailsActivity', cheia: 'VodDetailsActivity' };
   const d = {
     wait: async (ms) => { if (ms >= 7000 && ['painel', 'favoritos', 'lupa', 'info'].includes(s.at)) s.at = 'canal'; },
     focus: async () => (s.at.startsWith('youtube') ? 'com.google.android.youtube.tv/x.MainActivity' : `${BR}com.x.${focus[s.at]}`),
@@ -36,7 +36,22 @@ function fakeBox({ at = 'inicio', som = true, canais = ['SBT HD', 'SBT UHD'] } =
       if (/keyevent 82/.test(cmd)) s.at = 'info';
       return screens[s.at]?.() ?? [];
     },
-    key: async (code, times = 1) => { s.feito.push(`tecla ${code}x${times}`); if (code === 85 && s.at !== 'titulo') s.som = !s.som; if (code === 4) s.at = s.at === 'cheia' ? 'titulo' : s.at === 'canal' ? 'inicio' : 'inicio'; if (s.at === 'youtube' && code !== 23) s.som = code === 126; },
+    /** O desenho interno: sem textos, com o que está visível e em foco. */
+    top: async () => {
+      const raiz = { id: '', x: 0, y: 0, w: 1920, h: 1080, visivel: true, foco: false, pai: null, filhos: [] };
+      const seen = (screens[s.at === 'faixa' ? 'cheia' : s.at]?.() ?? []).map((n) => ({ ...n, visivel: true, foco: false, pai: raiz, filhos: [] }));
+      const add = (id, pai, extra = {}) => { const n = { id, x: 0, y: 0, w: 100, h: 50, visivel: true, foco: false, pai, filhos: [], ...extra }; pai.filhos.push(n); seen.push(n); return n; };
+      if (['cheia', 'faixa'].includes(s.at) && !s.som) add('mIvPlayStatus', raiz);
+      if (s.at === 'cheia' && s.barra) add('mSeekBar', seen.find((n) => n.id === 'mPlayerWindow'), { foco: s.barra === 'foco' });
+      if (s.at === 'faixa') {
+        const settings = add('mPlaySettingView', raiz);
+        if (!s.filme) { const row = add('', add('mSelectionView', settings)); [35, 36, 37].forEach((n, i) => add('mImgPlaying', add('', row, { x: i * 160, foco: i === s.cursor }), { visivel: n === s.ep })); }
+      }
+      return seen.length ? [raiz, ...seen] : [];
+    },
+    seeks: async () => s.pulos,
+    press: async (...codes) => { for (const code of codes) await d.key(code); },
+    key: async (code, times = 1) => { s.feito.push(`tecla ${code}x${times}`); if (s.at === 'cheia' && (code === 21 || code === 22) && !s.barra) s.barra = 'foco'; if (s.at === 'cheia' && code === 20) { s.at = 'faixa'; s.cursor = 0; return; } if (s.at === 'faixa') { if (code === 22) s.cursor = Math.min(2, s.cursor + 1); if (code === 21) s.cursor = Math.max(0, s.cursor - 1); if (code === 23) s.ep = 35 + s.cursor; if (code === 23 || code === 4) s.at = 'cheia'; return; } if (code === 85 && s.at !== 'titulo') s.som = !s.som; if (code === 4) s.at = s.at === 'cheia' ? 'titulo' : s.at === 'canal' ? 'inicio' : 'inicio'; if (s.at === 'youtube' && code !== 23) s.som = code === 126; },
     tap: async (n) => {
       s.feito.push(`toque ${n.texto || n.id}`);
       s.at = { mImgRecords: 'lista', mFlMainLive: 'canal', tvVideoName: 'pergunta', mBtnContinue: 'titulo', mLayoutFullscreen: 'cheia' }[n.id] ?? s.at;
@@ -53,9 +68,9 @@ beforeEach(() => saveChannels({ canais: [], barra: BAR }));
 
 describe('o que a pessoa pede', () => {
   test.each([
-    ['continua Black Clover na TV', { acao: 'continuar', nome: 'black clover' }], ['solta o episódio que eu tava assistindo na TV', { acao: 'continuar' }], ['abre o Brasil TV', { acao: 'inicio-app' }],
+    ['continua Black Clover na TV', { acao: 'continuar', nome: 'black clover', retomar: true }], ['solta o episódio que eu tava assistindo na TV', { acao: 'continuar', retomar: true }], ['abre o Brasil TV', { acao: 'inicio-app' }],
     ['abre o histórico no Brasil TV', { acao: 'lista', lista: 'historico' }], ['abre filmes no Brasil TV', { acao: 'aba', aba: 'filmes' }], ['pesquisa Sakamoto Days no Brasil TV', { acao: 'pesquisar', termo: 'sakamoto days' }],
-    ['próximo episódio', { acao: 'episodio', passo: 1 }], ['coloca o episódio 12 de Black Clover na TV', { acao: 'episodio', numero: 12, nome: 'black clover' }],
+    ['próximo episódio', { acao: 'episodio', passo: 1 }], ['coloca o episódio 12 de Black Clover na TV', { acao: 'titulo', nome: 'black clover', episodio: 12 }],
     ['pausa a TV', { acao: 'pausar' }], ['despausa a TV', { acao: 'tocar' }], ['pesquisa lofi hip hop no YouTube da TV', { acao: 'youtube', termo: 'lofi hip hop' }], ['abre o primeiro na TV', { acao: 'escolher', numero: 1 }],
     ['coloca na Globo na TV', { acao: 'canal', nome: 'globo' }], ['salva meus canais favoritos', { acao: 'salvar-canais' }],
   ])('%s', (frase, pedido) => expect(tvRequest(frase)).toEqual({ acao: 'assistir', pedido }));
@@ -77,19 +92,34 @@ describe('o que a pessoa pede', () => {
     expect(sameTitle('black cover', 'Black Clover Temp.1')).toBe(true);
     expect(sameTitle('black clover temporada 2', 'Black Clover Temp.1')).toBe(false);
     expect(sameTitle('naruto', 'Black Clover Temp.1')).toBe(false);
+    expect(['Creed III', 'Creed II', 'Creed: Nascido para Lutar'].map((t) => sameTitle('creed 2', t))).toEqual([false, true, false]);
   });
 });
 
 describe('Brasil TV', () => {
   test('continua de onde parou, em tela cheia', async () => {
     const { s, d } = fakeBox();
-    expect(await runWatch({ acao: 'continuar', nome: 'black cover' }, d)).toBe('Abri Black Clover, temporada 1, episódio 35, de onde você parou.');
+    expect(await runWatch({ acao: 'continuar', nome: 'black cover', retomar: true }, d)).toBe('Abri Black Clover, temporada 1, episódio 35, de onde você parou.');
     expect(s.at).toBe('cheia');
   });
   test('próximo episódio parte do histórico', async () => {
     const { s, d } = fakeBox();
     expect(await runWatch({ acao: 'episodio', passo: 1 }, d)).toBe('Coloquei o episódio 36 de Black Clover, temporada 1.');
     expect(s.feito).toContain('toque 36');
+  });
+  test('com o vídeo aberto, próximo e anterior trocam sem sair dele', async () => {
+    const { s, d } = fakeBox({ at: 'cheia' });
+    expect(await runWatch({ acao: 'episodio', passo: 1 }, d)).toBe('Coloquei o próximo episódio.');
+    expect([s.at, s.ep]).toEqual(['cheia', 36]);
+    expect(await runWatch({ acao: 'episodio', passo: -1 }, d)).toBe('Voltei para o episódio anterior.');
+    expect(s.ep).toBe(35);
+    expect(s.feito.some((f) => f.startsWith('toque'))).toBe(false);
+  });
+  test('filme não tem próximo episódio', async () => {
+    const { s, d } = fakeBox({ at: 'cheia' });
+    s.filme = true;
+    expect(await runWatch({ acao: 'episodio', passo: 1 }, d)).toBe('Isso não tem lista de episódios. Deve ser um filme.');
+    expect(s.at).toBe('cheia');
   });
   test('a tecla só alterna: confere o som antes, e não faz o contrário', async () => {
     const { s, d } = fakeBox({ at: 'cheia', som: false });
@@ -173,27 +203,27 @@ describe('pular no vídeo e trocar de episódio', () => {
   test('cada toque são 5 segundos no Brasil TV, um por vez', async () => {
     const { s, d } = fakeBox({ at: 'cheia' });
     expect(await runWatch({ acao: 'pular', segundos: -15 }, d)).toBe('Voltei 15 segundos.');
-    expect(s.feito.at(-1)).toContain('-lt 3 ]; do input keyevent 89;');
-    expect(await runWatch({ acao: 'pular', segundos: 9999 }, d)).toBe('Avancei 3 minutos.');
+    expect(s.feito.slice(-2)).toEqual(['tecla 21x1', 'tecla 21x3']); // a barra estava escondida: o primeiro toque só a mostra
+    expect(await runWatch({ acao: 'pular', segundos: 9999 }, d)).toBe('Avancei 10 minutos.');
+    s.barra = 'atras'; // o foco ficou na página de trás: não finge que pulou
+    expect(await runWatch({ acao: 'pular', segundos: 5 }, d)).toMatch(/não aceitou o pulo/);
     s.at = 'canal';
     expect(await runWatch({ acao: 'pular', segundos: 5 }, d)).toBe('Canal ao vivo não avança nem volta.');
   });
 });
 
-test('"desliga a TV" nunca põe a TV Box para dormir', async () => {
+test('"desliga a TV" desliga a TV Box, e diz como ligar de novo', async () => {
   const send = jest.fn(async () => 'ok');
   const { fala } = await runTv({ acao: 'tecla', tecla: 'desligar' }, { tvs: () => [{ nome: 'TV Box', ip: '192.168.0.9', tipo: 'adb' }], send });
-  expect(send.mock.calls.map(([, w]) => w)).toEqual([{ tecla: 'inicio' }]);
-  expect(fala).toMatch(/deixei a TV Box ligada/);
+  expect(send.mock.calls.map(([, w]) => w)).toEqual([{ tecla: 'desligar' }]);
+  expect(fala).toMatch(/Para ligar de novo, use o controle dela/);
 });
 
 describe('depois de ouvir as notificações do celular', () => {
   beforeEach(async () => { forgetPhone(); await phoneAction({ acao: 'notificacoes' }, { send: async () => 'No WhatsApp do celular há mensagem de Carlos. Outras: Buser, 1, YouTube, 1.' }); });
   test.each(['Tá, agora você me mostra o que é esse buzzer, o que é esse YouTube, o que está aparecendo?', 'Essa mensagem de Carlos é o quê?', 'o que é esse Buser?'])('%s', async (f) => {
-    expect(phoneRequest(f)).toEqual({ acao: 'detalhe' });
-    const send = jest.fn();
-    expect(await phoneAction({ acao: 'detalhe' }, { send })).toMatch(/Não vejo o que está escrito/);
-    expect(send).not.toHaveBeenCalled();
+    expect(phoneRequest(f)).toEqual({ acao: 'detalhe', sobre: f });
+    expect(await phoneAction({ acao: 'detalhe', sobre: f }, { send: async () => '1 aviso de Carlos.' })).toMatch(/precisa ser atualizado/);
   });
   test.each(['o que é jazz?', 'esse e-mail do Carlos é o quê?', 'manda uma mensagem pro Carlos falando oi'])('outro assunto: %s', (f) => expect(phoneRequest(f)).toBeNull());
   test('sem ter falado de notificações, não é com elas', () => { forgetPhone(); expect(phoneRequest('Essa mensagem de Carlos é o quê?')).toBeNull(); });

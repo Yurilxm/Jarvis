@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { PASSOS, ROTAS } from './rotas.js';
+import { DO_TELEFONE, PASSOS, ROTAS } from './rotas.js';
 import { handleText, forgetTopic } from '../../src/voice/handlers.js';
 import { chatRequest, forgetChat } from '../../src/pc/chat.js';
 import { isKnown, localAction, localRequest, splitSteps } from '../../src/voice/local.js';
@@ -13,7 +13,7 @@ import { PanelHub } from '../../src/painel/hub.js';
 const CHESS = { name: 'Chess-coach', path: '/p/chess' };
 const ia = { interpret: async () => ({ answer: 'IA' }) };
 
-async function whereTo(text) {
+async function whereTo(text, fromPhone = false) {
   forgetTopic();
   forgetVolume();
   forgetWeb();
@@ -21,12 +21,12 @@ async function whereTo(text) {
   const said = [];
   const chat = chatRequest(text); // só entende: de verdade, mexeria nas janelas da pessoa
   if (chat) return `conversa:${chat.app}:${chat.acao}`;
-  const r = await handleText(text, { ...ia, projects: [], focus: async () => null, speak: async (t) => { said.push(t); } });
+  const r = await handleText(text, { fromPhone, ...ia, projects: [], focus: async () => null, speak: async (t) => { said.push(t); } });
   if (r.intent === 'ai-answer' || !r.intent) return 'ia';
   if (r.intent === 'pc') return `pc:${pcRequest(text).acao}`;
   if (r.intent === 'web') return `web:${webRequest(text).acao}`;
   if (r.intent !== 'local') return r.intent;
-  const q = localRequest(text);
+  const q = localRequest(text, { fromPhone });
   return [q.tipo, q.pedido.acao, ...(q.tipo === 'sistema' && q.pedido.assunto !== undefined ? [q.pedido.assunto] : [])].filter((x) => x !== undefined).join(':');
 }
 
@@ -40,6 +40,10 @@ afterAll(() => { if (config === undefined) delete process.env.JARVIS_AI_BASE_URL
 
 describe('cada frase vai para o lugar certo', () => {
   for (const [destino, ...frases] of ROTAS) test.each(frases)(`${destino} ← %s`, async (frase) => { expect(await whereTo(frase)).toBe(destino); });
+});
+
+describe('pedido feito pelo telefone', () => {
+  test.each(DO_TELEFONE)('%s → %s', async (frase, destino) => { expect(await whereTo(frase, true)).toBe(destino); });
 });
 
 describe('vários pedidos em uma frase', () => {

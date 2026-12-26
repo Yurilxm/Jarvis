@@ -182,6 +182,11 @@
     if (m.de === 'saida') {
       return el('li', { classe: 'saida' }, el('details', {}, el('summary', { texto: `Ver resultado de ${m.titulo ?? 'comando'}` }), el('pre', { texto: m.texto })));
     }
+    if (m.de === 'avisos') {
+      const hora = (em) => (em ? new Date(em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
+      return el('li', { classe: 'avisos' }, el('ul', { ariaLabel: 'Notificações do celular' }, ...m.itens.map((n) => el('li', {}, icone(n.marca, n.app),
+        el('div', {}, el('small', { texto: [n.app, hora(n.em)].filter(Boolean).join(' · ') }), ...(n.de ? [el('strong', { texto: n.de })] : []), ...(n.texto ? [el('p', { texto: n.texto })] : []))))));
+    }
     const item = el('li', { classe: m.de === 'voce' ? 'voce' : 'jarvis-diz' }, el('p', { texto: m.texto }));
     if (m.confirmar) {
       const responder = (aceitar) => () => pedir('/api/confirmar', { id: m.id, aceitar }).catch(mostrarErro);
@@ -403,7 +408,7 @@
       ...(app.configurar ? [
         linha('Abrir aplicativos de longe', 'Para “abre o WhatsApp no meu celular” funcionar com o Jarvis fechado. O Android chama isso de “aparecer sobre outros apps”.', 'Permitir', longe, () => app.configurar('abrir')),
         ...(app.podeVerNotificacoes ? [
-          linha('Ver notificações', 'Para “tem mensagem no meu telefone?”. Digo quantas e de quem, sem ler o texto. Se o Android disser que é restrito: Informações do app do Jarvis, três pontinhos, Permitir configurações restritas.', 'Permitir', app.podeVerNotificacoes(), () => app.configurar('notificacoes')),
+          linha('Ver notificações', 'Para “tem mensagem no meu telefone?”. Leio de quem é e o que está escrito. Códigos de confirmação ficam no celular. Se o Android disser que é restrito: Informações do app do Jarvis, três pontinhos, Permitir configurações restritas.', 'Permitir', app.podeVerNotificacoes(), () => app.configurar('notificacoes')),
           linha('Mudar o tempo de tela', 'Para “deixa a tela do celular ligada por 10 minutos”.', 'Permitir', app.podeMudarTempo(), () => app.configurar('tempo')),
         ] : []),
         linha('Chamar pelo botão do celular', 'Escolha o Jarvis como assistente digital. Depois, segure o botão de início ou o de ligar para falar.', 'Escolher', false, () => app.configurar('assistente')),
@@ -688,8 +693,8 @@
     const teclas = grupo('Teclas do computador', [['Enter', 'enter'], ['Apagar', 'apagar'], ['Copiar', 'copiar'], ['Colar', 'colar'], ['Ctrl Enter', 'ctrl-enter'], ['Pular linha', 'pular-linha'], ['Tudo', 'tudo'], ['Recortar', 'recortar'], ['Desfazer', 'desfazer'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'delete'], ...setas]);
     const teclasTv = grupo('Controle da TV', [['Início', 'inicio'], ['Voltar', 'voltar'], ['OK', 'ok'], ['Pausar', 'pausar'], ...setas, ['Vol −', 'menos'], ['Vol +', 'mais'], ['Mudo', 'mudo'], ['Apagar', 'apagar']]);
     // Pular no vídeo: cada toque são 5 segundos no Brasil TV
-    teclasTv.prepend(...[['⏪ 5 s', 'retroceder'], ['5 s ⏩', 'avancar']].map(([rotulo, tecla]) => botao(rotulo, () => toque({ tecla }))),
-      ...[['Ep. anterior', 'episódio anterior'], ['Próximo ep.', 'próximo episódio']].map(([rotulo, frase]) => botao(rotulo, () => pedir('/api/falar', { texto: frase }).then(() => contar('Trocando de episódio. Leva alguns segundos.'), (err) => contar(err.message)))));
+    teclasTv.prepend(...[['− 5 s', 'retroceder'], ['+ 5 s', 'avancar']].map(([rotulo, tecla]) => botao(rotulo, () => toque({ tecla }))),
+      ...[['Ep. anterior', -1], ['Próximo ep.', 1]].map(([rotulo, episodio]) => botao(rotulo, () => { contar('Trocando de episódio…'); return pedir('/api/toque', { de: 'tv', episodio }).then((r) => contar(r.fala), (err) => contar(err.message)); })));
     const barra = el('div', { classe: 'controles' }, falar, cheia, teclado, mouse, ampliar, arrastar);
     abrirGaveta('Tela do computador', telas, aviso, moldura, escrever, respostas, barra, teclas, teclasTv);
     trocar('pc');
@@ -699,7 +704,7 @@
       falar.textContent = $('falar').textContent;
       falar.disabled = $('falar').disabled;
       const de = fonte;
-      let espera = 120; // a imagem leva uns 100 ms para chegar: parece vídeo, sem acumular pedidos
+      let espera = de === 'tv' ? 500 : 120; // a imagem leva uns 100 ms para chegar: parece vídeo, sem acumular pedidos
       try {
         const res = await fetch(`/api/tela?${de === 'tv' ? 'de=tv' : grande ? 'grande=1' : ''}`);
         if (!res.ok) throw new Error((await res.json()).erro);

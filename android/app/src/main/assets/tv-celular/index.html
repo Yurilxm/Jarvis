@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jarvis</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script type="importmap">{ "imports": { "node:fs": "/no/fs.js", "node:path": "/no/path.js", "node:child_process": "/no/child_process.js" } }</script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Jarvis</h1>
+    <p id="pc">O computador está desligado. A TV funciona daqui.</p>
+    <div id="pc-botoes"><button id="painel" class="contorno" hidden>Abrir o painel do computador</button><button id="ligar" class="contorno" hidden>Ligar o computador</button><button id="opcoes" class="contorno">Conectar ao computador</button></div>
+  </header>
+  <main>
+    <p id="aviso" role="status" aria-live="polite">Ligando à TV…</p>
+    <button id="procurar" hidden>Procurar a TV</button>
+    <img id="tela" alt="Tela da TV" draggable="false" hidden>
+    <form id="pedido"><input id="texto" maxlength="300" placeholder="Coloca Naruto temporada 1 episódio 5" aria-label="Peça algo para a TV" autocomplete="off" enterkeyhint="send"><button id="falar" type="button" class="contorno">Falar</button><button>Pedir</button></form>
+    <div id="teclas"></div>
+  </main>
+</body>
+</html>

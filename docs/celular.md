@@ -118,10 +118,19 @@ Em **Ver a tela**, toque em **TV**. Funciona com TV Box Android que aceite depur
 
 Com isso ligado, outros aparelhos do seu Wi-Fi podem pedir para controlar a TV Box. Só aceite o pedido que você fez.
 
+### Com o computador desligado
+
+O aplicativo abre direto no controle da TV. Na primeira vez:
+
+1. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em **Procurar a TV**.
+2. Na televisão, marque **Sempre permitir** e confirme com o controle.
+
+Depois é só abrir: dá para ver a tela, usar os botões, escrever ou tocar em **Falar**. O reconhecimento de voz é o do Android. Para ir direto à TV com o computador ligado, segure o ícone do Jarvis e escolha **TV**. A TV Box atende um aparelho por vez: se o computador acabou de usá-la, espere um minuto. Ligar a TV Box desligada só funciona pelo controle dela.
+
 ## Configurações do celular
 
 "Abre as configurações de som do meu celular" vai direto à parte certa: tela, som, Wi-Fi, Bluetooth, bateria, aplicativos, notificações, armazenamento, localização, segurança, acessibilidade, data, idioma e sobre o telefone. Logo depois de falar do celular, basta "abre as configurações nessa parte" ou "entra na opção tela". O Jarvis abre a tela, mas não toca nos botões dela. Vale da versão 1.8.0 em diante.
 
 ## Notificações e tempo de tela
 
-Em **Ajustes**, toque em **Ver notificações** e em **Mudar o tempo de tela** e permita no Android. O Jarvis diz quantas notificações há e de quem, sem ler o texto. Ele acende a tela, mas desbloquear continua só com a sua digital ou senha.
+Em **Ajustes**, toque em **Ver notificações** e em **Mudar o tempo de tela** e permita no Android. O Jarvis diz quem escreveu e o quê, e mostra cartões na conversa. O texto não é gravado nem vai para a IA, e códigos de confirmação não saem do celular. Ele acende a tela, mas desbloquear continua só com a sua digital ou senha.

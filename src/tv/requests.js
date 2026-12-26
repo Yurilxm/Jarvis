@@ -91,15 +91,11 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
     return { fala: await runWatch(r.pedido, open(tv.ip)) };
   }
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
-  // A TV Box é quem controla tudo, e dormindo sai da rede: fica sempre ligada
-  if (r.tecla === 'desligar' && tv.tipo === 'adb') {
-    const parou = await send(tv, { tecla: 'inicio' });
-    if (parou === 'ok') return { fala: 'Parei o que estava passando e deixei a TV Box ligada, para eu poder controlar depois. A televisão ainda só desliga pelo controle dela.' };
-    return { fala: parou === 'permitir' ? ALLOW : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
-  }
   const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes });
   if (estado === 'sem-volume') return { fala: 'Nessa TV só consigo aumentar e abaixar o volume, sem escolher o número.' };
   if (estado === 'ok' && r.acao === 'volume') return { fala: `Volume da TV em ${r.valor}.` };
+  // Dormindo, a TV Box sai da rede: só o controle dela a acorda
+  if (estado === 'ok' && r.tecla === 'desligar' && tv.tipo === 'adb') return { fala: 'Desliguei a TV Box. Para ligar de novo, use o controle dela. A televisão desliga pelo controle próprio.' };
   if (estado === 'ok' && r.tecla === 'ligar' && tv.tipo === 'adb') return { fala: 'A TV Box está pronta. A televisão liga pelo controle dela.' };
   if (estado === 'ok') return { fala: r.acao === 'abrir' ? `Abri ${name(r.app)} na TV.` : SAID[r.tecla] };
   if (estado === 'permitir') return { fala: ALLOW };

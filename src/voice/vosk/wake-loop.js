@@ -187,6 +187,7 @@ export async function runVoskWakeLoop(opts = {}) {
       confirm: opts.confirm,
       cwd: enterCurrentProject(),
       onOutput: (command, lines) => notifyPanel({ de: "saida", titulo: command, texto: lines.join("\n").slice(0, 4000) }),
+      onCards: (itens) => notifyPanel({ de: "avisos", texto: "", itens }),
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
     }),
     retarget,

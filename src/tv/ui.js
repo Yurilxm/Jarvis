@@ -1,4 +1,6 @@
 import { runAdb } from '../phone/adb.js';
+import { remoteFor } from './remote.js';
+import { parseTop } from './tree.js';
 
 /**
  * O que está escrito na tela da TV Box e onde, pela acessibilidade do Android.
@@ -23,10 +25,18 @@ export function parseUi(xml) {
 export const plainText = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9 .,@_:/+-]/g, '').slice(0, 200).trim();
 
 /** Comandos prontos para um aparelho. `ip` já foi conferido por quem chama. */
-export function device(ip, { run = runAdb, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) } = {}) {
+export function device(ip, { run = runAdb, remote = run === runAdb ? remoteFor(ip) : null, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) } = {}) {
   const shell = (...args) => run(['-s', `${ip}:5555`, 'shell', ...args], 20000);
+  /** Pelo terminal que já está aberto; se ele falhar, por um novo. */
+  const quick = async (command) => (await remote?.shell(command)) ?? String(await shell(command));
+  const press = async (...codes) => {
+    if (await remote?.press(...codes)) return;
+    for (const code of codes) await shell('input', 'keyevent', String(code)); // vários no mesmo comando contam como um
+  };
   return {
-    shell, wait,
+    shell, wait, press,
+    /** O desenho interno da tela, rápido e sem textos. */
+    top: async () => parseTop(await quick('dumpsys activity top')),
     /** O Android aceita uma leitura por vez: se outra ainda está terminando, espera e tenta de novo. */
     /** `before`: gestos feitos logo antes, na mesma ida, para menus que se fecham sozinhos. */
     read: async (before = []) => {
@@ -34,12 +44,14 @@ export function device(ip, { run = runAdb, wait = (ms) => new Promise((r) => { s
       return [];
     },
     /** @returns {Promise<string>} "pacote/tela" que está na frente */
-    focus: async () => String(await shell('dumpsys window windows | grep mCurrentFocus')).match(/ ([\w.]+\/[\w.$]+)\}/)?.[1] ?? '',
-    key: (code, times = 1) => shell('input', 'keyevent', ...Array(times).fill(String(code))),
+    focus: async () => (await quick('dumpsys window windows | grep mCurrentFocus')).match(/ ([\w.]+\/[\w.$]+)\}/)?.[1] ?? '',
+    key: (code, times = 1) => press(...Array(times).fill(code)),
     tap: (n) => shell('input', 'tap', String(Math.round(n.x + n.w / 2)), String(Math.round(n.y + n.h / 2))),
     type: (text) => shell('input', 'text', plainText(text).replace(/ /g, '%s')),
+    /** Quantos pulos o vídeo do Brasil TV já concluiu: só a contagem, nada do que está no registro sai daqui. */
+    seeks: async () => Number((await quick('logcat -d | grep -c SEEK_COMPLETE')).match(/\d+/)?.[0] ?? 0),
     /** Tem som saindo agora? */
-    playing: async () => [...String(await shell('dumpsys media.audio_flinger')).matchAll(/Tracks of which (\d+) are active/g)].some((m) => Number(m[1]) > 0),
+    playing: async () => [...(await quick('dumpsys media.audio_flinger')).matchAll(/Tracks of which (\d+) are active/g)].some((m) => Number(m[1]) > 0),
   };
 }
 

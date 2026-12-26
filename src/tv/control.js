@@ -1,11 +1,12 @@
 import { runAdb } from '../phone/adb.js';
+import { remoteFor } from './remote.js';
 import { isHomeIp } from './store.js';
 
 /** Teclas do controle remoto: [código do Android, nome no Roku]. Lista fechada. */
 export const KEYS = {
   ligar: [224, 'PowerOn'], desligar: [223, 'PowerOff'], mais: [24, 'VolumeUp'], menos: [25, 'VolumeDown'], mudo: [164, 'VolumeMute'], pausar: [85, 'Play'],
   inicio: [3, 'Home'], voltar: [4, 'Back'], ok: [23, 'Select'], cima: [19, 'Up'], baixo: [20, 'Down'], esquerda: [21, 'Left'], direita: [22, 'Right'],
-  avancar: [90, 'Fwd'], retroceder: [89, 'Rev'], // no Brasil TV, cada toque pula 5 segundos
+  avancar: [90, 'Fwd'], retroceder: [89, 'Rev'], // o Brasil TV ignora estas: lá quem pula é a seta (`skip`, em watch.js)
 };
 /** Aplicativos conhecidos: [pacote no Android TV, número no Roku, pacote de celular, que muita TV Box usa]. */
 export const APPS = {
@@ -50,7 +51,7 @@ async function setVolume(shell, { tecla, vezes, valor }) {
 }
 
 /** @param {{ ip: string, tipo: string }} tv @param {{ tecla?: string, vezes?: number, app?: string, valor?: number }} what - `valor`: volume de 0 a 100 @returns {Promise<'ok'|'sem-volume'|'permitir'|'sem-resposta'|'sem-app'>} */
-export async function sendTv(tv, { tecla, vezes = 1, app, valor }, { run = runAdb, get = fetch } = {}) {
+export async function sendTv(tv, { tecla, vezes = 1, app, valor }, { run = runAdb, get = fetch, remote = run === runAdb && tv.tipo === 'adb' ? remoteFor(tv.ip) : null } = {}) {
   if (!isHomeIp(tv.ip) || (tecla && !Object.hasOwn(KEYS, tecla)) || (app && !Object.hasOwn(APPS, app)) || (valor !== undefined && !(valor >= 0 && valor <= 100))) throw new Error('Pedido inválido para a TV.');
   const times = Math.max(1, Math.min(20, Math.round(vezes)));
   if (tv.tipo === 'roku') {
@@ -62,6 +63,8 @@ export async function sendTv(tv, { tecla, vezes = 1, app, valor }, { run = runAd
       return 'ok';
     } catch { return 'sem-resposta'; }
   }
+  // Tecla comum, com o terminal já aberto: sem o segundo que o `input` leva
+  if (tecla && !/^(mais|menos)$/.test(tecla) && await remote?.press(...Array(times).fill(KEYS[tecla][0]))) return 'ok';
   const state = await connectAdb(tv.ip, { run });
   if (state !== 'pronta') return state;
   const shell = (...args) => run(['-s', `${tv.ip}:5555`, 'shell', ...args]);

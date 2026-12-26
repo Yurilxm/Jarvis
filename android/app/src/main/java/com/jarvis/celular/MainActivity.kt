@@ -57,6 +57,11 @@ class MainActivity : Activity() {
     private var falarAoAbrir = false // chamado como assistente: já abre ouvindo
     private val aparelho by lazy { Aparelho(this) }
     private var pedidoMicrofone: PermissionRequest? = null
+    private lateinit var paginaTv: WebView
+    private lateinit var telaTv: TelaTv
+    /** A pessoa está na tela da TV: achar o computador não a tira de lá, só mostra o botão. */
+    private var usandoTv = false
+    private var preferirOpcoes = false
     private val preferencias by lazy { getSharedPreferences("conexao", MODE_PRIVATE) }
 
     override fun onCreate(estado: Bundle?) {
@@ -66,6 +71,15 @@ class MainActivity : Activity() {
         conexao = findViewById(R.id.conexao)
         aviso = findViewById(R.id.aviso)
         prepararPagina()
+        paginaTv = findViewById(R.id.tv)
+        telaTv = TelaTv(this, paginaTv, object : TelaTv.Pedidos {
+            override fun falar(texto: String) { if (vozPronta) voz?.speak(texto.take(1500), TextToSpeech.QUEUE_FLUSH, null, "jarvis-tv") }
+            override fun calar() { voz?.stop() }
+            override fun temComputador() = preferencias.contains("mac")
+            override fun ligarComputador() = Acordar.enviar(preferencias.getString("mac", null) ?: "", preferencias.getString("difusao", null) ?: "")
+            override fun abrirPainel() { usandoTv = false; procurar() }
+            override fun opcoes() { usandoTv = false; preferirOpcoes = true; desconectado() }
+        })
         voz = TextToSpeech(this) { resultado ->
             val idioma = if (resultado == TextToSpeech.SUCCESS) voz?.setLanguage(Locale.forLanguageTag("pt-BR")) else null
             vozPronta = idioma != null && idioma >= TextToSpeech.LANG_AVAILABLE
@@ -74,6 +88,7 @@ class MainActivity : Activity() {
         val campo = findViewById<EditText>(R.id.endereco)
         campo.setText(ligacao.rede?.removePrefix("https://"))
         findViewById<Button>(R.id.tentar).setOnClickListener { procurar() }
+        findViewById<Button>(R.id.so_tv).setOnClickListener { preferirOpcoes = false; desconectado() }
         findViewById<Button>(R.id.tailscale).setOnClickListener { packageManager.getLaunchIntentForPackage(TAILSCALE)?.let { startActivity(it) } }
         findViewById<Button>(R.id.outras).setOnClickListener { findViewById<View>(R.id.manual).visibility = View.VISIBLE }
         findViewById<Button>(R.id.rede).setOnClickListener {
@@ -88,13 +103,22 @@ class MainActivity : Activity() {
         mostrarLigar()
         if (Avisos.ligado(this)) Avisos.iniciar(this)
         falarAoAbrir = intent.action == Intent.ACTION_ASSIST
-        if (!parearPeloCabo(intent)) procurar()
+        if (!abrirTv(intent) && !parearPeloCabo(intent)) procurar()
+    }
+
+    /** Atalho "TV", ao segurar o ícone: vai direto à televisão, com o computador ligado ou não. */
+    private fun abrirTv(pedido: Intent): Boolean {
+        if (pedido.action != TV) return false
+        preferirOpcoes = false
+        desconectado()
+        procurar()
+        return true
     }
 
     override fun onNewIntent(novo: Intent) {
         super.onNewIntent(novo)
         if (novo.action == Intent.ACTION_ASSIST) falarAoAbrir = true
-        parearPeloCabo(novo)
+        if (!abrirTv(novo)) parearPeloCabo(novo)
     }
 
     /**
@@ -145,6 +169,8 @@ class MainActivity : Activity() {
                 aberta = true
                 recemPareado = false
                 conexao.visibility = View.GONE
+                paginaTv.visibility = View.GONE
+                preferirOpcoes = false
                 pagina.visibility = View.VISIBLE
             }
         }
@@ -157,6 +183,12 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROFONE)
             }
         }
+    }
+
+    @Deprecated("Continua valendo nesta versão do Android")
+    override fun onActivityResult(codigo: Int, resultado: Int, dados: Intent?) {
+        super.onActivityResult(codigo, resultado, dados)
+        if (codigo == TelaTv.OUVIR) telaTv.ouviu(if (resultado == RESULT_OK) dados else null)
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<out String>, respostas: IntArray) {
@@ -180,7 +212,9 @@ class MainActivity : Activity() {
             runOnUiThread {
                 procurando = false
                 if (isDestroyed) return@runOnUiThread
+                if (usandoTv) telaTv.computador(achado != null)
                 if (achado == null) desconectado()
+                else if (usandoTv) { pagina.removeCallbacks(outraVez); pagina.postDelayed(outraVez, 20000) }
                 else if (!aberta || achado != origem) conectar(achado)
             }
         }
@@ -192,6 +226,7 @@ class MainActivity : Activity() {
         val ver = if (opcoes) View.VISIBLE else View.GONE
         findViewById<View>(R.id.tentar).visibility = ver
         findViewById<View>(R.id.outras).visibility = ver
+        findViewById<View>(R.id.so_tv).visibility = ver
         findViewById<View>(R.id.tailscale).visibility = if (opcoes && !ligacao.tailscaleLigado() && packageManager.getLaunchIntentForPackage(TAILSCALE) != null) View.VISIBLE else View.GONE
     }
 
@@ -236,7 +271,11 @@ class MainActivity : Activity() {
         aberta = false
         if (cheia) mudarTelaCheia(false)
         pagina.visibility = View.GONE
-        conexao.visibility = View.VISIBLE
+        // Sem o computador, a TV continua funcionando pelo próprio celular
+        usandoTv = !preferirOpcoes
+        paginaTv.visibility = if (usandoTv) View.VISIBLE else View.GONE
+        conexao.visibility = if (usandoTv) View.GONE else View.VISIBLE
+        if (usandoTv) telaTv.mostrar()
         mostrarLigar()
         when {
             tentativas > 0 -> dizer("Esperando o computador ligar", "Se ele pedir senha, entre nele uma vez.", true)
@@ -264,6 +303,7 @@ class MainActivity : Activity() {
         super.onRestart()
         // onNewIntent vem logo depois e pode trazer um código; recarregar em seguida o cancelaria
         pagina.post {
+            if (usandoTv) return@post
             aberta = false // recarrega mesmo no mesmo endereço
             if (!recemPareado) procurar()
             recemPareado = false
@@ -277,6 +317,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        telaTv.naFrente(true)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(redeVoltou)
     }
 
@@ -317,12 +358,14 @@ class MainActivity : Activity() {
     override fun onStop() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(redeVoltou)
         voz?.stop()
+        telaTv.naFrente(false)
         super.onStop()
     }
 
     override fun onDestroy() {
         voz?.shutdown()
         aparelho.parar()
+        telaTv.fechar()
         pagina.destroy()
         super.onDestroy()
     }
@@ -414,6 +457,7 @@ class MainActivity : Activity() {
     private companion object {
         const val MICROFONE = 1
         const val NOTIFICACAO = 2
+        const val TV = "com.jarvis.celular.TV"
         const val TAILSCALE = "com.tailscale.ipn"
     }
 }

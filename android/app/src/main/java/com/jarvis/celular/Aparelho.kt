@@ -20,7 +20,7 @@ import android.net.Uri
 import android.provider.Settings
 import java.text.Normalizer
 
-/** O que o computador pode pedir a este celular: uma lista fechada. De pessoal, só de quem são as notificações, se a pessoa permitir. */
+/** O que o computador pode pedir a este celular: uma lista fechada. De pessoal, só as notificações, se a pessoa permitir. */
 class Aparelho(private val tela: Context) {
     private val fila = Handler(Looper.getMainLooper())
     private var toque: Ringtone? = null
@@ -34,7 +34,7 @@ class Aparelho(private val tela: Context) {
             "volume" -> volume(alvo)
             "lanterna" -> lanterna(alvo != "desligar")
             "mensagem" -> mensagem(alvo, naFrente || Settings.canDrawOverlays(tela))
-            "notificacoes" -> Notificacoes.resumo(tela, alvo == "whatsapp")
+            "notificacoes" -> if (alvo.contains("texto")) Notificacoes.lista(tela, alvo.startsWith("whatsapp")) else Notificacoes.resumo(tela, alvo == "whatsapp")
             "tempo-tela" -> tempoDeTela(alvo, naFrente || Settings.canDrawOverlays(tela))
             "acender" -> acender()
             "ajustes" -> ajustes(alvo, naFrente || Settings.canDrawOverlays(tela))

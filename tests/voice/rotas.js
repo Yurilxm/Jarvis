@@ -200,3 +200,17 @@ export const PASSOS = [
   ['aumenta o volume e me fala quanto tá', []],
   ['faz o commit e abre a PR', []],
 ];
+
+/** Ditas no telefone: dizendo "computador" ou "PC", é lá que acontece; a TV é a mesma dos dois lados. */
+export const DO_TELEFONE = [
+  ['abre o Google no computador', 'web:abrir'],
+  ['abre o YouTube no PC', 'web:abrir'],
+  ['abre o WhatsApp no computador', 'pc:abrir'],
+  ['abre as configurações do Windows', 'sistema:configuracoes:'],
+  ['aumenta o volume do computador', 'pc:mais'],
+  ['manda mensagem para Marisa falando oi', 'conversa:whatsapp:enviar'],
+  ['abre o YouTube no meu celular', 'celular:abrir'],
+  ['coloca o filme Creed 2 no minuto 30 na TV', 'tv:assistir'],
+  ['coloca Percy Jackson e os Olimpianos temporada 1 episódio 3 no minuto 10 na TV', 'tv:assistir'],
+  ['próximo episódio', 'tv:assistir'],
+];

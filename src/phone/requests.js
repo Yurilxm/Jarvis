@@ -2,6 +2,7 @@ import { editDistance, normalize, stripPoliteness, stripWakeWord } from '../voic
 import { listDevices, showApp } from './adb.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
+import { about, parseNotifications, sayNotifications } from './notifications.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
 export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender', 'ajustes']);
@@ -65,7 +66,7 @@ const ON_PHONE = new RegExp(`\\b(?:l[a] |a[i] )?(?:n|d|pel)o (?:meu |seu )?${PHO
 export function phoneRequest(text, { fromPhone = false } = {}) {
   // Abriu no computador, e a pessoa corrige: "não, no celular"
   const wrong = normalize(stripWakeWord(text)).match(/^(?:nao |era |eu ){1,2}(?:(?:quero|queria|quis dizer|falei|disse) )?(?:(?:que|para) )?(?:voce )?(?:abr\w+ )?(?:isso )?(?:n?o) (?:meu )?(?:celular|telefone)$/);
-  if (aboutNotifications(normalize(stripWakeWord(text)).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim())) return { acao: 'detalhe' };
+  if (aboutNotifications(normalize(stripWakeWord(text)).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim())) return { acao: 'detalhe', sobre: String(text).slice(0, 200) };
   if (wrong && lastOpened()) return { acao: 'abrir', alvo: lastOpened() };
   let t = normalize(stripPoliteness(stripWakeWord(text)) || text);
   // "Prepara no celular uma mensagem dizendo chego às 9": abre o WhatsApp de lá com o texto; quem escolhe a pessoa e envia é ela
@@ -106,15 +107,32 @@ const CLOSED = 'O celular não respondeu. Veja se ele está com internet e com o
 const DEFAULTS = { send: askPhone, devices: listDevices, show: showApp, connected: panelPhones, waitMs: 9000 };
 
 /** Pede ao celular. Com o cabo, traz o aplicativo para a frente antes; o Android não deixa fazer isso de longe. */
-export async function phoneAction({ acao, alvo = '' }, deps = {}) {
+export async function phoneAction({ acao, alvo = '', sobre = '' }, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
   if (acao === 'nao-clica') return 'No celular eu abro aplicativos e telas de configuração, mas não clico dentro deles. Diga qual tela você quer, por exemplo: abre as configurações de som do celular.';
-  if (acao === 'detalhe') { recent.at = Date.now(); return 'Nas notificações eu só vejo qual é o aplicativo e, no WhatsApp, de quem é a mensagem. Não vejo o que está escrito. Para ler, peça para abrir o aplicativo, por exemplo: abre o WhatsApp no celular.'; }
+  if (acao === 'detalhe') {
+    recent.at = Date.now();
+    const list = parseNotifications(await d.send({ acao: 'notificacoes', alvo: 'texto' }));
+    if (!list) return 'Para ler o que está escrito, o aplicativo do celular precisa ser atualizado. Nele, toque em Ajustes, Aplicativo e Atualizar.';
+    const chosen = about(list, sobre);
+    d.cards?.(chosen);
+    return sayNotifications(chosen, { detalhe: true });
+  }
   recent = { acao, alvo, at: Date.now() };
   if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
-  let answer = await d.send(order);
-  if (acao === 'notificacoes' && answer) recent.resposta = answer; // só na memória, para entender "essa do Buser"
+  // O aplicativo antigo ignora o "texto" e responde só quantas e de quem
+  if (acao === 'notificacoes') order.alvo = alvo === 'whatsapp' ? 'whatsapp texto' : 'texto';
+  /** A lista que o aplicativo mandou vira fala e cartões, venha de primeira ou depois de trazê-lo para a frente. */
+  const ask = async () => {
+    let answer = await d.send(order);
+    if (acao !== 'notificacoes') return answer;
+    const list = parseNotifications(answer);
+    if (list) { if (list.length) d.cards?.(list); answer = sayNotifications(list, { soWhatsApp: alvo === 'whatsapp' }); }
+    if (answer) recent.resposta = answer; // só na memória, para entender "essa do Buser"
+    return answer;
+  };
+  let answer = await ask();
   if (/^O celular não sabe fazer isso/.test(answer ?? '')) return 'O aplicativo do celular está em uma versão antiga. Nele, toque em Ajustes, Aplicativo e Atualizar.';
   if (answer && answer !== '@fundo') return answer;
   const [device] = (await d.devices().catch(() => [])).filter((x) => x.estado === 'device');
@@ -124,7 +142,7 @@ export async function phoneAction({ acao, alvo = '' }, deps = {}) {
   while (Date.now() < limit) {
     await new Promise((r) => setTimeout(r, Math.min(500, d.waitMs)));
     if (!(await d.connected())) continue;
-    answer = await d.send(order);
+    answer = await ask();
     if (answer && answer !== '@fundo') return answer;
   }
   return CLOSED;
