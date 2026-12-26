@@ -32,12 +32,30 @@ export function senders(list) {
   return [...people.values()].sort((a, b) => b.em - a.em).slice(0, 12);
 }
 
-/** @returns {() => Promise<{ whatsapp: number|null, discord: number|null, celular: boolean, pessoas: object[] }>} */
-export function createMessagesCard({ toPhone, count = process.platform === 'win32' && !handsOff() ? createCounter() : async () => null } = {}) {
-  const card = async () => {
-    const [line, answer] = await Promise.all([count('1'), Promise.resolve(toPhone({ acao: 'notificacoes', alvo: 'texto' })).catch(() => null)]);
-    const list = parseNotifications(answer);
-    return { ...parseCounts(line), celular: Boolean(list), pessoas: senders(list) };
+const EACH_MS = 30000; // o celular é perguntado menos vezes, para poupar bateria
+const AGAIN_MS = [3000, 10000]; // leu no computador: a notificação de lá some alguns segundos depois
+
+/** @returns {(force?: boolean) => Promise<{ whatsapp: number|null, discord: number|null, celular: boolean, pessoas: object[] }>} */
+export function createMessagesCard({ toPhone, count = process.platform === 'win32' && !handsOff() ? createCounter() : async () => null, now = Date.now } = {}) {
+  let line; let list = null; let askedAt = -Infinity; let again = []; let asking = null;
+  const askPhone = () => {
+    askedAt = now();
+    asking ??= Promise.resolve(toPhone({ acao: 'notificacoes', alvo: 'texto' })).then(parseNotifications, () => null).then((l) => { list = l; asking = null; });
+    return asking;
+  };
+  const card = async (force = false) => {
+    const fresh = await count('1');
+    const first = line === undefined;
+    if (fresh !== line && !first) again = AGAIN_MS.map((ms) => now() + ms);
+    const changed = fresh !== line;
+    line = fresh;
+    const due = again.length && now() >= again[0];
+    if (due) again.shift();
+    if (force || first) await askPhone();
+    else if (changed || due || now() - askedAt > (list ? EACH_MS : EACH_MS / 2)) askPhone(); // a resposta entra na próxima volta
+    const counts = parseCounts(line);
+    // Nada por ler no computador: a notificação que sobrou no celular é antiga
+    return { ...counts, celular: Boolean(list), pessoas: senders(list).filter((q) => q.app !== 'whatsapp' || counts.whatsapp !== 0) };
   };
   card.stop = () => count.stop?.();
   return card;

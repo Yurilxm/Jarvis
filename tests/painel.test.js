@@ -61,7 +61,7 @@ test('todo cartão da página tem dados registrados no comando e lugar no HTML',
   const page = read('painel/web/app.js');
   const names = [...page.matchAll(/dados: '(\w+)'/g)].map((m) => m[1]);
   expect(names).toEqual(expect.arrayContaining(['email', 'mensagens', 'hoje']));
-  for (const name of [...names, 'jira', 'projetos']) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: cached\\(`));
+  for (const name of [...names, 'jira', 'projetos']) expect(read('commands/painel.js')).toMatch(new RegExp(`\\b${name}: (?:cached\\(|inbox)`));
   for (const [, side] of page.matchAll(/lado: '(\w+)'/g)) expect(read('painel/web/index.html')).toContain(`id="${side}"`);
   // a CSP bloquearia
   expect(read('painel/web/index.html')).not.toMatch(/ style=| on\w+=/);

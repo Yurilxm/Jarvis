@@ -172,7 +172,7 @@ export async function runPainel(args) {
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
   const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
   const inbox = createMessagesCard({ toPhone: (order) => server.toPhone(order) });
-  const cards = { mensagens: cached(inbox, 20000), email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
+  const cards = { mensagens: inbox, email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),

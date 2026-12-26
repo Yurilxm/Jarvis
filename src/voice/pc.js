@@ -1,12 +1,11 @@
 import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
-import { lookAtScreen, placeWindow } from '../pc/presence.js';
 import { normalize } from './intentMatcher.js';
-import { rememberOpen } from '../pc/requests.js';
+import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { browserTabs, listApps, launchApp, lookAtScreen, placeWindow, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -70,6 +69,7 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
     default:
   }
 
+  const last = lastOpened();
   if (r.acao === 'abrir' && r.tipo !== 'pasta') rememberOpen(r.alvo);
   if (r.acao === 'instalado' || r.acao === 'baixar') {
     const [app] = findApp(r.alvo, await d.listApps());
@@ -115,18 +115,16 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   if (/^(navegador|internet)( (padrao|preferido))?$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say('Abri o navegador.');
   const found = findApp(r.alvo, await d.listApps());
   if (found.length === 1) {
-    const screen = await d.lookAtScreen();
-    if (await d.launchApp(found[0])) {
-      const placed = d.placeWindow(found[0].nome, screen); // enquanto abre, já responde
-      const result = await say(screen?.ocupada ? `Abri o ${found[0].nome} atrás, para não atrapalhar. Para ver, diga: coloca na minha tela.` : `Abrindo ${found[0].nome}.`);
-      await placed;
-      return result;
-    }
+    const shown = await d.launchApp(found[0]);
+    if (shown) return say(shown === 'atras' ? `Abri o ${found[0].nome} atrás, para não atrapalhar. Para ver, diga: coloca na minha tela.` : `Abrindo ${found[0].nome}.`);
   }
   if (found.length === 1) return say(`Não consegui abrir ${found[0].nome}.`, 'error');
   if (found.length > 1) return say(`Achei mais de um: ${found.slice(0, 4).map((a) => a.nome).join(', ')}. Qual deles?`);
   // O Windows nem sempre lista o navegador, mesmo instalado
   const navegador = r.alvo.match(/^(?:google |microsoft )?(chrome|brave|edge|opera|firefox)(?: gx)?$/)?.[1];
   if (navegador && d.browser(navegador) && await d.openUrl('https://www.google.com', { navegador })) return say(`Abri o ${capital(navegador)}.`);
+  // "Abre meu altar", logo depois de falar do WhatsApp: ouviu errado. Oferece, não abre sozinho
+  if (last) rememberOpen(last); // o que não existe não fica como assunto
+  if (last && normalize(last) !== normalize(r.alvo) && !confirmed && findApp(last, await d.listApps()).length === 1) return { action: 'confirm', question: `Não achei ${capital(r.alvo)}. Você quis dizer ${capital(last)}?`, match: { argv: ['__pc__'], request: { ...r, alvo: last }, description: `Abre ${last}` } };
   return say(`Não achei ${capital(r.alvo)} neste computador.`);
 }

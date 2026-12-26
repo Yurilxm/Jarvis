@@ -114,7 +114,8 @@ export function transcribeWithWhisper(audioPath, options) {
 export const DEFAULT_WHISPER_PROMPT =
   'Jarvis, quais são as minhas issues? Minhas tarefas. O que eu tenho hoje. ' +
   'Cancelar. Desligar. Status do projeto. Listar as branches. Lista as PRs abertas. ' +
-  'Faz o commit. Ver a task 71 do Jira. Pausa. Relatório da semana.';
+  'Faz o commit. Ver a task 71 do Jira. Pausa. Relatório da semana. ' +
+  'Abre meu WhatsApp. Abre o Bloco de Notas, o Discord, o Brave, o Chrome e o YouTube.';
 
 /**
  * Extrai texto puro da saída do whisper.cpp.

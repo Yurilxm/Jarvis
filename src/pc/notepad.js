@@ -1,6 +1,5 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { powershell } from './apps.js';
-import { TYPE_CODE } from './dictation.js';
 import { lastOpened, rememberOpen } from './requests.js';
 import { WINDOW_LIST } from './window-list.js';
 
@@ -38,7 +37,33 @@ export function notepadRequest(text) {
   return nova ? { acao: 'aba', nova } : null;
 }
 
-const SCRIPT = `${TYPE_CODE}
+/** O campo do Bloco de Notas aceita o texto inteiro por mensagem. Tecla por tecla, ele perdia letras. */
+const PAGE_CODE = `
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Runtime.InteropServices;
+namespace JarvisNota { public static class N {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  /** A página da aba que está à mostra. */
+  public static IntPtr Page(IntPtr win) { var r = IntPtr.Zero; EnumChildWindows(win, (h, l) => { var c = new StringBuilder(60); GetClassName(h, c, 60); var n = c.ToString(); if (IsWindowVisible(h) && (n == "RichEditD2DPT" || n == "Edit")) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static int Size(IntPtr h) { return (int)SendMessage(h, 0xE, IntPtr.Zero, IntPtr.Zero); }
+  static string Text(IntPtr h) { int n = Size(h); var s = new StringBuilder(n + 2); SendMessage(h, 0xD, new IntPtr(n + 1), s); return s.ToString(); }
+  static string Flat(string s) { return s.Replace("\\r", "").Replace("\\n", ""); }
+  /** Escreve no fim e confere se ficou igual. */
+  public static bool Add(IntPtr h, string t) {
+    int n = Size(h); SendMessage(h, 0xB1, new IntPtr(n), new IntPtr(n)); var before = Text(h);
+    SendMessage(h, 0xC2, new IntPtr(1), (n > 0 && !before.EndsWith("\\r") && !before.EndsWith("\\n") ? "\\r\\n" : "") + t.Replace("\\r", "").Replace("\\n", "\\r\\n"));
+    for (int i = 0; i < 10; i++) { if (Flat(Text(h)) == Flat(before + t)) return true; System.Threading.Thread.Sleep(80); } return false;
+  }
+} }
+'@;`;
+
+const SCRIPT = `${PAGE_CODE}
 ${WINDOW_LIST}
 $w=$janelas | Where-Object { $_.p -eq 'Notepad' } | Select-Object -First 1; $h=$null; $aberto=[bool]$w;
 if ($w) { $h=[IntPtr]$w.h } else {
@@ -49,9 +74,9 @@ $r='sem-janela';
 if ($h) {
   $r='foco';
   if ([JarvisLista.L]::Front($h)) {
-    if ($env:JARVIS_NOVA -eq '1' -and $aberto) { [JarvisLista.L]::NewTab(); Start-Sleep -Milliseconds 700 } elseif ($env:JARVIS_TEXTO) { [JarvisLista.L]::ToEnd(); Start-Sleep -Milliseconds 150 }
-    # Só digita se o Bloco de Notas continua na frente: o texto não pode cair em outro programa
-    if ([JarvisLista.L]::Now() -eq $h) { $r='ok'; if ($env:JARVIS_TEXTO -and ![JarvisDita.Dita]::Type($env:JARVIS_TEXTO)) { $r='nao-escreveu' } }
+    if ($env:JARVIS_NOVA -eq '1' -and $aberto) { [JarvisLista.L]::NewTab(); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 100; $novo=[JarvisNota.N]::Page($h); if ($novo -ne [IntPtr]::Zero -and [JarvisNota.N]::Size($novo) -eq 0 -and $i -ge 3) { break } }; if ($i -ge 30) { $r='sem-aba' } }
+    if ($r -ne 'sem-aba') { $r='ok'; if ($env:JARVIS_TEXTO) { $p=[IntPtr]::Zero; for ($i=0; $i -lt 30 -and $p -eq [IntPtr]::Zero; $i++) { if ($i) { Start-Sleep -Milliseconds 100 }; $p=[JarvisNota.N]::Page($h) }
+      if ($p -eq [IntPtr]::Zero -or ![JarvisNota.N]::Add($p,$env:JARVIS_TEXTO)) { $r='nao-escreveu' } } }
   }
 }
 ConvertTo-Json -Compress @{ estado=$r }`;

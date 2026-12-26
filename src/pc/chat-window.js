@@ -121,7 +121,8 @@ public static class C {
   /** Deixa tudo como estava. */
   public static void Done() {
     if (input != IntPtr.Zero && GetForegroundWindow() != win) PostMessage(input, 8, IntPtr.Zero, IntPtr.Zero);
-    if (moved) { saved.show = hid ? 0 : 7; SetWindowPlacement(win, ref saved); if (hid) ShowWindow(win, 0); moved = hid = false; }
+    if (moved) { if (!hid && (saved.flags & 2) != 0) { saved.show = 2; SetWindowPlacement(win, ref saved); if (GetForegroundWindow() == win) Give(before); } // minimizada, mas inteira ao voltar
+      saved.show = hid ? 0 : 7; SetWindowPlacement(win, ref saved); if (hid) ShowWindow(win, 0); moved = hid = false; }
     if (mine != IntPtr.Zero) { ShowWindow(mine, 0); Solid(mine); SetWindowPos(mine, IntPtr.Zero, mineAt.l, mineAt.t, mineAt.r - mineAt.l, mineAt.b - mineAt.t, 0x14); Shut(); mine = IntPtr.Zero; }
   }
   /** Mostra a janela que era só nossa, para a pessoa terminar o que não deu. */
@@ -158,6 +159,9 @@ public static class C {
     }
     return Ours();
   }
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  /** O que a pessoa vai ver ocupa a tela inteira, mesmo que estivesse dividida. */
+  public static void Fill() { if (!quieto && !IsZoomed(win)) { ShowWindow(win, 3); Thread.Sleep(500); } }
   public static void Key(ushort vk) { Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
   public static void Ctrl(ushort vk) { if (quieto) throw new Exception("foco"); Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
   public static void Type(string t) { foreach (char c in t) { if (c == '\\n') Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); else Send(K(0, c, 4), K(0, c, 6)); Thread.Sleep(6); } }
@@ -272,7 +276,7 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
 $c::quieto=$o.op -in 'buscar','enviar','conferir','ver' -or ($o.op -eq 'gravar' -and $o.ensaio);
-if ($o.op -in 'imagem','gravar' -and !$c::quieto -and !$o.porCima -and $c::Busy()) { Sair 'tela-cheia' }
+if ($o.op -in 'imagem','gravar','abrir' -and !$c::quieto -and !$o.porCima -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
 function Cola($campo) { Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img=[Drawing.Image]::FromFile($o.imagem); [Windows.Forms.Clipboard]::SetDataObject($img,$true); $img.Dispose(); $c::Focus($campo); Start-Sleep -Milliseconds 200; $c::Ctrl(0x56) }`;
@@ -285,7 +289,7 @@ if (!$c::Find('WhatsApp.Root','WinUIDesktopWin32WindowClass') -and !($c::quieto 
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
 Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c::Pid()) AND Name='msedgewebview2.exe'" | ForEach-Object { $c::Kid($_.ProcessId) }
-if (!$c::Front()) { Sair 'foco' }
+if (!$c::Front()) { Sair 'foco' }; if ($o.op -in 'abrir','gravar','ligar') { $c::Fill() }
 $busca=$null; for ($i=0; $i -lt 60 -and !$busca; $i++) { if ($i) { Start-Sleep -Milliseconds 300 }; $lista=$c::First(0,'^(Nova conversa|New chat)',-99999)
   if ($lista) { $busca=$c::All(4) | Where-Object { $_.r.r -gt $_.r.l -and $_.r.l -lt $lista.r.l -and $_.r.t -ge $lista.r.t } | Sort-Object { $_.r.t } | Select-Object -First 1 } }
 if (!$busca) { Sair 'sem-login' }
@@ -358,7 +362,7 @@ if (!$c::Find('Discord','Chrome_WidgetWin_1') -and !($c::quieto -and $c::Hidden(
   Abre $app 'Discord' 'Chrome_WidgetWin_1'; for ($i=0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 500; if ($c::Find('Discord','Chrome_WidgetWin_1') -and $c::Title() -match ' - Discord$') { Start-Sleep -Seconds 2; break } }
   if ($c::win -eq [IntPtr]::Zero) { Sair 'nao-abriu' }
 }
-if (!$c::Front()) { Sair 'foco' }
+if (!$c::Front()) { Sair 'foco' }; if ($o.op -in 'abrir','gravar','ligar') { $c::Fill() }
 $c::Wake(); $qualquer=-99999;
 if ($o.op -eq 'sair') {
   $b=$c::First(0,'^(Configura..es de usu.rio|User Settings)$',$qualquer); if (!$b) { Sair 'sem-login' }; [void]$c::Press($b);

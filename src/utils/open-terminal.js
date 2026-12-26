@@ -24,8 +24,8 @@ function openWithWindowsTerminal(absolute, mode) {
   if (!hasWindowsTerminal()) return null;
   const args =
     mode === 'new-window'
-      ? ['-w', '-1', 'nt', '-d', absolute]
-      : ['-w', '0', 'nt', '-d', absolute];
+      ? ['--maximized', '-w', '-1', 'nt', '-d', absolute]
+      : ['--maximized', '-w', '0', 'nt', '-d', absolute];
 
   try {
     const child = spawn('wt.exe', args, {

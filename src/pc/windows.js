@@ -66,7 +66,7 @@ foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
   switch ($j.lugar) {
     'esquerda' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$mw,$a.Height) } 'direita' { $ok=[JarvisJanela.J]::Put($h,$a.X+$mw,$a.Y,$a.Width-$mw,$a.Height) }
     'cima' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$a.Width,$mh) } 'baixo' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y+$mh,$a.Width,$a.Height-$mh) }
-    'frente' { $ok=[JarvisLista.L]::Front($h) }
+    'frente' { $ok=[JarvisLista.L]::Front($h); if ($w.p -notmatch '^(Notepad|powershell|pwsh|cmd|conhost|CalculatorApp|Taskmgr)$' -and $w.t -notmatch 'PowerShell') { [void][JarvisJanela.J]::ShowWindow($h,3) } }
     'cheia' { [void][JarvisJanela.J]::ShowWindow($h,3); $ok=$true } 'minimizada' { [void][JarvisJanela.J]::ShowWindow($h,6); $ok=$true } 'normal' { [void][JarvisJanela.J]::ShowWindow($h,9); $ok=$true }
     'outro' { $o=[Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $s.DeviceName } | Select-Object -First 1; if ($o) { $b=$o.WorkingArea; $ok=[JarvisJanela.J]::Put($h,$b.X,$b.Y,$b.Width,$b.Height) } else { $ok='um' } }
   }

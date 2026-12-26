@@ -4,6 +4,7 @@ import { lastOpened, pcRequest } from './requests.js';
 import { driveChat } from './chat-window.js';
 import { doubled, FAMILY, nickKey, nickOf, plainPerson, rememberNick, senderOf, shownNick, spelled, teachRequest } from './contacts.js';
 import { findPerson } from './who.js';
+import { readChat } from './read-chat.js';
 import { readRuntimeVoiceConfig } from '../voice/config.js';
 import { noteFailure } from '../voice/failures.js';
 import { LITERAL, punctuate, writeMessage } from './message-text.js';
@@ -98,10 +99,31 @@ const DOUBT_MS = 15 * 60 * 1000;
 const NEWS = /\bnotificac\w+\b|\b(mensage(m|ns)|recados?)\b.*\b(pendente|nao lida|chegou|chegaram)\w*|\b(tem|chegou|recebi)\b.*\bmensage(m|ns)\b/;
 const OTHER = /\b(e ?mails?|commit\w*|branch|main|projetos?|arquivos?|relatorio|tarefas?|issue|notion|agenda|lembrete|quarentena|lixeira|agente|codigo|merge|pr)\b/;
 
+/** "Só abre a conversa dela que eu mesmo vou escrever": é ordem ao Jarvis, nunca recado. */
+const MYSELF = /\b(?:so|apenas|somente) (?:(?:quero|preciso) (?:que (?:voce )?)?)?abr\w*\b|\babr\w* (?:so |apenas )?(?:a |essa )?conversa\b.*\beu\b|\beu (?:mesm[oa] )?(?:que )?(?:vou |quero )?(?:escrev\w+|digit\w+)\b|\b(?:deixa|deixe) (?:que )?eu (?:escrev|digit|mand)\w*|\bnao (?:precisa |e pra |e para )?(?:mand|envi|escrev)\w* nada\b/;
+const SHOW_CHAT = /\b(?:coloc|bot|mostr|abr)\w* (?:so |ai |la )*(?:a |essa )?conversa\b/;
+/** A pessoa mostrou onde o recado começa: aspas, dois-pontos, "dizendo", "fala que"; ou quase: vírgula, um cumprimento, "manda cheguei pra Ana". @returns {'certo'|'quase'|''} */
+function marked(text, texto) {
+  const said = String(text);
+  if (/["“”]/.test(said)) return 'certo';
+  const at = said.toLowerCase().indexOf(texto.toLowerCase().replace(/[.!?]+$/, '').slice(0, 12));
+  const head = at < 0 ? said : said.slice(0, at);
+  if (/:\s*$|(?<!\p{L})(?:dizendo|falando|escrevendo|perguntando|avisando|desejando|escrit[oa])(?!\p{L})[^.!?]*$/iu.test(head)) return 'certo';
+  if (/(?<!\p{L})(?:fal[ae]|diz|diga|avis[ae]|pergunt[ae]|escrev[ae]|respond[ae]|mand[ae])(?!\p{L})[^.!?]*(?<!\p{L})que\s*$/iu.test(head)) return 'certo';
+  const tail = at < 0 ? '' : said.slice(at + texto.replace(/[.!?]+$/, '').length);
+  return new RegExp(`^${HELLO}`, 'iu').test(texto) || /,\s*$/.test(head) || /^[\s,]+(?:l[áa] |a[íi] )?(?:para|pra|pro|ao)(?!\p{L})/iu.test(tail) ? 'quase' : '';
+}
+
 /** @returns {{ acao: 'enviar'|'ligar'|'abrir'|'imagem'|'sair'|'desistir', app: 'whatsapp'|'discord', nome?: string, texto?: string, video?: boolean }|null} */
 export function chatRequest(text, now = Date.now()) {
   const answered = waiting?.pedido.texto;
   const r = understand(text, now);
+  if (r?.acao === 'enviar' && (!r.texto || r.texto !== answered)) {
+    const how = r.texto ? marked(text, r.texto) : '';
+    const said = normalize(String(text));
+    if (how !== 'certo' && (MYSELF.test(said) || (!r.texto && SHOW_CHAT.test(said)))) return { acao: 'abrir', app: r.app, ...(r.nome ? { nome: r.nome } : {}), ...(r.livre ? { livre: true } : {}), ...(r.apelido ? { apelido: r.apelido } : {}) };
+    if (r.texto && !how) r.fraco = true; // antes de mandar, a IA lê a frase inteira
+  }
   // O recado que já estava pronto (só faltava o nome) não é escrito de novo
   if (!r?.texto || r.acao !== 'enviar' || r.texto === answered) return r;
   const w = writeMessage(r.texto, { dito: String(text), nome: r.nome, apelido: r.apelido });
@@ -417,11 +439,11 @@ const PROBLEM = {
   'nao-colou': () => 'A imagem não entrou na conversa. Não enviei nada.',
 };
 
-const OVER = (nome) => `Você está com algo em tela cheia. Abro o WhatsApp por cima e ligo a gravação para ${nome}? Assim que abrir, pode falar.`;
+const OVER = (nome, acao = 'gravar') => `Você está com algo em tela cheia. Abro o WhatsApp por cima${acao === 'gravar' ? ` e ligo a gravação para ${nome}? Assim que abrir, pode falar.` : `, na conversa com ${nome}?`}`;
 
 /** @returns {Promise<{ fala: string }|{ pergunta: string, pedido: object }>} */
-export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now, fromAI = false, direct = false, asks = asksBeforeSending(), person = findPerson } = {}) {
-  const opts = { drive, capture, windows, now, fromAI, asks, person };
+export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now, fromAI = false, direct = false, asks = asksBeforeSending(), person = findPerson, read = readChat } = {}) {
+  const opts = { drive, capture, windows, now, fromAI, asks, person, read };
   let app = NAMES[r.app];
   const saidName = r.nome;
   waiting = null;
@@ -477,6 +499,15 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   // Repetiu o pedido sem o recado, logo depois de não achar a pessoa: vale o que já foi dito, com pergunta
   if (r.acao === 'enviar' && r.nome && !r.texto && draft && !draft.enviado && draft.nome && now() - draft.at < 3 * 60 * 1000 && similarNames([draft.nome], r.nome).hits.length) r = { ...r, texto: draft.texto, duvida: true };
+  if (r.acao === 'enviar' && r.fraco && r.texto && r.dito && !confirmed) {
+    const seen = await read(r.dito);
+    const rest = { ...r, fraco: false };
+    if (/^(abrir|gravar|ver)$/.test(seen?.acao)) return runChat({ ...rest, acao: seen.acao, texto: undefined, partes: undefined, em: undefined }, opts);
+    if (seen?.acao === 'enviar' && !seen.recado) return runChat({ ...rest, texto: undefined, partes: undefined }, opts);
+    const same = seen?.acao === 'enviar' && normalize(seen.recado) === normalize(r.texto);
+    // Sem a IA, ou se ela entendeu outra coisa: mostra o recado e pergunta
+    r = { ...rest, ...(seen?.recado && !same ? { texto: punctuate(seen.recado), partes: undefined } : {}), duvida: r.duvida || !same };
+  }
   const written = r.dito && spelled(r.dito) !== r.dito ? normalize(r.nome ?? '') : '';
   if (r.texto) draft = { texto: r.texto, nome: r.nome, at: now() };
   if (r.nome && !r.certo && !r.apelido) {
@@ -586,7 +617,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     return { fala: `Enviei para ${r.nome}: “${parts.slice(0, i).join('” e “')}”. Mas “${texto}” eu não consegui confirmar.` };
   }
   if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) { last = { at: now(), em: now(), pedido: { ...r, texto: parts.at(-1), partes: undefined }, enviado: true }; if (draft) draft.enviado = true; }
-  if (r.acao === 'gravar' && res.estado === 'tela-cheia') return { pergunta: OVER(r.nome), pedido: { ...r, porCima: true } };
+  if (/^(gravar|abrir)$/.test(r.acao) && res.estado === 'tela-cheia') return { pergunta: OVER(r.nome, r.acao), pedido: { ...r, porCima: true } };
   if (res.estado !== 'ok') return failed(res);
   if (r.acao === 'ver') return { fala: res.depois === true ? `Entrei na conversa com ${r.nome}, mas o ${app} ainda mostra mensagem não lida.` : res.antes === false ? `Entrei na conversa com ${r.nome}, mas não havia mensagem nova.` : `Pronto, visualizei a mensagem de ${r.nome} e saí da conversa.` };
   if (r.acao === 'gravar') return { fala: '' };

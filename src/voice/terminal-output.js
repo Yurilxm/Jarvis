@@ -102,8 +102,8 @@ export function cleanupOldScripts(maxAgeMs = 24 * 60 * 60 * 1000) {
 function tryWindowsTerminal(scriptPath, mode) {
   const wtArgs =
     mode === "new-window"
-      ? ["-w", "-1", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath]
-      : ["-w", "0", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath];
+      ? ["--maximized", "-w", "-1", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath]
+      : ["--maximized", "-w", "0", "nt", "powershell.exe", "-NoExit", "-NoLogo", "-ExecutionPolicy", "Bypass", "-File", scriptPath];
 
   try {
     const child = spawn("wt.exe", wtArgs, {

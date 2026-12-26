@@ -7,6 +7,7 @@ import { noteOpened } from './opened.js';
 import { WINDOW_LIST } from './window-list.js';
 import { notePower, pendingPower } from './shutdown.js';
 import { handsOff } from '../utils/hands-off.js';
+import { showProgram } from './show.js';
 import { soundKey } from '../workspace/mention.js';
 
 /**
@@ -110,7 +111,7 @@ const start = (file, args) => new Promise((resolve) => {
 });
 
 /** @param {{ appId?: string, arquivo?: string, uri?: string }} app - um item de listApps */
-export function launchApp(app, { run = start } = {}) {
+export function launchApp(app, { run = (file, args) => showProgram(file, args, { nome: app.nome }) } = {}) {
   if (app.uri) return GAME_URI.test(app.uri) ? run('explorer.exe', [app.uri]) : Promise.resolve(false);
   return run('explorer.exe', [app.arquivo ?? `shell:AppsFolder\\${app.appId}`]);
 }
@@ -138,7 +139,7 @@ export function findFolder(said, projects = [], home = os.homedir()) {
   }
   return null;
 }
-export const openFolder = (folder, { run = start } = {}) => run('explorer.exe', [folder.caminho]);
+export const openFolder = (folder, { run = showProgram } = {}) => run('explorer.exe', [folder.caminho]);
 
 /** "Fechar todas as guias?": a pessoa já disse sim ao Jarvis, então ele aperta "Fechar tudo". Só o botão do próprio navegador, nunca um da página nem o de sair sem salvar. */
 // O navegador ignora clique dado assim que o aviso aparece, e cada clique apressado recomeça a espera
@@ -208,7 +209,7 @@ export { pendingPower };
 export const copyImage = (file, { run = powershell } = {}) => run("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $i=[Drawing.Image]::FromFile($env:JARVIS_ARQUIVO); [Windows.Forms.Clipboard]::SetDataObject($i,$true); $i.Dispose()", { JARVIS_ARQUIVO: file });
 
 /** Telas do Windows, de uma lista fixa. Cada abertura fica anotada: se uma janela aparecer do nada, dá para saber se foi o Jarvis. */
-export function launchUri(uri, { run = start, note = noteOpened } = {}) {
+export function launchUri(uri, { run = showProgram, note = noteOpened } = {}) {
   if (!/^(ms-settings:[a-z-]*|Taskmgr\.exe|control\.exe|devmgmt\.msc)$/.test(uri)) return Promise.resolve(false);
   note(uri);
   return run('explorer.exe', [uri]);

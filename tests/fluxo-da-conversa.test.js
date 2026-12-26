@@ -17,7 +17,7 @@ function talk({ phone = () => 'ok' } = {}) {
       interpret: async () => ({ answer: 'Não tenho acesso a isso.' }),
       run: async (argv) => { ran.push(argv.join(' ')); return { code: 0, lines: ['Resumo: Tudo certo.'] }; },
       openWindow: () => ({ ok: true, message: '' }), show: async () => false, focus: async () => null, system: async () => ({ ok: true, speech: 'ok' }),
-      toPhone: async (what) => { sent.push(what); return phone(what); }, local: { conversa: { drive, windows: true } }, ...extra,
+      toPhone: async (what) => { sent.push(what); return phone(what); }, local: { conversa: { drive, windows: true, read: async (s) => (/bundão/.test(s) ? { acao: 'enviar', recado: 'Você é um bundão' } : null) } }, ...extra,
     });
     pending = r.action === 'confirm' ? { ...r.match, pergunta: r.question } : undefined;
     return r;

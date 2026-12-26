@@ -52,7 +52,7 @@ function closingList(text) {
 const CAN_YOU = /[\s,.;!?]+(?:(?:voc[êe]|vc|c[êe])\s+)?(?:consegue|conseguiria|pode|poderia|tem como|d[áa]|faz isso)(?:\s+(?:fazer isso|isso|(?:pra|para) mim|por favor))*\s*[?.!]*$/iu;
 const SHELL = /\b(terminal|terminais|powershell|prompt de comando)\b/;
 export function pcRequest(text) {
-  text = String(text).replace(CAN_YOU, '');
+  text = String(text).replace(CAN_YOU, '').replace(/\s+(?:pra|para|pro|por|p)(?:\s+\p{L}{1,3})?\s*(?:\.{2,}|…)\s*$/iu, ''); // "abre meu WhatsApp pra vo...": a fala foi cortada
   const shell = normalize(stripWakeWord(text));
   if (SHELL.test(shell) && shell.split(' ').length <= 25 && /\b(quant[oa]s|quais|(ve|ver|vendo|enxerga\w*)|tem (algum|quantos)|(esta|estao|ta|tao) abert\w+|abas?|guias?)\b/.test(shell) && !/\b(fech|encerr|abr[ae]\b|abrir|mat[ae]r?\b|rod[ae]|execut|erro|projeto|agente)\w*/.test(shell)) return { acao: 'ver-terminais' };
   const volume = volumeRequest(text);

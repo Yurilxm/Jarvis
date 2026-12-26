@@ -1092,15 +1092,20 @@
     { id: 'listas', titulo: 'Trabalho', lado: 'direita', desenhar: listas, tamanho: 'fixa' },
   ];
 
+  const desenhado = {};
   async function carregar(dados, forcar = false) {
     const alvos = MODULOS.filter((m) => m.dados === dados);
     const botoes = document.querySelectorAll(`[data-atualizar="${dados}"]`);
     botoes.forEach((b) => { b.disabled = true; });
     try {
       const d = await pedir(`/api/cartao/${dados}${forcar ? '?forcar=1' : ''}`);
-      alvos.forEach((m) => $(m.id).replaceChildren(...m.desenhar(d)));
+      const igual = JSON.stringify(d);
+      // Nada mudou: não redesenha, para não perder a rolagem nem o botão em foco
+      if (desenhado[dados] !== igual) alvos.forEach((m) => $(m.id).replaceChildren(...m.desenhar(d)));
+      desenhado[dados] = igual;
     } catch (err) {
       const texto = err instanceof TypeError ? 'Sem conexão com o painel.' : err.message;
+      desenhado[dados] = null;
       alvos.forEach((m) => $(m.id).replaceChildren(el('p', { classe: 'aviso', texto })));
     }
     botoes.forEach((b) => { b.disabled = false; });
@@ -1123,5 +1128,9 @@
   }
   fontes.forEach((d) => carregar(d));
   setInterval(() => { if (!document.hidden) fontes.forEach((d) => carregar(d)); }, 120000);
-  setInterval(() => { if (!document.hidden) carregar('mensagens'); }, 30000);
+  // Mensagens sozinhas: a cada 5 s com o painel à mostra, e na hora em que a pessoa volta a ele
+  const mensagensAgora = () => { if (!document.hidden) carregar('mensagens'); };
+  setInterval(mensagensAgora, 5000);
+  document.addEventListener('visibilitychange', mensagensAgora);
+  window.addEventListener('focus', mensagensAgora);
 }

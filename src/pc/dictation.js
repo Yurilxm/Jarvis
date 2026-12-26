@@ -57,7 +57,7 @@ public static class Dita {
       // Shift+Enter: quebra a linha sem enviar a mensagem
       if (c == '\\n') { if (!Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2))) return false; }
       else if (!Send(K(0, c, 4), K(0, c, 6))) return false;
-      System.Threading.Thread.Sleep(2);
+      System.Threading.Thread.Sleep(8); // mais rápido que isso, alguns programas perdem letras
     }
     return true;
   }

@@ -1,5 +1,4 @@
-import { spawn } from 'node:child_process';
-import { handsOff } from '../utils/hands-off.js';
+import { showProgram } from './show.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
@@ -32,12 +31,7 @@ export function findBrowser(id, { env = process.env, exists = fs.existsSync } = 
   return BROWSERS[id].arquivos.filter(([base]) => env[base]).map(([base, file]) => path.join(env[base], file)).find((f) => exists(f)) ?? null;
 }
 
-const launch = (file, args) => new Promise((resolve) => {
-  if (handsOff()) { resolve(false); return; }
-  const child = spawn(file, args, { windowsHide: true, detached: true, stdio: 'ignore' });
-  child.once('error', () => resolve(false));
-  child.once('spawn', () => { child.unref(); resolve(true); });
-});
+const launch = (file, args) => showProgram(file, args, { site: true });
 
 /** Cada site no navegador em que a pessoa usa. Muda com "abre o YouTube no Chrome, eu falei no Chrome" (`navegadores` no voice.json). */
 const OWN = { youtube: 'brave', kick: 'brave', twitch: 'brave', google: 'chrome', chatgpt: 'chrome', claude: 'chrome', deepseek: 'chrome', perplexity: 'chrome', kimi: 'chrome' };
@@ -236,9 +230,11 @@ export async function webAction(r, { open = openWeb, find = findBrowser, prefer 
     return { ok: true, speech: found ? `Abri o canal ${found.nome} na ${site.nome}.` : `Procurei o canal ${r.termo} ${r.site === 'youtube' ? 'no' : 'na'} ${site.nome}. É só escolher na lista.` };
   }
   const url = r.acao === 'pesquisar' ? site.busca + encodeURIComponent(r.termo) : r.url ?? site.url;
-  if (!(await open(url, { navegador: r.navegador }))) return { ok: false, speech: 'Não consegui abrir o navegador.' };
+  const shown = await open(url, { navegador: r.navegador });
+  if (!shown) return { ok: false, speech: 'Não consegui abrir o navegador.' };
+  const behind = shown === 'atras' ? ' Ficou atrás da sua tela cheia.' : '';
   rememberWeb({ url, site: r.site, navegador: r.navegador, termo: r.termo ?? (r.url ? recent()?.termo : undefined) });
   if (r.preferir) prefer(r.navegador, r.site);
   const where = name ? `, no ${name}` : '';
-  return { ok: true, speech: `${r.acao === 'pesquisar' ? `Pesquisei ${r.termo} n${art(r.site)} ${site.nome}${where}` : `Abri ${site ? `${art(r.site)} ${site.nome}` : 'a página'}${where}`}.${r.preferir ? ` Daqui em diante uso o ${name}${Object.hasOwn(OWN, r.site ?? '') ? ` para ${art(r.site)} ${site.nome}` : ''}.` : ''}` };
+  return { ok: true, speech: `${r.acao === 'pesquisar' ? `Pesquisei ${r.termo} n${art(r.site)} ${site.nome}${where}` : `Abri ${site ? `${art(r.site)} ${site.nome}` : 'a página'}${where}`}.${behind}${r.preferir ? ` Daqui em diante uso o ${name}${Object.hasOwn(OWN, r.site ?? '') ? ` para ${art(r.site)} ${site.nome}` : ''}.` : ''}` };
 }
