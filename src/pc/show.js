@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createLineProcess } from './line-process.js';
-import { PANEL_TITLE } from './window-list.js';
+import { FILL_CODE, PANEL_TITLE } from './window-list.js';
 import { handsOff } from '../utils/hands-off.js';
 
 /**
@@ -19,6 +19,7 @@ const CODE = `
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text.RegularExpressions;
 public static class JarvisAbre {
+${FILL_CODE}
   delegate bool P(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -44,7 +45,9 @@ public static class JarvisAbre {
   static List<IntPtr> All() { var r = new List<IntPtr>(); EnumWindows((h, l) => { if (Real(h)) r.Add(h); return true; }, IntPtr.Zero); return r; }
   static bool Big(IntPtr h) { return (GetWindowLong(h, -16) & 0x10000) != 0; }
   static void Give(IntPtr h) { uint p; uint a = GetWindowThreadProcessId(GetForegroundWindow(), out p), me = GetCurrentThreadId(); AttachThreadInput(me, a, true); SetForegroundWindow(h); AttachThreadInput(me, a, false); }
-  static void Front(IntPtr h) { if (GetForegroundWindow() == h) return; keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero); }
+  static void Front(IntPtr h) { if (GetForegroundWindow() == h) return; Give(h); if (GetForegroundWindow() == h) return;
+    // Alt sozinho faz o Bloco de Notas mostrar as letras de atalho: a tecla vazia (0xE8) no meio evita
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero); }
   static IntPtr was; static bool busy, top; static HashSet<IntPtr> old;
   public static string Open(string file, string args, bool site) {
     was = GetForegroundWindow(); int s; var t = Title(was);
@@ -54,6 +57,21 @@ public static class JarvisAbre {
     try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true, WindowStyle = busy ? ProcessWindowStyle.Minimized : ProcessWindowStyle.Normal }); }
     catch { Free(); return "erro"; }
     return busy ? "atras" : "ok";
+  }
+  /** A janela mais recente desse programa ou pasta: pelo título ("algo - Brave") ou pela descrição do programa. */
+  static IntPtr Has(string[] names) {
+    foreach (var h in All()) { var t = Title(h).Replace("\u200b", "").Replace('\u2013', '-').Replace('\u2014', '-'); string d = null;
+      foreach (var n in names) { if (n.Length < 2) continue; var c = StringComparison.CurrentCultureIgnoreCase;
+        if (t.Equals(n, c) || t.EndsWith("- " + n, c) || t.StartsWith(n + " - Explorador", c)) return h;
+        if (d == null) { d = ""; try { uint p; GetWindowThreadProcessId(h, out p); d = Process.GetProcessById((int)p).MainModule.FileVersionInfo.FileDescription ?? ""; } catch { } }
+        if (d.Equals(n, c)) return h; } }
+    return IntPtr.Zero;
+  }
+  /** Já aberto: mostra a janela que existe, sem criar outra. Com jogo ou vídeo na frente, não mexe. */
+  public static string Reuse(string[] names, bool small) {
+    var h = Has(names); if (h == IntPtr.Zero) return ""; was = GetForegroundWindow(); int s; var t = Title(was);
+    if (h != was && t != "${PANEL_TITLE}" && was != IntPtr.Zero && ((SHQueryUserNotificationState(out s) == 0 && s >= 2 && s <= 4) || Regex.IsMatch(t, @"${VIDEO}"))) return "aberto-atras";
+    if (IsIconic(h)) ShowWindowAsync(h, 9); Front(h); if (!small && Big(h)) Inteira(h); return "aberto";
   }
   static void Free() { if (top) SetWindowPos(was, new IntPtr(-2), 0, 0, 0, 0, 0x13); top = false; }
   public static void Settle(string proc, bool small) {
@@ -69,20 +87,21 @@ public static class JarvisAbre {
           if (proc != "" && !string.Equals(Name(h), proc, StringComparison.OrdinalIgnoreCase)) continue;
           mine.Add(h);
           if (busy) { if (h != was) ShowWindowAsync(h, 7); if (GetForegroundWindow() != was) Give(was); done = clock.ElapsedMilliseconds; }
-          else { if (IsIconic(h)) ShowWindowAsync(h, 9); Front(h); if (Big(h)) { if (!small) ShowWindowAsync(h, 3); done = clock.ElapsedMilliseconds; } }
+          else { if (IsIconic(h)) ShowWindowAsync(h, 9); Front(h); if (Big(h)) { if (!small) Inteira(h); done = clock.ElapsedMilliseconds; } }
         }
         // O teclado volta na hora para o jogo ou vídeo. Se a pessoa foi para outra janela dela, não mexe
         if (busy) { var f = GetForegroundWindow(); if (f != was && (mine.Contains(f) || !Real(f)) && IsWindow(was)) { if (mine.Contains(f)) ShowWindowAsync(f, 7); Front(was); if (GetForegroundWindow() != was) Give(was); } }
         System.Threading.Thread.Sleep(busy ? 4 : 25);
       }
       // Alguns programas voltam ao último tamanho logo depois de abrir
-      if (!busy && !small) foreach (var h in mine) if (IsWindow(h) && Big(h) && !IsZoomed(h) && !IsIconic(h)) ShowWindowAsync(h, 3);
+      if (!busy && !small) foreach (var h in mine) if (IsWindow(h) && Big(h) && !IsZoomed(h) && !IsIconic(h)) Inteira(h);
     } finally { Free(); }
   }
 }
 '@;
 while (($l=[Console]::In.ReadLine()) -ne $null) {
   $o=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($l)));
+  $r=''; if ($o.nomes) { $r=[JarvisAbre]::Reuse([string[]]@($o.nomes),[bool]$o.small) }; if ($r) { [Console]::Out.WriteLine($r); continue }
   $r=[JarvisAbre]::Open($o.file,$o.args,[bool]$o.site); [Console]::Out.WriteLine($r);
   if ($r -ne 'erro') { [JarvisAbre]::Settle($o.proc,[bool]$o.small) }
 }`;
@@ -102,13 +121,14 @@ const plain = (file, args) => new Promise((resolve) => {
 
 /**
  * @param {{ nome?: string, site?: boolean }} [what] `site`: só tela cheia conta como ocupada, porque a pessoa pediu para ver a página
- * @returns {Promise<boolean|'atras'>}
+ * @returns {Promise<boolean|'atras'|'aberto'|'aberto-atras'>} `nomes`: se já houver janela com um deles, usa essa
  */
-export async function showProgram(file, args = [], { nome = '', site = false } = {}, { send = ask, run = plain, windows = process.platform === 'win32' } = {}) {
+export async function showProgram(file, args = [], { nome = '', nomes, site = false } = {}, { send = ask, run = plain, windows = process.platform === 'win32' } = {}) {
   if (handsOff() && send === ask) return false;
   if (!windows || args.some((a) => /["\r\n]/.test(a))) return run(file, args);
   const name = path.win32.basename(file).replace(/\.exe$/i, '');
-  const order = { file, args: args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' '), proc: /^explorer$/i.test(name) ? '' : name, small: SMALL.test(nome), site };
+  const order = { file, args: args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' '), proc: /^explorer$/i.test(name) ? '' : name, small: SMALL.test(nome), site, ...(nomes ? { nomes } : {}) };
   const answer = await send(Buffer.from(JSON.stringify(order)).toString('base64'));
+  if (/^aberto(-atras)?$/.test(answer)) return answer;
   return answer === 'atras' ? 'atras' : answer === 'ok' ? true : answer === 'erro' ? false : run(file, args);
 }

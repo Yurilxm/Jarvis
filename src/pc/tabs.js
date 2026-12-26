@@ -1,4 +1,5 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
+import { handsOff } from '../utils/hands-off.js';
 import { powershell } from './apps.js';
 import { browserName, openWeb, rememberTabs } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
@@ -54,9 +55,16 @@ function Tipo($t) { New-Object Windows.Automation.PropertyCondition($A::ControlT
 function Sair($e,$x=@{}) { $x.estado=$e; ConvertTo-Json -Compress -Depth 4 $x; exit }
 $w=$janelas | Where-Object { !$_.painel -and $_.p -match '^(brave|chrome|msedge|opera)$' -and (!$o.processo -or $_.p -eq $o.processo) -and (!$o.h -or "$($_.h)" -eq $o.h) } | Select-Object -First 1; if (!$w) { Sair 'sem-janela' }
 $raiz=$A::FromHandle($w.h);
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;namespace JarvisTela{public static class T{[DllImport("shell32.dll")]static extern int SHQueryUserNotificationState(out int s);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);public static bool Cheia(){int s;return SHQueryUserNotificationState(out s)==0&&s>=2&&s<=4;}}}';
 function Abas { @($raiz.FindAll('Descendants',(Tipo $C::TabItem)) | Where-Object { $_.Current.ClassName -match 'Tab$' }) }
 function Escolhida($a) { $s=$null; if ($a.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$s)) { $s.Current.IsSelected } else { $false } }
 $abas=@(Abas); if (!$abas.Count) { Sair 'sem-abas' }
+if ($o.op -eq 'ir') { $raizes=@($janelas | Where-Object { !$_.painel -and $_.p -match '^(brave|chrome|msedge|opera)$' -and (!$o.processo -or $_.p -eq $o.processo) })
+  foreach ($j in $raizes) { $raiz=$A::FromHandle($j.h); foreach ($a in (Abas)) { if ($a.Current.Name -notmatch $o.padrao) { continue }
+    $f=Frente; $cheia=[JarvisTela.T]::Cheia(); if ($cheia -and $f -and "$($f.h)" -eq "$($j.h)") { Sair 'ok' @{ atras=$false } } # mudar de aba tiraria o vídeo da tela cheia
+    $s=$null; if (!(Escolhida $a) -and $a.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$s)) { $s.Select() }
+    if (!$cheia) { [void][JarvisLista.L]::Front($j.h); [void][JarvisTela.T]::ShowWindow($j.h,3) }; Sair 'ok' @{ atras=[bool]$cheia } } }
+  Sair 'sem-aba' }
 if ($o.op -eq 'listar') { Sair 'ok' @{ h="$($w.h)"; processo=$w.p; abas=@($abas | ForEach-Object { @{ nome=$_.Current.Name; atual=[bool](Escolhida $_) } }) } }
 # Confere que cada aba ainda é a que a pessoa ouviu antes de fechar a primeira
 foreach ($x in $o.alvos) { if ($x.i -ge $abas.Count -or !$abas[$x.i].Current.Name.StartsWith($x.nome)) { Sair 'mudou' @{ fechadas=0 } } }
@@ -70,6 +78,13 @@ foreach ($x in $o.alvos) { $a=$abas[$x.i]; $b=$null;
   if (!$foi) { Sair 'nao-fechou' @{ fechadas=$n } }; $n++ }
 try { $s=$null; if ($antes -and $antes.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$s)) { $s.Select() } } catch {}
 Sair 'ok' @{ fechadas=$n }`;
+/** O site já está em uma aba desse navegador? Vai até ela, sem abrir outra. @returns {Promise<true|'atras'|false>} */
+export async function goToTab(nome, navegador, { drive = driveTabs, windows = process.platform === 'win32' } = {}) {
+  if (!windows || handsOff() && drive === driveTabs) return false;
+  const name = nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const r = await drive({ op: 'ir', processo: PROCESS[navegador], padrao: `^(\\(\\d+\\) )?${name}( [-–—|].*)?$|[-–—|/] ${name}( [-–—] .*)?$` }).catch(() => null);
+  return r?.estado === 'ok' ? (r.atras ? 'atras' : true) : false;
+}
 export const driveTabs = async (order, { run = powershell } = {}) => JSON.parse(await run(SCRIPT, { JARVIS_ABAS: JSON.stringify(order) }, 40000));
 
 const title = (s) => String(s).replace(/\s+[-–—]\s+(?:uso de mem[óo]ria|memory usage|reproduzindo|playing|[áa]udio|inativ|inactive).*$/iu, '').replace(/\s+/g, ' ').trim();

@@ -1005,7 +1005,7 @@
     el('ul', { classe: 'partes duas' }, ...Object.entries(PROGRAMAS).map(([id, nome]) => el('li', {}, el('button', { type: 'button', ariaLabel: `Abrir o ${nome}`, onclick: () => enviar(`abre o ${nome}`) },
       el('b', { texto: d[id] === null ? '–' : numero.format(d[id]) }), el('span', { texto: d[id] === null ? `${nome} fechado` : nome }))))),
     ...(d.pessoas.length ? [el('ul', {}, ...d.pessoas.map((q) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => enviar(`abre a conversa com ${q.de} no ${PROGRAMAS[q.app]}`) },
-      icone(q.app, PROGRAMAS[q.app]), el('span', { classe: 'remetente' }, el('b', { texto: q.de }), el('time', { texto: q.em ? horario.format(q.em) : '' })), el('span', { texto: PROGRAMAS[q.app] })))))]
+      icone(q.app, PROGRAMAS[q.app]), el('span', { classe: 'remetente' }, el('b', { texto: q.de }), el('time', { texto: q.em ? horario.format(q.em) : '' })), el('span', { classe: 'recado', texto: q.texto || PROGRAMAS[q.app] })))))]
       : [el('p', { classe: 'nota', texto: d.celular ? 'Nenhuma mensagem nas notificações do celular.' : 'Com o celular conectado, aparece aqui quem escreveu.' })]),
   ];
 

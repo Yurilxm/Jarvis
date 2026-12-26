@@ -1,7 +1,7 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { findApp, listApps, powershell } from './apps.js';
 import { lastOpened, stripHead } from './requests.js';
-import { WINDOW_LIST } from './window-list.js';
+import { FILL_CODE, WINDOW_LIST } from './window-list.js';
 
 /** Organiza janelas: "Chrome na esquerda, VS Code na direita". Nunca fecha nada. */
 const PLACE = [
@@ -21,6 +21,7 @@ export function windowsRequest(text) {
   // "Agora coloca ele na minha tela": traz para a frente o que acabou de abrir
   const front = t.replace(/\s+(por favor|(?:pra|para) mim|agora)$/, '').match(/^(?:(?:e|ai|agora) )*(?:coloc\w+|bot[ae]\w*|p[oo]e|mostr\w+|deix\w+|tra[zg]\w*|pass\w*|jog\w+) (?:(?:o|a|meu|minha) )*(.+?) (?:aqui )?(?:n?a|pra|para)(?: a)?(?: minha)? (?:tela|frente)(?: (?:pra|para) mim)?$/)?.[1];
   const opened = lastOpened();
+  if (opened && /^(?:(?:e|ai|agora) )*(?:coloc|bot[ae]|p[oo]e|mostr|deix|tra[zg]|pass|jog)\w* (?:aqui )?(?:n?a|pra|para)(?: a)? (?:minha (?:tela|frente)|frente|tela)$/.test(t.replace(/,/g, '').replace(/\s+(por favor|(?:pra|para) mim|agora)$/, ''))) return { acao: 'organizar', janelas: [{ alvo: opened, lugar: 'frente' }] };
   if (front && opened && (/^(ele|ela|isso)$/.test(front) || normalize(opened).startsWith(front) || front.startsWith(normalize(opened)))) return { acao: 'organizar', janelas: [{ alvo: opened, lugar: 'frente' }] };
   const alone = t.match(/^(maximiz\w+|minimiz\w+|restaur\w+)\s+(?:(?:a janela d[eoa]|o|a|meu|minha)\s+)*(.+)$/);
   if (alone && !/^(tudo|todas?|as janelas|janelas|tela)/.test(alone[2])) return { acao: 'organizar', janelas: [{ alvo: alone[2], lugar: alone[1].startsWith('max') ? 'cheia' : alone[1].startsWith('min') ? 'minimizada' : 'normal' }] };
@@ -37,6 +38,7 @@ using System; using System.Runtime.InteropServices;
 namespace JarvisJanela {
 [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
 public static class J {
+${FILL_CODE}
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
@@ -66,8 +68,8 @@ foreach ($j in (ConvertFrom-Json $env:JARVIS_JANELAS)) {
   switch ($j.lugar) {
     'esquerda' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$mw,$a.Height) } 'direita' { $ok=[JarvisJanela.J]::Put($h,$a.X+$mw,$a.Y,$a.Width-$mw,$a.Height) }
     'cima' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y,$a.Width,$mh) } 'baixo' { $ok=[JarvisJanela.J]::Put($h,$a.X,$a.Y+$mh,$a.Width,$a.Height-$mh) }
-    'frente' { $ok=[JarvisLista.L]::Front($h); if ($w.p -notmatch '^(Notepad|powershell|pwsh|cmd|conhost|CalculatorApp|Taskmgr)$' -and $w.t -notmatch 'PowerShell') { [void][JarvisJanela.J]::ShowWindow($h,3) } }
-    'cheia' { [void][JarvisJanela.J]::ShowWindow($h,3); $ok=$true } 'minimizada' { [void][JarvisJanela.J]::ShowWindow($h,6); $ok=$true } 'normal' { [void][JarvisJanela.J]::ShowWindow($h,9); $ok=$true }
+    'frente' { $ok=[JarvisLista.L]::Front($h); if ($w.p -notmatch '^(Notepad|powershell|pwsh|cmd|conhost|CalculatorApp|Taskmgr)$' -and $w.t -notmatch 'PowerShell') { [JarvisJanela.J]::Inteira($h) } }
+    'cheia' { [JarvisJanela.J]::Inteira($h); $ok=$true } 'minimizada' { [void][JarvisJanela.J]::ShowWindow($h,6); $ok=$true } 'normal' { [void][JarvisJanela.J]::ShowWindow($h,9); $ok=$true }
     'outro' { $o=[Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $s.DeviceName } | Select-Object -First 1; if ($o) { $b=$o.WorkingArea; $ok=[JarvisJanela.J]::Put($h,$b.X,$b.Y,$b.Width,$b.Height) } else { $ok='um' } }
   }
   if ($ok -eq $false) { $ok='preso' }; $out+=$ok

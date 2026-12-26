@@ -168,10 +168,10 @@ describe('cartão de mensagens', () => {
     clock = 20000;
     expect(await people()).toEqual(['Marisa']);
   });
-  test('uma linha por pessoa, sem o texto', async () => {
+  test('uma linha por pessoa, com a última mensagem', async () => {
     const list = [{ pacote: 'com.whatsapp', app: 'WhatsApp', de: 'Marisa', texto: 'segredo', em: 1 }, { pacote: 'com.whatsapp', app: 'WhatsApp', de: 'Marisa', texto: 'b', em: 3 }, { pacote: 'com.discord', app: 'Discord', de: 'Yvo', texto: 'c', em: 2 }, { pacote: 'com.google.android.youtube', app: 'YouTube', de: 'Canal', texto: '', em: 9 }];
     const card = await createMessagesCard({ count: async () => '2 0', toPhone: async () => `@avisos ${JSON.stringify(list)}` })();
-    expect(card).toEqual({ whatsapp: 2, discord: 0, celular: true, pessoas: [{ app: 'whatsapp', de: 'Marisa', em: 3 }, { app: 'discord', de: 'Yvo', em: 2 }] });
+    expect(card).toEqual({ whatsapp: 2, discord: 0, celular: true, pessoas: [{ app: 'whatsapp', de: 'Marisa', em: 3, texto: 'b' }, { app: 'discord', de: 'Yvo', em: 2, texto: 'c' }] });
     expect(senders(null)).toEqual([]);
   });
 });

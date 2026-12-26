@@ -6,7 +6,7 @@ import { handsOff } from '../utils/hands-off.js';
 /**
  * Cartão "Mensagens". Quantas: o número que o WhatsApp e o Discord já põem no
  * título da própria janela; nada é aberto nem lido. De quem: as notificações que
- * o celular mandou, só o nome e a hora. Fica na memória.
+ * o celular mandou, o nome, a hora e a última mensagem (pedido do usuário). Fica só na memória e na tela: nunca em log, disco ou IA.
  */
 const CODE = `
 Add-Type -TypeDefinition 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;public static class JarvisTitulos{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr h,P p,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);public static List<string> De(HashSet<uint> quem){var r=new List<string>();P f=(h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(quem.Contains(p)){var s=new StringBuilder(300);GetWindowText(h,s,300);if(s.Length>0)r.Add(s.ToString());}return true;};EnumWindows((h,l)=>{f(h,l);EnumChildWindows(h,f,l);return true;},IntPtr.Zero);return r;}}';
@@ -27,7 +27,7 @@ export function senders(list) {
     if (!/^(whatsapp|discord)$/.test(n.marca ?? '') || !n.de) continue;
     const key = `${n.marca} ${n.de}`;
     const old = people.get(key);
-    people.set(key, { app: n.marca, de: n.de, em: Math.max(n.em, old?.em ?? 0) });
+    people.set(key, !old || n.em >= old.em ? { app: n.marca, de: n.de, em: n.em, texto: String(n.texto ?? '').slice(0, 200) } : old);
   }
   return [...people.values()].sort((a, b) => b.em - a.em).slice(0, 12);
 }

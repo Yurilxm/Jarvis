@@ -9,21 +9,30 @@ const TAB = /\b(?:nova|outra|mais uma) (?:aba|guia|nota)\b|\b(?:aba|guia|nota) n
 const WRITE = '(?:escrev(?:e|a|er|endo)|anot(?:a|e|ar)|digit(?:a|e|ar)|coloc(?:a|ar)|coloque|bot(?:a|e|ar))';
 const PLACE = '(?:l[áa] |a[íi] |ali )?(?:n[oa]|dentro d[oa])s? (?:meu )?(?:blocos? de notas?|notepad)';
 const MAX = 4000;
+const FILL = `(?:[\\s,.:]+(?:(?:pra|para) mim|por favor|assim|isso|o seguinte|a[íi]|l[áa]|nel[ea]|ness[ea] (?:aba|guia|nota)(?: nova)?|${PLACE})(?!\\p{L}))*`;
+/** Tudo o que vem depois do último "escreve": "abre uma aba nova e escreve, por favor, tal coisa". */
+const LATE = new RegExp(`(?<!\\p{L})(?:escrev(?:e|a|er)|anot(?:a|e|ar)|digit(?:a|e|ar))(?!\\p{L})${FILL}[\\s,:]+(.+)$`, 'isu');
+/** "Você não escreveu. Escreve…": a queixa não é uma negativa. */
+const COMPLAINT = /^(?:(?:mas|ent[ãa]o|voc[êe]|ele|ainda|t[áa]|[oó]),?\s+)*n[ãa]o (?:escrev|fez|anot|digit)[^.!?]*[.!?]+\s*/iu;
+const ELSEWHERE = /\b(mensage(m|ns)|whats\w*|zap|discord|e ?mails?|comentario|commit|readme|codigo|tarefa|notion|lembrete|agenda)\b|\bescrev\w* (?:um|uma) \w+ (?:sobre|de|para|pra)\b/;
 
 const HERE = '(?:l[áa] )?(?:ness[ea]|nest[ea]|naquel[ea]|n[oa]) (?:(?:mesma|outra|nova) )?(?:aba|guia|nota|bloco)(?: nova)?|nel[ea]';
+const trim = (s) => s?.replace(/[\s,]+(?:por favor|(?:pra|para) mim)[.!]?$/iu, '').trim().slice(0, MAX);
 /** Com o Bloco de Notas aberto há pouco: "abre uma nova aba" e "escreve pra mim nessa nova aba. Teste". */
 function follow(said, t) {
   if (/\b(nao|navegador|chrome|brave|google|site|terminal|celular|telefone|projeto)\b/.test(t)) return null;
   const own = said.match(new RegExp(`(?<!\\p{L})${WRITE}(?!\\p{L})(?:\\s+(?:para|pra) mim)?,?\\s+(?:${HERE})(?!\\p{L})\\s*[.,:;]*\\s+(.+)$`, 'isu'))?.[1]
     ?? said.match(new RegExp(`^${WRITE}(?!\\p{L})(?:\\s+(?:para|pra) mim)?\\s*[:,]?\\s+(.+?)\\s+(?:${HERE})[.!]?$`, 'isu'))?.[1];
   const nova = /\b(?:abr|cri)\w*\b.*/.test(t) && TAB.test(t);
-  if (own) return { acao: 'escrever', nova, texto: own.trim().slice(0, MAX).replace(/^./u, (c) => c.toUpperCase()) };
+  const late = !own && !ELSEWHERE.test(t) && (nova || /^(?:(?:sim|isso|ok|ta|certo|entao|agora|e|ai|pode|voce|consegue)\s+)*(?:escrev|anot|digit)/.test(t)) ? said.match(LATE)?.[1].replace(/^(?:e|a[íi])\s+/iu, '') : undefined;
+  const text = trim(own ?? late);
+  if (text) return { acao: 'escrever', nova, texto: text.replace(/^./u, (c) => c.toUpperCase()) };
   return nova && /^(?:agora |entao |ai )*(?:abr|cri)\w*/.test(t) ? { acao: 'aba', nova } : null;
 }
 
 /** @returns {{ acao: 'escrever'|'aba', nova: boolean, texto?: string }|null} */
 export function notepadRequest(text) {
-  const said = stripWakeWord(String(text)).trim();
+  const said = stripWakeWord(String(text)).trim().replace(COMPLAINT, '');
   const t = normalize(said).replace(/[.,!?;:"“”]+/g, ' ').replace(/\s+/g, ' ');
   if (!PAD.test(t) && PAD.test(normalize(lastOpened() ?? ''))) return follow(said, t);
   if (!PAD.test(t) || /\b(nao|como|por ?que|fech\w+|celular|telefone)\b/.test(t.split(/\b(?:escrev|anot|digit)\w*/)[0])) return null;
@@ -32,7 +41,7 @@ export function notepadRequest(text) {
   const after = said.match(new RegExp(`${PLACE}.*?(?<!\\p{L})${WRITE}(?!\\p{L})(?:\\s+(?:assim|isso|a[íi]|l[áa]|o seguinte))*\\s*[:,]?\\s+(.+)$`, 'isu'))?.[1];
   const before = said.match(new RegExp(`(?<!\\p{L})${WRITE}(?!\\p{L})\\s*[:,]?\\s+(.+?)\\s+${PLACE}`, 'isu'))?.[1];
   const raw = quoted ?? after ?? (before && !/^(?:uma?|outra|mais uma) (?:nova )?(?:aba|guia|nota)\b|^(?:ele|ela|isso|o|a)$/i.test(before) ? before : undefined);
-  const texto = raw?.replace(/[\s,]+(?:por favor|(?:pra|para) mim)[.!]?$/iu, '').trim().slice(0, MAX);
+  const texto = trim(raw ?? said.match(LATE)?.[1]);
   if (texto) return { acao: 'escrever', nova, texto: texto.replace(/^./u, (c) => c.toUpperCase()) };
   return nova ? { acao: 'aba', nova } : null;
 }
@@ -74,7 +83,8 @@ $r='sem-janela';
 if ($h) {
   $r='foco';
   if ([JarvisLista.L]::Front($h)) {
-    if ($env:JARVIS_NOVA -eq '1' -and $aberto) { [JarvisLista.L]::NewTab(); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 100; $novo=[JarvisNota.N]::Page($h); if ($novo -ne [IntPtr]::Zero -and [JarvisNota.N]::Size($novo) -eq 0 -and $i -ge 3) { break } }; if ($i -ge 30) { $r='sem-aba' } }
+    $q=[JarvisNota.N]::Page($h); $vazia=$q -ne [IntPtr]::Zero -and [JarvisNota.N]::Size($q) -eq 0 # não junta abas em branco
+    if ($env:JARVIS_NOVA -eq '1' -and $aberto -and !$vazia) { [JarvisLista.L]::NewTab(); for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 100; $novo=[JarvisNota.N]::Page($h); if ($novo -ne [IntPtr]::Zero -and [JarvisNota.N]::Size($novo) -eq 0 -and $i -ge 3) { break } }; if ($i -ge 30) { $r='sem-aba' } }
     if ($r -ne 'sem-aba') { $r='ok'; if ($env:JARVIS_TEXTO) { $p=[IntPtr]::Zero; for ($i=0; $i -lt 30 -and $p -eq [IntPtr]::Zero; $i++) { if ($i) { Start-Sleep -Milliseconds 100 }; $p=[JarvisNota.N]::Page($h) }
       if ($p -eq [IntPtr]::Zero -or ![JarvisNota.N]::Add($p,$env:JARVIS_TEXTO)) { $r='nao-escreveu' } } }
   }

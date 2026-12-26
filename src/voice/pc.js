@@ -115,7 +115,9 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   if (/^(navegador|internet)( (padrao|preferido))?$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say('Abri o navegador.');
   const found = findApp(r.alvo, await d.listApps());
   if (found.length === 1) {
-    const shown = await d.launchApp(found[0]);
+    const shown = await (r.novo ? d.launchApp(found[0], { novo: true }) : d.launchApp(found[0]));
+    if (shown === 'aberto') return say(`O ${found[0].nome} já estava aberto. Coloquei na sua frente.`);
+    if (shown === 'aberto-atras') return say(`O ${found[0].nome} já está aberto, atrás. Para ver, diga: coloca na minha tela.`);
     if (shown) return say(shown === 'atras' ? `Abri o ${found[0].nome} atrás, para não atrapalhar. Para ver, diga: coloca na minha tela.` : `Abrindo ${found[0].nome}.`);
   }
   if (found.length === 1) return say(`Não consegui abrir ${found[0].nome}.`, 'error');

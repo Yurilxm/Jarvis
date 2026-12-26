@@ -22,7 +22,16 @@ import { saveRequest } from '../workspace/agent-request.js';
  */
 const TOPIC_MS = 10 * 60 * 1000;
 const RESULT_MS = 120 * 1000;
-const SPOKEN_BODY = 900;
+const SPOKEN_BODY = 500;
+const FOOTER = /^(?:declara[çc][ãa]o de privacidade|pol[íi]tica de privacidade|privacy|cancelar (?:a )?inscri|unsubscribe|as datas s[ãa]o exibidas|voc[êe] (?:est[áa] recebendo|recebeu) (?:este|esse)|todos os direitos|©|copyright)/iu;
+/** As frases do e-mail, sem rodapé, botões ("Revisar conta >>") e campos vazios ("Sim:"). */
+export function essence(text) {
+  const lines = String(text).split(/\r?\n/).map((l) => l.replace(/\[link: [^\]]*\]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const end = lines.findIndex((l, i) => i > 0 && FOOTER.test(l));
+  const body = (end > 0 ? lines.slice(0, end) : lines).filter((l) => !/>>$|:$/.test(l));
+  const full = body.filter((l) => /[.!?…]$/.test(l) && l.split(' ').length > 3);
+  return (full.length ? full : body).join(' ').trim() || lines.join(' ');
+}
 
 /** O e-mail de que se está falando, para "apaga esse". */
 let topic = { at: 0 };
@@ -205,9 +214,10 @@ export async function mailAction(request, { speak, show, focus, onOutput, projec
     if (done === null) return say('Esse e-mail já está em português. Para ouvir, diga: lê o e-mail.');
     if (!done) return say('A IA não devolveu a tradução. Tente de novo em instantes.');
     onOutput?.('Tradução do e-mail', done.split(/\r?\n/));
-    const spoken = done.replace(/\s+/g, ' ').trim();
+    // Falado: só o assunto do e-mail. Rodapé, endereço e botões ficam na tradução inteira, na conversa
+    const spoken = essence(done);
     const cut = spoken.length > SPOKEN_BODY;
-    return say(`${cut ? spoken.slice(0, SPOKEN_BODY).replace(/\s+\S*$/, '') : spoken}${cut ? '... O resto da tradução está na conversa do painel.' : ''}`, { maxChars: 1200 });
+    return say(`${cut ? spoken.slice(0, SPOKEN_BODY).replace(/\s+\S*$/, '') : spoken}${cut ? '...' : ''}`, { maxChars: 1200 });
   }
 
   if (acao === 'ler') {

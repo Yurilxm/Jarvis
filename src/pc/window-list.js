@@ -35,7 +35,7 @@ namespace JarvisLista { public static class L {
   public static IntPtr Now() { return GetForegroundWindow(); }
   public static bool Front(IntPtr h) {
     if (IsIconic(h)) ShowWindow(h, 9);
-    K(0x12, 0); SetForegroundWindow(h); K(0x12, 2); System.Threading.Thread.Sleep(300);
+    K(0x12, 0); K(0xE8, 0); K(0xE8, 2); SetForegroundWindow(h); K(0x12, 2); System.Threading.Thread.Sleep(300);
     return GetForegroundWindow() == h;
   }
   public static void NewTab() { K(0x11, 0); K(0x54, 0); K(0x54, 2); K(0x11, 2); }
@@ -56,3 +56,21 @@ function Casa($j,$n) {
   return ($p -eq $n -or $d -eq $n -or $t -eq $n -or " $d ".Contains(" $n ") -or $t.EndsWith("- $n") -or $p.Split('.')[0] -eq $n -or ($n.Length -ge 4 -and $p.StartsWith("$n-")))
 }
 `;
+
+/**
+ * Maximiza e faz o conteúdo acompanhar. O WhatsApp, maximizado por fora depois de
+ * dividir a tela, continuava desenhado na metade, com o resto preto: mudar o
+ * tamanho em 4 pontos e voltar obriga o redesenho. Métodos para dentro de uma classe C#.
+ */
+export const FILL_CODE = `
+  [DllImport("user32.dll", EntryPoint="SetWindowPos")] static extern bool FPos(IntPtr h, IntPtr a, int x, int y, int w, int g, uint f);
+  [DllImport("user32.dll", EntryPoint="GetWindowRect")] static extern bool FRect(IntPtr h, [Out] int[] r);
+  [DllImport("user32.dll", EntryPoint="GetClassNameW", CharSet=CharSet.Unicode)] static extern int FClass(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", EntryPoint="ShowWindowAsync")] static extern bool FShow(IntPtr h, int c);
+  [DllImport("user32.dll", EntryPoint="IsZoomed")] static extern bool FZoom(IntPtr h);
+  public static void Inteira(IntPtr h) {
+    if (!FZoom(h)) { FShow(h, 3); for (int k = 0; k < 20 && !FZoom(h); k++) System.Threading.Thread.Sleep(50); }
+    var c = new System.Text.StringBuilder(80); FClass(h, c, 80); if (c.ToString() != "WinUIDesktopWin32WindowClass" || !FZoom(h)) return;
+    System.Threading.Thread.Sleep(250); var r = new int[4]; FRect(h, r); int w = r[2] - r[0], g = r[3] - r[1];
+    FPos(h, IntPtr.Zero, 0, 0, w - 4, g, 0x16); System.Threading.Thread.Sleep(200); FPos(h, IntPtr.Zero, 0, 0, w, g, 0x16);
+  }`;

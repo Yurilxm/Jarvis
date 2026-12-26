@@ -111,7 +111,7 @@ const start = (file, args) => new Promise((resolve) => {
 });
 
 /** @param {{ appId?: string, arquivo?: string, uri?: string }} app - um item de listApps */
-export function launchApp(app, { run = (file, args) => showProgram(file, args, { nome: app.nome }) } = {}) {
+export function launchApp(app, { novo = false, run = (file, args) => showProgram(file, args, { nome: app.nome, ...(novo ? {} : { nomes: [app.nome] }) }) } = {}) {
   if (app.uri) return GAME_URI.test(app.uri) ? run('explorer.exe', [app.uri]) : Promise.resolve(false);
   return run('explorer.exe', [app.arquivo ?? `shell:AppsFolder\\${app.appId}`]);
 }
@@ -139,7 +139,7 @@ export function findFolder(said, projects = [], home = os.homedir()) {
   }
   return null;
 }
-export const openFolder = (folder, { run = showProgram } = {}) => run('explorer.exe', [folder.caminho]);
+export const openFolder = (folder, { run = (file, args) => showProgram(file, args, { nomes: [folder.nome] }) } = {}) => run('explorer.exe', [folder.caminho]);
 
 /** "Fechar todas as guias?": a pessoa já disse sim ao Jarvis, então ele aperta "Fechar tudo". Só o botão do próprio navegador, nunca um da página nem o de sair sem salvar. */
 // O navegador ignora clique dado assim que o aviso aparece, e cada clique apressado recomeça a espera

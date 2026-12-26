@@ -215,7 +215,8 @@ export function webRequest(text, now = Date.now()) {
 export const setPreferred = (navegador, site) => updateVoiceConfig(site && Object.hasOwn(OWN, site) ? { navegadores: { ...readVoiceConfig().navegadores, [site]: navegador } } : { navegador });
 
 /** @returns {Promise<{ ok: boolean, speech: string }>} */
-export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel } = {}) {
+const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
+export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel, goTo = async (...a) => (await import('./tabs.js')).goToTab(...a) } = {}) {
   if (r.acao === 'onde') return { ok: true, speech: `Abri ${opened.navegador ? `no ${browserName(opened.navegador)}` : 'no seu navegador padrão'}, em uma aba nova.` };
   const name = browserName(r.navegador);
   if (r.navegador && !find(r.navegador)) return { ok: false, speech: `Não achei o ${name} neste computador.` };
@@ -230,6 +231,13 @@ export async function webAction(r, { open = openWeb, find = findBrowser, prefer 
     return { ok: true, speech: found ? `Abri o canal ${found.nome} na ${site.nome}.` : `Procurei o canal ${r.termo} ${r.site === 'youtube' ? 'no' : 'na'} ${site.nome}. É só escolher na lista.` };
   }
   const url = r.acao === 'pesquisar' ? site.busca + encodeURIComponent(r.termo) : r.url ?? site.url;
+  // Só para abrir o site: se ele já está em uma aba, vai até ela
+  const there = r.acao !== 'pesquisar' && site && url === site.url && !r.nova && await goTo(site.nome, r.navegador ?? ownBrowser(url) ?? readVoiceConfig().navegador);
+  if (there) {
+    rememberWeb({ url, site: r.site, navegador: r.navegador });
+    if (r.preferir) prefer(r.navegador, r.site);
+    return { ok: true, speech: there === 'atras' ? `${capital(art(r.site))} ${site.nome} já está aberto, atrás da sua tela cheia.` : `${capital(art(r.site))} ${site.nome} já estava aberto. Fui até a aba.` };
+  }
   const shown = await open(url, { navegador: r.navegador });
   if (!shown) return { ok: false, speech: 'Não consegui abrir o navegador.' };
   const behind = shown === 'atras' ? ' Ficou atrás da sua tela cheia.' : '';

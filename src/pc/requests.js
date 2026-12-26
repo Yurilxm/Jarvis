@@ -26,10 +26,11 @@ const HEAD = /^(ta bom|ta|ok|entao|agora|ai|beleza|certo|bom|olha|escuta|sim|por
 export const stripHead = (t) => { for (let p = ''; p !== t;) { p = t; t = t.replace(HEAD, ''); } return t; };
 
 const LAST_MS = 3 * 60 * 1000;
+const CLOSE_MS = 60 * 60 * 1000; // o jogo aberto há pouco ainda é "ele"
 let lastOpen = { at: 0 };
 /** O último programa aberto, para "não, eu quero no PC". */
 export const rememberOpen = (alvo, now = Date.now()) => { lastOpen = { alvo, at: now }; };
-export const lastOpened = (now = Date.now()) => (now - lastOpen.at < LAST_MS ? lastOpen.alvo : null);
+export const lastOpened = (now = Date.now(), within = LAST_MS) => (now - lastOpen.at < within ? lastOpen.alvo : null);
 /** Só corrige o lugar: "não, no computador", "era para abrir no PC". */
 const WRONG_PLACE = /^(nao )?((eu )?(quero|queria|quis dizer|falei|disse|era)( (que|para) (voce )?)?( ?(abr\w+|isso))? ?)?(e )?n?[oa] (meu )?(pc|computador)( nao no (celular|telefone))?$/;
 
@@ -71,6 +72,12 @@ export function pcRequest(text) {
   // "É o desktop, eu já baixei ele aqui": o programa, não o site
   if (lastOpened() && t.split(' ').length <= 22 && (/\b(desktop|programa|aplicativo)\b.*\b(baixei|baixad\w|instalei|instalad\w|abr\w+)\b/.test(plain) || /\b(baixei|instalei) (ele|ela|o app|o programa)\b/.test(plain) || /^(nao )?(e )?(o|no) (desktop|programa|aplicativo)( (dele|instalado))?$/.test(plain))) return { acao: 'abrir', tipo: 'app', alvo: lastOpened(), claro: true };
   if (lastOpened() && /\babr\w+ (ele|ela|isso)\b.*\b(internet|navegador|site|web)\b/.test(t)) { const alvo = normalize(lastOpened()); return SITES[alvo] ? { acao: 'abrir', tipo: 'site', alvo, url: SITES[alvo], claro: true } : pcRequest(`abre o site ${alvo}`); }
+  // "Abre outro bloco de notas": só assim abre mais uma janela do que já está aberto
+  const another = t.match(/^(?:abr\w+) (?:outr[oa]|(?:um |uma )?nov[oa]|mais uma?)( janela d[eoa])? (?!(?:aba|guia|nota|projeto|tarefa|branch|terminal|conversa|janela)\b)(.+)$/);
+  if (another) { const r = pcRequest(`abre ${another[2]}`); if (r?.acao === 'abrir' && r.tipo !== 'site') return { ...r, novo: true }; }
+  // "Agora fecha ele": o que acabou de abrir, não a janela da frente (um jogo põe a dele por cima)
+  const mine = lastOpened(Date.now(), CLOSE_MS);
+  if (mine && /^(?:(?:agora|e|entao|ai|pode) )*(?:fech|encerr)\w* (?:ele|ela|isso)(?: (?:pra mim|para mim|ai|agora|por favor))*$/.test(t.replace(/[.,!?]/g, ''))) return { acao: 'fechar', alvo: normalize(mine), claro: true };
   // "Verifica para mim e abre ele": o último programa citado
   if (lastOpened() && /(^|\be )abr\w+ (ele|ela|isso)( (pra|para) mim| ai| la| agora)?$/.test(t)) return pcRequest(`abre ${lastOpened()}`);
   if (stops(plain)) return { acao: 'nao-desligar' };

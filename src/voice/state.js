@@ -156,6 +156,9 @@ export function readVoiceActivity() {
   return Date.now() - fs.statSync(livePath()).mtimeMs < LIVE_TTL_MS ? live : null;
 }
 
+/** A escuta terminou de propósito (apagou o arquivo) ou travou com ele no lugar? */
+export const voiceLeftBehind = () => Boolean(readJson(livePath()));
+
 // ─── Controle remoto ──────────────────────────────────────────────────
 
 /**

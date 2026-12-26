@@ -190,6 +190,22 @@ function viewRequest(text, now) {
   return /\b(?:mensage(?:m|ns)|conversa|recados?|whats\w*|zap|discord)\b/.test(t) ? { acao: 'ver', app } : null;
 }
 
+/** "Curte a última mensagem do Bruno, coloca um coraçãozinho": reage à última mensagem recebida. */
+const REACTIONS = [[/\bcora[cç]\w*|\bamei\b|\bama\b/, '❤️'], [/\brisad\w*|\brindo\b|\bkk+\b|\bengracad\w*/, '😂'], [/\bsurpres\w*|\buau\b|\bespant\w*/, '😮'], [/\btrist\w*|\bchor\w*/, '😢'], [/\brez\w*|\bamem\b|\borac\w*|\bmaos? junt\w*/, '🙏'], [/\bjoinha\b|\bcurt\w*|\bpositiv\w*|\blike\b/, '👍']];
+export function reactRequest(text, now) {
+  const said = stripWakeWord(String(text)).trim();
+  const t = normalize(said);
+  if (/["“”:]/.test(said) || /^nao\b|\bnao (?:e para |e pra )?(?:curt|reag)|^(?:como|por ?que)\b|\b(?:youtube|video|instagram|post|filme|musica|e ?mails?|discord|curtiu|reagiu)\b/.test(t)) return null;
+  const onMessage = /\b(?:mensage(?:m|ns)|recado|audio|foto|figurinha)\b/.test(t);
+  const verb = /\b(?:curt(?:e|ir|a)|reag(?:e|ir|a))\b/.test(t);
+  if (!verb && !(onMessage && /\b(?:coloc|bot|deix|poe|por|mand|d[ae])\w* (?:um |uma |o |a )?(?:cora[cç]\w*|joinha|risad\w*|like|curtida|reac\w+)\b.*\bn[ao]s?\b/.test(t))) return null;
+  const who = senderOf(said) ?? said.match(/(?<!\p{L})(?:mensagem|recado|[áa]udio|foto|figurinha)\s+(?:que\s+)?d[aeo]\s+((?:(?:minha|meu)\s+)?[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]*){0,2})/u)?.[1];
+  const emoji = REACTIONS.find(([re]) => re.test(t))?.[1] ?? '👍';
+  if (who) return { acao: 'reagir', app: 'whatsapp', nome: who, emoji };
+  if (!onMessage) return null;
+  return { acao: 'reagir', app: 'whatsapp', emoji, ...(recent.nome && recent.app !== 'discord' && now - recent.at < 5 * 60 * 1000 ? { nome: recent.nome } : {}) };
+}
+
 /** "Acha um parceiro meu chamado Bruno no WhatsApp". */
 function seek(text, now) {
   const said = stripWakeWord(String(text)).trim();
@@ -203,7 +219,7 @@ function seek(text, now) {
 }
 
 function understand(text, now) {
-  const found = viewRequest(text, now) ?? seek(text, now);
+  const found = reactRequest(text, now) ?? viewRequest(text, now) ?? seek(text, now);
   if (found) return found;
   text = plainPerson(text);
   const audio = audioRequest(text, now);
@@ -517,7 +533,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   if (!r.nome) {
     waiting = { at: now(), falta: 'nome', pedido: r };
-    return { fala: r.acao === 'ver' ? 'De quem é a mensagem? Diga o nome.' : `Para quem, no ${app}? Diga o nome.` };
+    return { fala: /^(ver|reagir)$/.test(r.acao) ? 'De quem é a mensagem? Diga o nome.' : `Para quem, no ${app}? Diga o nome.` };
   }
   if (r.acao === 'enviar' && !r.texto) {
     waiting = { at: now(), falta: 'texto', pedido: r };
@@ -531,7 +547,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     const knownNick = Boolean(r.apelido || nickOf(saidName ?? ''));
     const justSpoke = recent.nome && now() - recent.at < RECENT_MS && normalize(recent.nome) === normalize(nome);
     if (!r.certo) {
-      let res = await drive(r.app, { op: 'buscar', nome, termos: [nome], ...(r.acao === 'ver' ? { lista: true } : {}) });
+      let res = await drive(r.app, { op: 'buscar', nome, termos: [nome], ...(/^(ver|reagir)$/.test(r.acao) ? { lista: true } : {}) });
       if (res.estado !== 'ok') return failed(res);
       let { hits: names, best } = similarNames(res.nomes ?? [], nome);
       if (!names.length && r.app === 'whatsapp') {
@@ -581,6 +597,8 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     if (r.acao === 'gravar' && ocupado && !r.porCima) return { pergunta: OVER(nome), pedido: { ...pedido, porCima: true } };
     // Abrir não altera nada. A gravação só começa depois de o Jarvis se calar, para a voz dele não entrar no áudio
     if (r.acao === 'gravar') return { fala: `Vou ligar a gravação para ${nome}. Pode falar assim que eu me calar, e depois clique em enviar.`, gravar: pedido };
+    // A reação aparece para a outra pessoa: com nome só parecido, confere antes
+    if (r.acao === 'reagir' && (fromAI || !(r.certo || knownNick || justSpoke || normalize(nome) === normalize(saidName)))) return { pergunta: `Coloco ${r.emoji} na última mensagem de ${nome}, no ${app}?`, pedido };
     if (r.acao === 'ligar') return { pergunta: `Faço uma chamada de ${r.video ? 'vídeo' : 'voz'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'imagem') return { pergunta: `Envio ${r.imagem === 'painel' ? 'a imagem do painel do Jarvis, com o que aparece nele,' : r.imagem === 'ultimo' ? 'o último print' : 'um print da tela inteira, como está agora,'} para ${nome} no ${app}?`, pedido };
     if (r.acao === 'enviar' && r.em) return { pergunta: `Agendo para ${moment(r.em)}, para ${nome} no ${app}: “${r.texto}”?`, pedido };
@@ -611,13 +629,17 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   const parts = r.acao === 'enviar' && r.partes?.join(' ') === r.texto ? r.partes : [r.texto];
   let res;
   for (const [i, texto] of parts.entries()) {
-    res = await drive(r.app, { op: r.acao, nome: r.nome, ...(r.unico ? { unico: true } : {}), texto, video: r.video, imagem, ...(r.porCima ? { porCima: true } : {}) });
+    res = await drive(r.app, { op: r.acao, nome: r.nome, ...(r.unico ? { unico: true } : {}), texto, video: r.video, imagem, ...(r.emoji ? { emoji: r.emoji } : {}), ...(r.porCima ? { porCima: true } : {}) });
     if (res.estado === 'ok' || i === 0) continue;
     last = { at: now(), em: now(), pedido: { ...r, texto, partes: undefined }, enviado: false };
     return { fala: `Enviei para ${r.nome}: “${parts.slice(0, i).join('” e “')}”. Mas “${texto}” eu não consegui confirmar.` };
   }
   if (r.acao === 'enviar' && /^(ok|nao-confirmou)$/.test(res.estado)) { last = { at: now(), em: now(), pedido: { ...r, texto: parts.at(-1), partes: undefined }, enviado: true }; if (draft) draft.enviado = true; }
   if (/^(gravar|abrir)$/.test(r.acao) && res.estado === 'tela-cheia') return { pergunta: OVER(r.nome, r.acao), pedido: { ...r, porCima: true } };
+  if (r.acao === 'reagir') {
+    const said = { ok: `Pronto, coloquei ${r.emoji} na última mensagem de ${r.nome}.`, 'ja-reagiu': `A última mensagem de ${r.nome} já tem ${r.emoji}.`, 'sem-mensagem': `Não achei mensagem recebida de ${r.nome} para reagir.`, 'nao-reagiu': `Toquei no ${r.emoji}, mas não consegui confirmar se apareceu na mensagem de ${r.nome}. Confira no WhatsApp.`, 'sem-reacao': 'O WhatsApp não mostrou as reações agora, então não fiz nada. Tente de novo.' }[res.estado];
+    if (said) return { fala: said };
+  }
   if (res.estado !== 'ok') return failed(res);
   if (r.acao === 'ver') return { fala: res.depois === true ? `Entrei na conversa com ${r.nome}, mas o ${app} ainda mostra mensagem não lida.` : res.antes === false ? `Entrei na conversa com ${r.nome}, mas não havia mensagem nova.` : `Pronto, visualizei a mensagem de ${r.nome} e saí da conversa.` };
   if (r.acao === 'gravar') return { fala: '' };

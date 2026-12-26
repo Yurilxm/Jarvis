@@ -192,7 +192,7 @@ export function splitSteps(text, opts) {
   const whole = stripWakeWord(String(text)).trim();
   const said = whole.replace(PHONE_FIRST, '');
   const onPhone = said !== whole;
-  if (chatGptRequest(said) || gameRequest(said) || favoriteRequest(said)) return [];
+  if (notepadRequest(said)?.acao === 'escrever' || chatGptRequest(said) || gameRequest(said) || favoriteRequest(said)) return [];
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
   if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);

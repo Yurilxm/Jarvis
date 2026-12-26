@@ -190,8 +190,11 @@ export const NO_ACTION = 'Não entendi o que você quer que eu faça, então nã
 const DOING = '(ger|abr|le|l|mostr|rod|execut|coloc|exib|envi|busc|verific|analis|cri|atualiz|prepar|carreg|process|monitor|fa[zç]|copi|salv|fech|deslig|lig|mov|ajust|mant|melhor|reduz|aument|diminu|configur|corrig|evit)';
 const PROMISE = new RegExp(`\\b(vou|irei|ja vou|estou|to) (te |lhe |ja |agora |aqui )*${DOING}(ar|er|ir|ando|endo|indo)\\b|\\b(gerei|abri|mostrei|coloquei|executei|rodei|copiei|enviei|salvei|atualizei|criei|fechei|desliguei)\\b`);
 
+/** "Entendido. Vou escrever…": a IA não faz nada sozinha. Só falar, explicar e ajudar ela pode prometer. */
+const PROMISE_ANY = /(?:^|[.,;:!?] ?|\b(?:claro|entendido|certo|ok|pronto|sim) )(?:eu )?(?:ja )?(?:vou|irei) (?:(?:te|lhe|ja|agora|aqui|entao|isso) )*(?!(?:explic|fal|cont|diz|ajud|respond|resum|dar|ser|estar|ficar|tent|sugir|supor|imagin|brinc)\w*)\w+(?:ar|er|ir|or)\b|(?:^|[.!?] )(?:pronto,? )?(?:ja )?(?:escrevi|digitei|anotei|mandei|testei|curti|reagi|marquei|agendei|toquei|pausei)\b/;
+
 /** Uma resposta só de texto não executa nada: "vou gerar o resumo" seria mentira. */
-export const promisesAction = (answer) => PROMISE.test(normalize(answer));
+export const promisesAction = (answer) => PROMISE.test(normalize(answer)) || PROMISE_ANY.test(normalize(answer));
 
 /** Número deste computador dito pela IA é chute: quem lê o valor de verdade é o Jarvis. */
 const INVENTED = [

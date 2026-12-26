@@ -1,5 +1,5 @@
 import { powershell } from './apps.js';
-import { PANEL_TITLE } from './window-list.js';
+import { FILL_CODE, PANEL_TITLE } from './window-list.js';
 
 /**
  * Mexe nas janelas do WhatsApp e do Discord como a pessoa faria. Buscar e enviar
@@ -99,6 +99,11 @@ public static class C {
     var h = Input(); var p = new POINT { x = (i.r.l + i.r.r) / 2, y = (i.r.t + i.r.b) / 2 }; ScreenToClient(h, ref p); var at = new IntPtr((p.y << 16) | (p.x & 0xFFFF));
     PostMessage(h, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessage(h, 0x201, new IntPtr(1), at); Thread.Sleep(50); PostMessage(h, 0x202, IntPtr.Zero, at);
   }
+  /** Botão direito por mensagem, para o menu da mensagem. Não usa o mouse da pessoa. */
+  public static void Menu(int x, int y) {
+    var h = Input(); var p = new POINT { x = x, y = y }; ScreenToClient(h, ref p); var at = new IntPtr((p.y << 16) | (p.x & 0xFFFF));
+    PostMessage(h, 0x200, IntPtr.Zero, at); Thread.Sleep(80); PostMessage(h, 0x204, new IntPtr(2), at); Thread.Sleep(50); PostMessage(h, 0x205, IntPtr.Zero, at);
+  }
   public static string SetVal(Item i, string t) { object p; try { i.e.GetPattern(10002, out p); if (p == null) return ""; ((IVal)p).SetValue(t); return "ok"; } catch { return ""; } }
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
@@ -161,7 +166,8 @@ public static class C {
   }
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   /** O que a pessoa vai ver ocupa a tela inteira, mesmo que estivesse dividida. */
-  public static void Fill() { if (!quieto && !IsZoomed(win)) { ShowWindow(win, 3); Thread.Sleep(500); } }
+${FILL_CODE}
+  public static void Fill() { if (quieto) return; bool was = IsZoomed(win); Inteira(win); if (!was) Thread.Sleep(300); }
   public static void Key(ushort vk) { Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
   public static void Ctrl(ushort vk) { if (quieto) throw new Exception("foco"); Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
   public static void Type(string t) { foreach (char c in t) { if (c == '\\n') Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); else Send(K(0, c, 4), K(0, c, 6)); Thread.Sleep(6); } }
@@ -275,7 +281,7 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
-$c::quieto=$o.op -in 'buscar','enviar','conferir','ver' -or ($o.op -eq 'gravar' -and $o.ensaio);
+$c::quieto=$o.op -in 'buscar','enviar','conferir','ver','reagir' -or ($o.op -eq 'gravar' -and $o.ensaio);
 if ($o.op -in 'imagem','gravar','abrir' -and !$c::quieto -and !$o.porCima -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
@@ -329,6 +335,25 @@ foreach ($jeito in $(if ($c::quieto -and !$digitou) { 1,0 } else { 0,1 })) {
 }
 if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
 if ($digitou) { Limpa }
+# Reage à última mensagem recebida. Cada mensagem é um grupo "Fulano:"; as da pessoa têm a marca de enviada
+if ($o.op -eq 'reagir') {
+  $fim=$c::All(0) | Where-Object { $_.nome -match '^(Rolar|Ir|Scroll|Role).*(final|fim|baixo|recente|bottom)' -and $_.r.l -gt $busca.r.r } | Select-Object -First 1; if ($fim) { $c::Tap($fim); Start-Sleep -Milliseconds 900 }
+  $marca='^(Enviada|Entregue|Lida|Reproduzida|Pendente|Sent|Delivered|Read|Played|Pending)$'; $dela=$null
+  $g=@($c::All(26)); $minhas=@($g | Where-Object { $_.nome.Trim() -match $marca })
+  foreach ($m in @($g | Where-Object { $_.nome -match ':\s*$' -and $_.r.l -ge $busca.r.r -and $_.r.b -le $campo.r.t -and ($_.r.r-$_.r.l) -gt 40 } | Sort-Object { -$_.r.b })) {
+    $sua=@($minhas | Where-Object { $_.r.l -ge $m.r.l -and $_.r.r -le $m.r.r -and $_.r.t -ge $m.r.t -and $_.r.b -le $m.r.b+4 }).Count -gt 0
+    if ($o.minha -eq $true -or !$sua) { $dela=$m; break } }
+  if (!$dela) { Sair 'sem-mensagem' }
+  function Reagiu { @($c::All(0) | Where-Object { $_.nome -match '^(Rea[çc]|reagiu|Reaction|Ver rea)|rea[çc]([ãa]o|[õo]es)|reagiu' -and $_.r.t -ge $dela.r.t-8 -and $_.r.t -le $dela.r.b+20 -and $_.r.l -ge $dela.r.l-20 -and $_.r.r -le $dela.r.r+20 }) }
+  $havia=@(Reagiu); if (@($havia | Where-Object { $_.nome.Contains($o.emoji) }).Count) { Sair 'ja-reagiu' }
+  $alto=[Math]::Max($dela.r.t, $busca.r.t); $c::Menu($dela.r.l + 24, [int](($alto + $dela.r.b) / 2)); $b=$null
+  # Só o botão com o próprio emoji: no mesmo menu existe "Apagar"
+  for ($i=0; $i -lt 10 -and !$b; $i++) { Start-Sleep -Milliseconds 250; $b=$c::All(0) | Where-Object { $_.nome -ceq $o.emoji -and $_.r.l -gt $busca.r.r -and $_.r.r -gt $_.r.l } | Select-Object -First 1 }
+  if (!$b -or $o.ensaio) { $c::Key(0x1B); Sair $(if ($b) { 'ok' } else { 'sem-reacao' }) }
+  $c::Tap($b) # o Invoke não reage
+  for ($i=0; $i -lt 10; $i++) { Start-Sleep -Milliseconds 300; if (@(Reagiu | Where-Object { $_.nome.Contains($o.emoji) }).Count) { Sair 'ok' } }
+  Sair 'nao-reagiu'
+}
 if ($o.op -eq 'ver') { $n=1; for ($i=0; $i -lt 10 -and $n -eq 1; $i++) { $c::Look(); Start-Sleep -Milliseconds 500; $n=$c::Unread($o.nome) }; $c::Focus($campo); $c::Key(0x1B)
   $m=@{}; if ($antes -ge 0) { $m.antes=($antes -eq 1) }; if ($n -ge 0) { $m.depois=($n -eq 1) }; Sair 'ok' $m }
 if ($o.op -eq 'abrir') { Sair 'ok' }
@@ -396,7 +421,7 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'conferir'|'ver'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'conferir'|'ver'|'reagir'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `unico`: a busca já mostrou que só há uma conversa com esse nome, então basta achá-la na lista
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[], repetidos?: string[], aberta?: string }>}
