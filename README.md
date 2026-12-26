@@ -86,12 +86,22 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 ### Contexto para IA
 - `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
 
-### E-mail do Yahoo (em construção)
+### E-mail do Yahoo
+- No painel, marque vários e-mails e exclua todos com uma pergunta só. Vão para a lixeira da conta, nunca são apagados de vez
 - `jarvis email quarentena` simula e, com confirmação, tira o lixo antigo da entrada. `jarvis email watch` avisa dos importantes
 - `jarvis email clean` lê os não lidos pela cópia local do Thunderbird e classifica em importante, normal e lixo, em modo somente leitura
 
 ### Painel local
-- `jarvis painel` abre no navegador o Jarvis no centro (conversa e estado da voz), os e-mails, suas tarefas do Jira e o check-up de hoje. Só funciona neste computador
+- `jarvis painel` abre no navegador o Jarvis no centro (conversa e estado da voz), os e-mails, suas tarefas do Jira e o check-up de hoje. Só funciona neste computador, e no aplicativo do seu celular
+
+### TV e celular
+- Controla a TV Box: filmes, séries, episódio, minuto, canais, volume e YouTube, por voz, pelo painel ou pelo aplicativo
+- "Em qual episódio eu parei em Naruto?" responde o episódio, o minuto e se já é hora do próximo
+- O aplicativo Android mostra o mesmo painel do computador e, com o computador desligado, continua controlando a TV
+
+### Computador por voz
+- Abre e fecha programas, abas e janelas, usando o que já está aberto em vez de abrir outro
+- Envia mensagens, reage e visualiza conversas no WhatsApp, sem tirar você do que está fazendo
 
 ### Segurança
 - Nenhuma ação destrutiva é executada sem confirmação
@@ -613,7 +623,7 @@ Filtros: `--limite N` (padrão 100), `--dias N` (padrão 7) e `--remetente loja.
 
 Quem move é o Thunderbird, então ele precisa estar aberto. Se estiver fechado, o `--confirmar` o abre e espera a extensão responder antes de pedir a palavra.
 
-A extensão 1.1.0 responde na hora e conhece a lixeira. O Jarvis refaz o arquivo sozinho quando muda, mas a instalação no Thunderbird é sua: diga "instala a extensão" ou rode `jarvis email quarentena --instalar`, e instale por cima da antiga.
+A extensão 1.2.0 procura só os e-mails escolhidos, em vez de ler a caixa inteira. A 1.1.0 continua funcionando, mais devagar. O Jarvis refaz o arquivo sozinho quando muda, mas a instalação no Thunderbird é sua: diga "instala a extensão" ou rode `jarvis email quarentena --instalar`, e instale por cima da antiga.
 
 **Por voz ou no painel**, nada precisa ser digitado. O Jarvis diz quantos e quais e-mails são, e só move com o seu "sim":
 
@@ -654,7 +664,9 @@ Opções: `--porta N` e `--sem-navegador`. Ctrl+C fecha. **Fechar** só some com
 
 O que você escreve no painel passa pelo mesmo núcleo da voz: mesmos comandos, mesma IA e mesmas confirmações. A conversa por voz aparece nele mesmo quando a escuta foi iniciada em outro terminal. Cada cartão é uma linha da lista `MODULOS` em `src/painel/web/app.js`, o que facilita criar outros. O painel só aceita conexões deste computador, exige o link gerado pelo comando e guarda a conversa apenas na memória. Pelo celular, o aplicativo mostra o mesmo painel, com botão de falar e a tela do computador: veja [docs/celular.md](docs/celular.md).
 
-Clique em "importantes", "normais" ou "lixo" para filtrar a lista. A lixeirinha exclui um e-mail, e no lixo há "Excluir todos"; os dois perguntam antes e mandam para a lixeira da conta, onde dá para desfazer.
+Clique em "importantes", "normais" ou "lixo" para filtrar a lista. Marque as caixinhas e use **Excluir marcados** para tirar vários de uma vez. A conta é de e-mails, não de linhas: os repetidos aparecem em uma linha só ("3 iguais") e saem juntos, menos entre os importantes, em que sai um por vez. A lixeirinha exclui um e-mail, e no lixo há "Excluir todos". Tudo pergunta antes e manda para a lixeira da conta, onde dá para desfazer. Depois do "sim", eles somem da lista na hora e o resto acontece em segundo plano: você já pode fazer outro pedido.
+
+**Ver a TV** mostra a tela da TV Box, com os botões do controle, igual ao aplicativo do celular.
 
 Clique em um e-mail da lista para lê-lo ao lado. É só leitura: ele continua como não lido, as imagens não são carregadas, os links mostram só o site e nada vai para a IA. Clique em um projeto para ver a situação, copiar o contexto, fazer a checagem de segurança ou abrir o agente.
 
@@ -684,7 +696,8 @@ Por voz, no painel ou pelo celular:
 - **Navegador:** "entra no YouTube lá no Brave", "pesquisa Linkin Park no YouTube", "usa sempre o Brave". Se ele errar, corrija: "eu falei no Brave, não no Chrome", e ele refaz e passa a usar esse.
   Para fechar um navegador com várias abas, ele diz quantas são e pergunta; com o seu "sim", aceita também o aviso "Fechar todas as guias?".
   Google e as IAs abrem no Chrome; YouTube, Kick e Twitch, no Brave. "Aonde você abriu?" responde em qual foi.
-- **Abas:** "quantas abas tem no Brave?", "fecha as três primeiras abas", "fecha a aba do YouTube", "fecha as outras abas", "abre outra aba no Chrome". Para fechar mais de uma, ele diz quais são e pergunta.
+- **Reagir:** "curte a última mensagem da Ana", "agora bota um coração", "reage com o riso na mensagem do Bruno". São três reações: 👍, ❤️ e 😂.
+- **Abas:** "quantas abas tem no Brave?", "fecha as três primeiras abas", "apaga a primeira aba do Brave", "fecha a aba do YouTube", "fecha as outras abas", "abre outra aba no Chrome". Para fechar mais de uma, ele diz quais são e pergunta.
 - **Pastas:** "abre a pasta downloads", "abre a pasta nick site", "abre o explorador".
 - **Som e música:** "quanto está o volume", "aumenta 5", "volume em 30", "tira o som", "próxima música", "pausa a música". A resposta traz o valor lido do Windows.
 - **Agenda:** "coloca dentista na agenda dia 3 às 15h" pergunta e salva no Google Agenda, no navegador em que a sua conta está aberta. O painel avisa 30 e 5 minutos antes e quando aparece um compromisso novo.
@@ -771,7 +784,10 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Cheguei em casa", "modo cinema", "tô saindo de casa" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
 | "Como eu conecto a TV?", "procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
 | "Coloca Naruto temporada 2 episódio 5 no minuto 10 na TV", "coloca o filme Creed 2 na TV" | Vai direto ao ponto pedido. Sem o minuto, começa do início |
-| "Continua Black Clover na TV", "próximo episódio", "pausa a TV", "pesquisa lofi no YouTube da TV" | Assiste pela TV Box: Brasil TV e YouTube |
+| "Em qual episódio eu parei em Black Clover?", "onde eu parei em Creed 2 na TV?" | Diz o episódio e o minuto, e avisa se ele já acabou. Só olha, sem pôr para tocar |
+| "Agora coloca na temporada 2, episódio 16", "coloca no minuto 40" | Continua no título de que você falou. Se já estiver aberto, só muda o ponto |
+| "Aumenta mais", "volta pra Globo" | Logo depois de falar da TV, o pedido é para ela |
+| "Continua Black Clover na TV", "próximo episódio", "próximo vídeo", "pausa a TV", "pesquisa lofi no YouTube da TV" | Assiste pela TV Box: Brasil TV e YouTube |
 | "Abre a Globo", "coloca no SBT na TV", "salva meus canais favoritos" | Troca de canal: primeiro nos seus favoritos, depois na pesquisa |
 | "Volta 15 segundos", "avança um minuto na TV" | Pula no vídeo da TV. No celular, em Ver a tela → TV, há botões de 5 segundos |
 | "Tem mensagem no WhatsApp do meu telefone?", "deixa a tela do celular ligada por 10 minutos" | Lê as notificações, com cartões na conversa, e ajusta o celular, com a sua permissão em Ajustes |
@@ -1006,6 +1022,7 @@ Caso o autocomplete precise ser recarregado na sessão atual sem reiniciar o ter
 | v2.0 | Primeira versão em uso real pela equipe. Onboarding no servidor, suporte a múltiplos usuários, wrapper de shell no Linux, script de bootstrap, validação de token do GitHub, seleção manual de arquivos no commit, edição de título/descrição no `jarvis jira create`, fallback global de configuração do Jira |
 | v2.1 | Relatórios, OCR híbrido e voz local. `jarvis report <issue>` e `--since` (relatório de desenvolvimento), `jarvis transcrever` (OCR local com RapidOCR + fallback Gemini Vision), `jarvis voz` com wake word contínua via Vosk (open source, offline), modo sessão (30s sem repetir a wake word), abertura automática em nova aba/janela do terminal, auto-restart do listener, sincronização automática de commits manuais no histórico, e melhorias internas de robustez (retry Gemini, sanitização, cache local) |
 | v2.2.0 | Expansão de Jira (`list mine`, `list of <nome>`, `resumo`, `export [--out <path>]`, edição multilinha e status desejado no `create`), voz com pause/resume (`--pausar`, `--voltar`, `--status`), TTS neural offline via Piper (`pt_BR-faber-medium`) com fallback SAPI, saudações adaptativas e suíte expandida para 50 suítes / 384 testes |
+| Em andamento | Painel com e-mail, mensagens, projetos e agente de código; aplicativo Android; controle do computador, WhatsApp, agenda e Notion por voz; TV Box pelo computador e pelo celular; voz natural offline; auditoria de projetos por tipo |
 
 ## 📝 Licença
 

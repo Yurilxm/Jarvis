@@ -1,7 +1,8 @@
 import { editDistance, normalize } from '../voice/intentMatcher.js';
 import { listChannels, savedTabs, saveChannels } from './channels.js';
 import { titleRequest } from './title-request.js';
-import { durationOf, knownTitles, saveDuration } from './titles.js';
+import { listTvs } from './store.js';
+import { durationOf, knownTitles, saveDuration, seriesLength } from './titles.js';
 import { episodeRow, has, videoOnly } from './tree.js';
 import { fullscreen } from './ui.js';
 
@@ -43,24 +44,24 @@ class Lost extends Error {}
 /** O título de que se falou por último: "agora coloca na temporada 2, episódio 16". */
 let talked = { at: 0 };
 const TALKED_MS = 3 * 60 * 60 * 1000;
-export const forgetTitle = () => { talked = { at: 0 }; page = { mark: null }; };
-const lastTitle = (now = Date.now()) => (now - talked.at < TALKED_MS ? talked.nome : null);
+export const forgetTitle = () => { talked = { at: 0 }; lastPage = { mark: null }; };
+const lastTitle = (ms = TALKED_MS, now = Date.now()) => (now - talked.at < ms ? talked.nome : null);
 
 /**
  * A página de cada título tem textos de tamanhos próprios (elenco, direção, ano). O desenho
  * interno dá os tamanhos em 0,1 s; ler o nome, com vídeo tocando, leva até 11 s.
  */
-let page = { mark: null };
+let lastPage = { mark: null };
 const pageMark = (nodes) => { const l = nodes.filter((n) => /^(tvTime|mTextTimeType|mTextActor|mTextDirector|mTvGenre)$/.test(n.id)).map((n) => `${n.id}${n.w}x${n.h}`); return l.length > 3 ? l.join() : null; };
 
 /** O que está aberto agora, lido na página que continua atrás do vídeo. @returns {Promise<{ nome: string, temporada: number|null }|null>} */
 async function current(d, { season = false } = {}) {
   if (!/brasiliptv\/.*VodDetailsActivity$/.test(await d.focus())) return null;
   const mark = pageMark(await d.top());
-  if (mark && page.mark === mark && !season) return { nome: page.nome, temporada: null };
+  if (mark && lastPage.mark === mark && !season) return { nome: lastPage.nome, temporada: null };
   const nodes = await d.read();
   const nome = byId(nodes, 'mTextTitle').find((n) => n.y < 120 && !/^\d+( ?- ?\d+)?$/.test(n.texto))?.texto;
-  if (nome && mark) page = { mark, nome };
+  if (nome && mark) lastPage = { mark, nome };
   return nome ? { nome, temporada: seasonOf(nodes) } : null;
 }
 /** Com uma temporada só não há o que escolher: ela aparece como "S1 - E220". */
@@ -303,6 +304,67 @@ async function chooseSeason(d, temporada) {
 }
 
 const clock = (s) => { const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60; return [h && `${h} ${h === 1 ? 'hora' : 'horas'}`, m && `${m} ${m === 1 ? 'minuto' : 'minutos'}`, x && `${x} segundos`].filter(Boolean).join(' e '); };
+/** Quanto dura um episódio dessa série: o que já foi medido, ou o comum em anime. */
+function episodeLength(nome, nodes) {
+  const known = seriesLength(nome);
+  return known ?? (byId(nodes, 'mTvGenre').some((n) => /^anim[ea]/i.test(n.texto)) ? 23 * 60 : null);
+}
+/** O número do episódio com o símbolo de tocando, que cobre o número: conta pelos vizinhos. */
+function markedEpisode(top, nodes) {
+  const mark = top.find((n) => n.id === 'mImgPlaying' && n.visivel && n.w > 0)?.pai;
+  if (!mark) return null;
+  const row = byId(nodes, 'mTextTitle').filter((n) => /^\d+$/.test(n.texto) && Math.abs(n.y - mark.y) < 70).sort((a, b) => a.x - b.x);
+  const near = [...row].sort((a, b) => Math.abs(a.x - mark.x) - Math.abs(b.x - mark.x))[0];
+  if (!near || row.length < 2) return null;
+  const step = Math.min(...row.slice(1).map((n, i) => n.x - row[i].x));
+  return Number(near.texto) + Math.round((mark.x - near.x) / step) || null;
+}
+/**
+ * "Em qual episódio eu parei em Naruto?": episódio pelo histórico, minuto pela pergunta que o
+ * aplicativo faz ao abrir. Sai antes de tocar, para não mudar o ponto da pessoa.
+ */
+async function whereStopped(d, r, guess = async () => []) {
+  // Página aberta e parada não diz o minuto: aí vale o histórico
+  const now = await d.playing() ? await current(d, { season: true }) : null;
+  if (now && (!r.nome || isOpen(r.nome, now.nome))) {
+    talked = { nome: now.nome, at: Date.now() };
+    const numero = markedEpisode(await d.top(), await d.read());
+    return numero ? `${now.nome} está aberto agora, no episódio ${numero}${now.temporada ? ` da temporada ${now.temporada}` : ''}.` : `${now.nome} está aberto agora na TV.`;
+  }
+  const nome = r.nome ?? lastTitle();
+  const seek = async (said) => {
+    let nodes = await openList(d);
+    for (let p = 0; p < 4; p++) {
+      const list = shows(nodes);
+      const same = said ? inOrder(said, list.filter((n) => sameTitle(said, n.texto) && (!r.temporada || n.temporada === r.temporada))) : list;
+      if (same.length || !list.length) return same[0] ?? null;
+      await d.shell('input', 'swipe', '1100', '950', '1100', '250', '700');
+      await d.wait(800);
+      nodes = await d.read();
+    }
+    return null;
+  };
+  let card = await seek(nome);
+  for (const t of card || !nome ? [] : (await guess(nome)).slice(0, 2)) { card = await seek(t); if (card) break; }
+  if (!card) return nome ? `Não achei ${nome} entre os últimos que você assistiu.` : 'Seu histórico do Brasil TV está vazio.';
+  const what = title(card.texto);
+  talked = { nome: what.replace(/, temporada \d+$/, ''), at: Date.now() };
+  if (!card.episodio) return card.visto ? `Em ${what}, você parou em ${clock(card.visto)}.` : `${what} está no seu histórico, mas a TV não diz onde você parou.`;
+  // A pergunta some sozinha em poucos segundos: abre e lê na mesma ida
+  const asked = await d.read([`input tap ${Math.round(card.x + card.w / 2)} ${Math.round(card.y + card.h / 2)}`, 'sleep 1.5']);
+  const at = savedTime(asked);
+  await d.press(KEY.voltar);
+  await d.wait(700);
+  const length = at === null ? null : episodeLength(talked.nome, await d.read());
+  for (let i = 0; i < 2 && /VodDetailsActivity$/.test(await d.focus()); i++) { await d.press(KEY.voltar); await d.wait(700); }
+  const said = `Você parou no episódio ${card.episodio} de ${what}`;
+  if (at === null) return `${said}.`;
+  const spot = `${said}, em ${clock(at) || 'zero segundos'}.`;
+  if (at < 120) return `${spot} Está bem no começo: falta assistir esse.`;
+  if (length && at >= length * 0.9) return `${spot} Já está no fim, então o próximo é o ${card.episodio + 1}.`;
+  return length ? `${spot} Falta terminar esse.` : spot;
+}
+
 /** Título, temporada, episódio e minuto em um pedido só. Filme sem minuto começa do zero. @returns {Promise<string>} */
 async function openTitle(d, r, guess = async () => []) {
   let card = null;
@@ -348,7 +410,7 @@ async function openTitle(d, r, guess = async () => []) {
   const numero = r.episodio ?? (r.temporada ? 1 : null);
   if (numero && !await episode(d, numero)) return series ? `Abri ${nome}, mas não achei o episódio ${numero}.` : `Abri ${nome}. Parece ser um filme: não tem episódios.`;
   if (!await onVideo(d)) return `Abri ${nome}, mas o vídeo não foi para a tela cheia.`;
-  if (card) { const mark = pageMark(await d.top()); if (mark) page = { mark, nome }; }
+  if (card) { const mark = pageMark(await d.top()); if (mark) lastPage = { mark, nome }; }
   const what = [`${r.nome || here ? nome : 'Pronto'}`, r.temporada && `temporada ${r.temporada}`, numero && `episódio ${numero}`].filter(Boolean).join(', ');
   // A pergunta não veio: pode ter continuado de onde parou
   if (!series && !asked && !r.segundos && r.nome && !await seekBar(d, 0)) return `Coloquei ${what}, mas não consegui voltar para o início.`;
@@ -723,13 +785,14 @@ export async function runWatch(r, d, { guess } = {}) {
       if (canal) return `Coloquei em ${canal}.${outros.length ? ` Também tem ${outros.slice(0, 3).join(', ')}.` : ''}`;
       return `Não achei o canal ${r.nome}.${outros.length ? ` Parecidos: ${outros.slice(0, 4).join(', ')}.` : ''}`;
     }
+    if (r.acao === 'onde') return await whereStopped(d, r, guess);
     if (r.acao === 'episodio') {
       let show = null;
       const at = await d.focus();
       const open = /brasiliptv\/.*VodDetailsActivity$/.test(at);
       if (r.passo && !r.nome) {
         const vez = r.passo > 0 ? 'próximo' : 'anterior';
-        if (at.startsWith(`${YT}/`)) { await d.key(r.passo > 0 ? KEY.proximo : KEY.anterior); return `Pedi o vídeo ${vez} ao YouTube.`; }
+        if (at.startsWith(`${YT}/`)) { await d.key(r.passo > 0 ? KEY.proximo : KEY.anterior); return r.passo > 0 ? 'Passei para o próximo vídeo.' : 'Voltei para o vídeo anterior.'; }
         if (open) {
           const done = await besideEpisode(d, r.passo);
           if (done?.numero === null) return r.passo > 0 ? 'Coloquei o próximo episódio.' : 'Voltei para o episódio anterior.';
@@ -740,6 +803,8 @@ export async function runWatch(r, d, { guess } = {}) {
         }
       }
       if (r.passo || r.nome || !open) {
+        // "Então coloca o próximo", logo depois de perguntar onde parou
+        if (!r.nome && !open) r = { ...r, nome: lastTitle(10 * 60 * 1000) ?? undefined };
         show = await fromHistory(d, r.nome);
         if (!show) return r.nome ? `Não achei ${r.nome} no seu histórico.` : 'Seu histórico do Brasil TV está vazio.';
         if (r.passo && !show.episodio) return `Abri ${title(show.texto)}, mas não sei em qual episódio você estava.`;
@@ -764,6 +829,8 @@ export async function runWatch(r, d, { guess } = {}) {
     return `${r.acao === 'continuar' ? 'Não está no seu histórico, então pesquisei. ' : ''}Achei: ${say(list)}. Diga: abre o primeiro na TV.`;
   } catch (err) {
     if (err instanceof Lost) return err.message;
+    // Defeito do Jarvis: não culpa a TV
+    if (err instanceof TypeError || err instanceof ReferenceError) return 'Tive um erro meu ao mexer na TV, e parei. Tente de novo; se repetir, é defeito do Jarvis.';
     return 'A TV Box parou de responder no meio do pedido. Veja se ela está ligada e tente de novo.';
   }
 }
@@ -795,8 +862,25 @@ function favoriteRequest(t) {
   return favoriteChannel(nome) ? { acao: 'canal', nome } : null;
 }
 
+/** "Lá em Naruto, eu parei em qual episódio?" @returns {{ acao: 'onde', nome?: string, temporada?: number }|null} */
+export function whereRequest(said, { near = false, hasTv = listTvs().length > 0 } = {}) {
+  const t = said.replace(/[,.;:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!hasTv || t.split(' ').length > 30 || /\b(projeto|codigo|livro|podcast|celular|computador|jogo|tarefa|netflix|spotify|you ?tube)\b|^(?:nao |continu|retom|coloc|bot|poe|abr\w+ .*de onde)/.test(t)) return null;
+  const mine = /\b(?:parei|parou|paramos|estou|to|tou|tava|estava|fiquei|(?:eu|que) (?:vi|assisti|estive))\b/;
+  const episode = /\b(?:qual|que|quais|quantos?|numero|ultimo) (?:(?:e|foi|era|o|a|do) )*(?:ultimo )?(?:episodio|capitulo)\b/;
+  const place = /\bonde\b|\b(?:qual|que) (?:e )?(?:o )?(?:minuto|parte)\b/;
+  if (!mine.test(t) || !(episode.test(t) || (place.test(t) && (near || TV_WORD.test(t))))) return null;
+  const temporada = Number(t.match(/\b(?:na |da )?temporada (\d+)\b/)?.[1] ?? 0) || undefined;
+  let nome = t.replace(PLACE, ' ').replace(/\b(?:na |da )?temporada \d+\b/g, ' ').replace(/\b(?:e )?(?:em |no |o )?(?:qual|que) (?:e )?(?:o )?minuto\b/g, ' ').replace(new RegExp(episode, 'g'), ' ').replace(place, ' ').replace(new RegExp(`(?:\\bque )?(?:\\beu )?${mine.source}`, 'g'), ' ');
+  nome = nome.replace(/\b(?:(?:e |me |pode |voce |consegue )*(?:verifi\w+|confer\w+|pesquis\w+|procur\w+|busc\w+|descobr\w+|fal(?:a|ar|e)|diz(?:er)?|diga|ve|ver|veja|olh(?:a|ar|e)|sabe|lembra))\b/g, ' ').replace(/\b(?:por favor|(?:pra|para) mim)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  for (let old = ''; old !== nome;) { old = nome; nome = nome.replace(/^(?:ah?|e|ou|la|ai|ali|em|n[oa]s?|d[eoa]s?|o|que|eu|entao|agora|se|serie|anime|filme|desenho|assistindo)(?: |$)/, '').replace(/(?:^| )(?:e|la|ai|em|n[oa]s?|d[eoa]s?|o|a|que|eu|agora|mesmo|assistindo|serie|anime|filme)$/, '').trim(); }
+  return { acao: 'onde', ...(nome && nome.split(' ').length <= 7 ? { nome } : {}), ...(temporada ? { temporada } : {}) };
+}
+
 /** @param {string} t - Frase já normalizada, sem o chamado. @returns {object|null} */
 export function watchRequest(t, { near = false } = {}) {
+  const where = whereRequest(t, { near });
+  if (where) return where;
   const favorite = favoriteRequest(t);
   if (favorite) return favorite;
   if (/^(?:atualiz|salv|guard|grav|l[ei]|quais|mostr|list)\w* .*\bcana(?:l|is) favoritos\b/.test(t) || /^(?:atualiz|salv|guard)\w* .*\bfavoritos .*\btv\b/.test(t)) return { acao: 'salvar-canais' };
@@ -837,7 +921,7 @@ export function watchRequest(t, { near = false } = {}) {
   if (brasil && /^(filme|serie|jogo)$/.test(what)) return { acao: 'aba', aba: `${what}s` };
   if (/^canal /.test(what) || CHANNEL.test(what)) return { acao: 'canal', nome: what.replace(/^canal (?:d[eoa] )?/, '') };
   if (/^(?:episodio |que |de onde )?.*\b(?:eu )?(?:tava|estava|parei|parou)\b/.test(what)) {
-    const nome = what.match(/\bepisodio (?:de|do|da) (.+?) (?:que|de onde)\b/)?.[1] ?? what.match(/^(.+?) (?:que|de onde) (?:eu )?(?:tava|estava|parei)/)?.[1];
+    const nome = what.match(/\bepisodio (?:de|do|da) (.+?) (?:que|de onde)\b/)?.[1] ?? what.match(/\b(?:tava|estava|parou|parei) (?:de|do|da|em|n[oa]) (.+)$/)?.[1] ?? what.match(/^(.+?) (?:que|de onde) (?:eu )?(?:tava|estava|parei)/)?.[1];
     return { acao: 'continuar', retomar: true, ...(nome && !/^(episodio|ultimo|anime|serie|filme)$/.test(nome) ? { nome } : {}) };
   }
   const nome = what.replace(/^(?:assistindo|assistir|ver|vendo|passar) (?:[oa] )?/, '').replace(/^(?:anime|filme|serie|desenho|episodio) (?:d[eoa] )?/, '');

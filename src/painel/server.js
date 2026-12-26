@@ -158,6 +158,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
   const status = () => ({ ...voice.status(), ocupado: hub.busy });
   hub.on('mensagem', (m) => broadcast('mensagem', m));
   hub.on('limpo', () => broadcast('limpar', {}));
+  hub.on('saindo', (e) => broadcast('saindo', e));
   hub.on('emails', (e) => broadcast('emails', e));
   hub.on('ocupado', () => broadcast('status', status()));
   voice.on('status', () => broadcast('status', status()));
@@ -247,7 +248,7 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         res.writeHead(302, { ...HEADERS, Location: '/' });
         return res.end();
       }
-      if (url.pathname === '/api/tela' && phone && tv && url.searchParams.get('de') === 'tv') {
+      if (url.pathname === '/api/tela' && tv && url.searchParams.get('de') === 'tv') {
         let image;
         try { image = await tv.ver(); } catch (err) { throw new HttpError(409, err.message); }
         res.writeHead(200, { ...HEADERS, 'Content-Type': image.subarray(0, 4).toString() === '<svg' ? 'image/svg+xml' : 'image/png' });
@@ -358,8 +359,8 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
       }
       // Toque da pessoa na imagem da tela: vale como o mouse dela, por isso só do celular pareado
       if (url.pathname === '/api/toque' && (tap || tv)) {
-        if (!phone) throw new HttpError(403, 'Só o celular usa isso.');
-        const onTv = body.de === 'tv';
+        const onTv = body.de === 'tv'; // a TV também se controla pelo painel do computador
+        if (!phone && !onTv) throw new HttpError(403, 'Só o celular usa isso.');
         if (!(onTv ? tv : tap)) throw new HttpError(404, 'Não encontrado.');
         let ok;
         try { ok = await (onTv ? tv.tocar(body) : tap(body)); } catch (err) {

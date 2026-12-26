@@ -17,7 +17,7 @@ const SPOKEN_ANSWER_MS = 3 * 60 * 1000;
  * Conversa do painel. O que é digitado passa pelo mesmo handleText da voz:
  * mesmas frases, mesma IA e mesmas confirmações. Só existe na memória.
  *
- * Eventos: "mensagem" (nova ou atualizada), "ocupado" (boolean) e "emails" (saíram da entrada).
+ * Eventos: "mensagem" (nova ou atualizada), "ocupado" (boolean), "saindo" (e-mails a caminho da lixeira) e "emails" (saíram da entrada).
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
@@ -34,6 +34,8 @@ export class PanelHub extends EventEmitter {
     this.nextId = 1;
     this.busy = false;
     this.pending = null;
+    this.leaving = new Set(); // e-mails confirmados que ainda estão saindo
+    this.mailQueue = Promise.resolve();
   }
 
   /** @param {'voce'|'jarvis'|'saida'|'leitura'} de */
@@ -102,6 +104,7 @@ export class PanelHub extends EventEmitter {
     this._forget();
     if (!heard) this.add('voce', said); // pela voz, a escuta já mostrou
     if (accepted && start) start();
+    else if (accepted && /^(lixeira|mover)$/.test(match.run?.tipo)) this._moveMail(match);
     else if (accepted) this._run('', match);
     else if (!heard) this.add('jarvis', 'Tudo bem, não fiz nada.');
     return true;
@@ -190,6 +193,23 @@ export class PanelHub extends EventEmitter {
     this.pending = null;
   }
 
+  /** Mover e-mail leva alguns segundos no Thunderbird: fica em segundo plano, um por vez, e a conversa segue livre. */
+  _moveMail(match) {
+    const uids = match.run.uids ?? [];
+    uids.forEach((u) => this.leaving.add(u));
+    this.emit('saindo', { uids });
+    this.mailQueue = this.mailQueue.then(async () => {
+      try {
+        const result = await this.handle('', { execute: true, hasTerminal: false, cwd: this.enterProject(), confirmed: match, speak: async (t) => { this.add('jarvis', t); } });
+        if (result.emails) this.emit('emails', result.emails);
+      } catch {
+        this.add('jarvis', 'Aconteceu um erro ao mover os e-mails.');
+      }
+      uids.forEach((u) => this.leaving.delete(u));
+      this.emit('saindo', { uids, fim: true });
+    });
+  }
+
   async _run(text, confirmed, { fromPhone = false, waiting = null, mailRequest } = {}) {
     this.busy = true;
     this.emit('ocupado', true);
@@ -200,6 +220,7 @@ export class PanelHub extends EventEmitter {
         hasTerminal: false, // o que pede digitação abre uma janela
         cwd: this.enterProject(),
         ...(this.screen.show ? this.screen : {}),
+        mail: { fila: true, saindo: this.leaving },
         speak: async (t) => { spoke = true; this.add('jarvis', t); },
         onOutput: (command, lines) => this.addOutput(command, lines),
         onCards: (itens) => this.addNotifications(itens),

@@ -352,3 +352,6 @@ form .erro:not(:empty) { margin-top: 6px; }
 .ajustes li > div { flex: 1; min-width: 0; }
 .ajustes span { display: block; color: var(--suave); font-size: 14px; }
 .ajustes [aria-pressed="true"] { border-color: var(--sinal); color: var(--sinal); }
+
+/* Com o botão da TV, a data por extenso só cabe em tela larga */
+@media (max-width: 1750px) { #data { display: none; } }

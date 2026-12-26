@@ -22,7 +22,7 @@ export async function emailCard({ load = () => readUnread(findInbox()), rules = 
   const gone = moved();
   const messages = gone.size ? all.filter((m) => !gone.has(bareId(m.messageId))) : all;
   const { items, counts } = classifyAll(messages, rules());
-  const list = (category) => groupRepeated(items.filter((m) => m.category === category)).slice(0, SHOWN).map((m) => ({
+  const list = (category) => groupRepeated(items.filter((m) => m.category === category), { members: true }).slice(0, SHOWN).map((m) => ({
     id: m.uid,
     de: safeText(m.fromName || m.from, 40),
     assunto: safeText(m.subject, 120) || '(sem assunto)',
@@ -30,6 +30,8 @@ export async function emailCard({ load = () => readUnread(findInbox()), rules = 
     marca: brandOf(m),
     suspeito: Boolean(m.authFailed),
     iguais: m.repeated,
+    // Quantos saem ao marcar esta linha: a mesma conta da pergunta, em voice/mail.js
+    saem: category === 'importante' ? 1 : m.members.filter((x) => x.messageId && !x.starred).length,
     estrela: Boolean(m.starred),
     data: m.date?.getTime() ?? null,
   }));

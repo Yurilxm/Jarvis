@@ -107,6 +107,15 @@ Em **Ajustes**, no aplicativo:
 
 Com o Tailscale ligado nos dois e o painel aberto, rode `jarvis celular enviar` no computador. Ele mostra um endereço que termina em `/aplicativo`: abra no Chrome do celular, baixe e toque em Instalar.
 
+## O que funciona em cada lugar
+
+| | Computador | Celular, com o computador ligado | Celular, com o computador desligado |
+|---|---|---|---|
+| Pedidos por voz ou escritos | Sim | Os mesmos | Só os da TV |
+| E-mail, projetos, agenda, mensagens | Sim | Sim, no mesmo painel | Não: ficam no computador |
+| Ver e controlar a TV Box | Sim, em **Ver a TV** | Sim, em **Ver a tela** → **TV** | Sim |
+| Título ouvido errado, corrigido pela IA | Sim | Sim | Não |
+
 ## Ver a TV pelo celular
 
 Em **Ver a tela**, toque em **TV**. Funciona com TV Box Android que aceite depuração pela rede:

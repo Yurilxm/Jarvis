@@ -73,7 +73,6 @@
   let noCelular = false;
 
   function mostrarEstado({ voz, ocupado, problema }) {
-    acompanharExclusao(ocupado);
     const parado = voz === 'desligado' || voz === 'aguardando' || voz === 'pausado';
     const [classe, titulo, dica] = ESTADOS[ocupado && parado ? 'processando' : voz] ?? ESTADOS.erro;
     vozLigada = voz !== 'desligado';
@@ -300,6 +299,7 @@
     else abrirProjeto(nome);
   });
   // Entrou, saiu ou foi lido algum e-mail: o servidor já desconta os que acabaram de sair
+  eventos.addEventListener('saindo', (e) => { const { uids, fim } = JSON.parse(e.data); acompanharExclusao(uids, fim); });
   eventos.addEventListener('emails', (e) => {
     recarregar?.('email', true);
     if (JSON.parse(e.data).hoje) recarregar?.('hoje');
@@ -338,7 +338,7 @@
     $('microfone').classList.add('contorno');
     $('encerrar').hidden = true;
     $('esconder').hidden = true;
-    $('tela').hidden = false;
+    $('tela').textContent = 'Ver a tela';
     $('falar').hidden = false;
     if (window.JarvisApp?.abriuParaFalar?.()) $('falar').click();
   }
@@ -698,7 +698,10 @@
       ...[['Ep. anterior', -1], ['Próximo ep.', 1]].map(([rotulo, episodio]) => botao(rotulo, () => { contar('Trocando de episódio…'); return pedir('/api/toque', { de: 'tv', episodio }).then((r) => contar(r.fala), (err) => contar(err.message)); })));
     const barra = el('div', { classe: 'controles' }, falar, cheia, teclado, mouse, ampliar, arrastar);
     abrirGaveta('Tela do computador', telas, aviso, moldura, escrever, respostas, barra, teclas, teclasTv);
-    trocar('pc');
+    // No computador só interessa a TV: a tela dele já está na frente da pessoa
+    telas.hidden = !noCelular;
+    falar.hidden = !noCelular;
+    trocar(noCelular ? 'pc' : 'tv');
     aoVivo = { mostrar: (m) => respostas.replaceChildren(montar(m)), botao: falar };
     const atualizar = async () => {
       if (!imagem.isConnected || !gaveta.open) { if (aoVivo?.botao === falar) aoVivo = null; URL.revokeObjectURL(imagem.src); return; }
@@ -898,17 +901,11 @@
   let caixaEmail = null; // a última resposta do servidor
   const marcados = new Set(); // e-mails marcados para excluir juntos
   const saindo = new Set(); // já confirmados: somem da lista na hora
-  let excluindo = false;
 
-  /** Terminou de excluir: vale a lista nova. O que não saiu volta a aparecer. */
-  async function acompanharExclusao(ocupado) {
-    if (!saindo.size) return;
-    if (ocupado) { excluindo = true; return; }
-    if (!excluindo) return;
-    excluindo = false;
-    const feitos = [...saindo];
-    await recarregar?.('email', true);
-    feitos.forEach((id) => saindo.delete(id));
+  /** Confirmados somem na hora. No fim vale a lista nova: o que não saiu volta a aparecer. */
+  async function acompanharExclusao(uids, fim) {
+    if (fim) await recarregar?.('email', true);
+    uids.forEach((id) => { if (fim) saindo.delete(id); else { saindo.add(id); marcados.delete(id); } });
     desenharEmails();
   }
 
@@ -938,7 +935,7 @@
   }
 
   /** A pergunta fica no meio da tela: na conversa, quem está olhando os e-mails não a vê. */
-  function perguntarAqui(li, aoConfirmar) {
+  function perguntarAqui(li) {
     perguntaAberta?.fechar();
     const id = [...itens].find(([, no]) => no === li)?.[0];
     const [sim, nao] = li.querySelectorAll('.resposta button');
@@ -946,14 +943,14 @@
     const fechar = () => { janela.remove(); if (perguntaAberta?.janela === janela) perguntaAberta = null; };
     const usar = (botao) => () => { fechar(); botao.click(); };
     const cancelar = el('button', { type: 'button', classe: 'contorno', texto: nao.textContent, onclick: usar(nao) });
-    janela.append(el('p', { texto: li.querySelector('p').textContent }), el('div', { classe: 'resposta' }, el('button', { type: 'button', texto: sim.textContent, onclick: () => { usar(sim)(); aoConfirmar(); } }), cancelar));
+    janela.append(el('p', { texto: li.querySelector('p').textContent }), el('div', { classe: 'resposta' }, el('button', { type: 'button', texto: sim.textContent, onclick: usar(sim) }), cancelar));
     janela.onclose = fechar; // tecla Esc: fica só a pergunta da conversa
     document.body.append(janela);
     perguntaAberta = { id, janela, fechar };
     janela.showModal();
   }
 
-  async function excluirEmail(corpo, ids = corpo.ids ?? [corpo.id]) {
+  async function excluirEmail(corpo) {
     $('erro').textContent = '';
     const espera = Date.now() + 20000;
     try {
@@ -968,14 +965,14 @@
     const limite = Date.now() + 5000;
     const procurar = () => {
       const sim = lista.querySelector('li:last-child .resposta button');
-      if (sim) perguntarAqui(sim.closest('li'), () => { ids.forEach((id) => { saindo.add(id); marcados.delete(id); }); desenharEmails(); }); else if (Date.now() < limite) setTimeout(procurar, 150);
+      if (sim) perguntarAqui(sim.closest('li')); else if (Date.now() < limite) setTimeout(procurar, 150);
     };
     setTimeout(procurar, 150);
   }
   const lixeirinha = () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5' }));
 
   const itemEmail = (m) => el('li', { classe: 'item clicavel com-lixeira' },
-    m.estrela ? el('span', { classe: 'marcar' }) : el('label', { classe: 'marcar', title: 'Marcar' }, el('input', { type: 'checkbox', checked: marcados.has(m.id), ariaLabel: `Marcar e-mail de ${m.de}: ${m.assunto}`, onchange: (e) => { if (e.target.checked) marcados.add(m.id); else marcados.delete(m.id); atualizarMarcados(); } })),
+    m.estrela ? el('span', { classe: 'marcar' }) : el('label', { classe: 'marcar', title: 'Marcar' }, el('input', { type: 'checkbox', checked: marcados.has(m.id), value: String(m.saem ?? 1), ariaLabel: `Marcar e-mail de ${m.de}: ${m.assunto}`, onchange: (e) => { if (e.target.checked) marcados.add(m.id); else marcados.delete(m.id); atualizarMarcados(); } })),
     el('button', { type: 'button', classe: 'email', onclick: () => abrirEmail(m.id) },
     icone(m.marca, m.de),
     el('span', { classe: 'remetente' }, el('b', { texto: m.de }), el('time', { texto: m.data ? dia.format(m.data) : 'sem data' })),
@@ -993,7 +990,9 @@
     const n = caixas.filter((c) => c.checked).length;
     const todos = barra.querySelector('input');
     if (todos) { todos.checked = n > 0 && n === caixas.length; todos.indeterminate = n > 0 && n < caixas.length; }
-    barra.querySelector('span').textContent = n ? `${numero.format(n)} ${n === 1 ? 'marcado' : 'marcados'}` : todos ? 'Marcar todos da lista' : 'Marque os que quer excluir';
+    // Conta e-mails, não linhas: os iguais ficam em uma linha só e saem juntos, como diz a pergunta
+    const emails = (l) => { const s = l.reduce((x, c) => x + Number(c.value), 0); return `${numero.format(s)} ${s === 1 ? 'e-mail' : 'e-mails'}`; };
+    barra.querySelector('span').textContent = n ? `${emails(caixas.filter((c) => c.checked))} ${n === 1 && caixas.find((c) => c.checked).value === '1' ? 'marcado' : 'marcados'}` : todos ? `Marcar todos da lista (${emails(caixas)})` : 'Marque os que quer excluir. Entre os iguais, sai um por vez.';
     barra.querySelector('button').hidden = !n;
   }
   // Importantes, só um por um
@@ -1017,7 +1016,7 @@
     return [
       el('p', { classe: 'nota', texto: quantos }),
       ...(filtro === 'lixo' && d.excluiveis ? [
-        el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => excluirEmail({ grupo: 'lixo' }, todos.filter((m) => !m.estrela).map((m) => m.id)) }, lixeirinha(), d.excluiveis === 1 ? 'Excluir o único que pode sair' : `Excluir todos os ${numero.format(d.excluiveis)}`),
+        el('button', { type: 'button', classe: 'contorno excluir-todos', onclick: () => excluirEmail({ grupo: 'lixo' }) }, lixeirinha(), d.excluiveis === 1 ? 'Excluir o único que pode sair' : `Excluir todos os ${numero.format(d.excluiveis)}`),
         el('p', { classe: 'nota', texto: `${mostrados < existem ? 'Vale também para os que não aparecem na lista. ' : ''}Eles vão para a lixeira do Yahoo, e eu pergunto antes.${ficam ? ` Com estrela ou acima do limite por vez: ${numero.format(ficam)} ${ficam === 1 ? 'fica' : 'ficam'}.` : ''}` }),
       ] : []),
       ...(visiveis.some((m) => !m.estrela) ? [barraMarcados()] : []),

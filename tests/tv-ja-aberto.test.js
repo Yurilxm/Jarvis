@@ -59,6 +59,17 @@ describe('antes de abrir, vê o que já está na TV', () => {
     expect(s.x).toBeCloseTo(180 + 24 + (1500 - 48) * 0.5, 0);
     expect(d.read).toHaveBeenCalledTimes(1);
   });
+  test('aberto pelo histórico: toca e guarda como reconhecer a página', async () => {
+    const { s, d } = open('Creed II');
+    let at = 'MyRecordActivity';
+    const lista = [node('mRbHistory', 'Histórico', 0, 200), node('tvUpdateNum', 'Assistiu até o 00:20:18', 439, 446), node('tvVideoName', 'Creed II', 441, 549)];
+    const { top, tap, read } = d;
+    Object.assign(d, { focus: async () => BR + at, read: async () => (at === 'VodDetailsActivity' ? read() : lista), tap: async (n) => { if (n.id === 'mImgRecords') at = 'MyRecordActivity'; else if (n.id === 'tvVideoName') at = 'VodDetailsActivity'; else await tap(n); },
+      key: async () => { at = 'HomeActivity'; }, top: async () => (at === 'VodDetailsActivity' ? await top() : at === 'HomeActivity' ? [node('mImgRecords', '', 1291, 40, 65, 65)] : lista).map((n) => ({ visivel: true, pai: null, filhos: [], ...n })) });
+    saveDuration('Creed II', 7800);
+    expect(await runWatch({ acao: 'titulo', nome: 'creed 2', filme: true, segundos: 1800 }, d)).toBe('Coloquei Creed II, em 30 minutos.');
+    expect(s.pulos).toBeGreaterThan(0);
+  });
   test('já está passando: só diz isso', async () => expect(await runWatch({ acao: 'continuar', nome: 'a cabana' }, open().d)).toMatch(/já está na TV/));
   test('"Creed" não é o "Creed II" aberto', async () => expect(await runWatch({ acao: 'titulo', nome: 'creed', segundos: 60 }, open('Creed II').d)).not.toMatch(/Creed II, em/));
   test('na Globo, pedir a Globo não abre a lateral', async () => {
@@ -69,6 +80,34 @@ describe('antes de abrir, vê o que já está na TV', () => {
     expect(await runWatch({ acao: 'canal', nome: 'globo' }, { focus: async () => `${BR}HomeActivity`, wait: async () => {}, top: async () => live, read, tap })).toBe('Já está em GLOBO RJ HD.');
     expect(tap).not.toHaveBeenCalled();
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('em qual episódio eu parei', () => {
+  test.each([
+    ['Verifica na televisão, pesquisa lá Blackover e fala qual é o episódio que eu tô.', { nome: 'blackover' }], ['ah, lá em Black Clover eu parei em qual episódio e em qual minuto?', { nome: 'black clover' }],
+    ['em qual episódio eu parei em Os Originais?', { nome: 'os originais' }], ['em que episódio eu tava em sobrenatural temporada 3?', { nome: 'sobrenatural', temporada: 3 }], ['onde eu parei em Creed 2 na TV?', { nome: 'creed 2' }],
+  ])('%s', (f, quer) => expect(tvRequest(f)?.pedido).toEqual({ acao: 'onde', ...quer }));
+  test.each(['onde eu parei no projeto?', 'em qual tarefa eu parei?', 'onde eu estou?'])('%s não é da TV', (f) => expect(tvRequest(f)?.pedido?.acao).not.toBe('onde'));
+  test('"continua de onde parei" ainda põe para tocar', () => expect(tvRequest('coloca no episódio que eu parei de Naruto na TV').pedido).toMatchObject({ acao: 'continuar', nome: 'naruto' }));
+
+  /** Histórico com um anime; abrir faz a pergunta "Continuar", com o minuto. */
+  const box = (minuto) => {
+    const s = { at: 'MyRecordActivity', feito: [] };
+    const lista = [node('mRbHistory', 'Histórico', 0, 200), node('tvUpdateNum', 'Assistiu até o episódio 36', 439, 446), node('tvVideoName', 'Black Clover Temp.1', 441, 549)];
+    const inicio = [node('mImgRecords', '', 1291, 40, 65, 65)];
+    const d = {
+      focus: async () => BR + s.at, wait: async () => {}, playing: async () => false, shell: async () => '',
+      top: async () => (s.at === 'HomeActivity' ? inicio : lista).map((n) => ({ ...n, visivel: true, pai: null, filhos: [] })),
+      read: async (before = []) => { if (/input tap/.test(before[0])) { s.at = 'VodDetailsActivity'; s.pergunta = true; return [node('mTvPlayPositon', `Começar a partir de : ${minuto}`)]; } return s.at === 'VodDetailsActivity' ? [node('mTvGenre', 'Anime')] : lista; },
+      tap: async (n) => { s.feito.push(n.id); if (n.id === 'mImgRecords') s.at = 'MyRecordActivity'; }, press: async (c) => { s.feito.push(c); if (s.pergunta) { s.pergunta = false; return; } if (s.at !== 'HomeActivity') s.at = s.at === 'VodDetailsActivity' ? 'MyRecordActivity' : 'HomeActivity'; }, key: async (c) => d.press(c),
+    };
+    return { s, d };
+  };
+  test.each([['00:00:36', /episódio 36 de Black Clover.*36 segundos.*falta assistir esse/], ['00:22:39', /22 minutos.*próximo é o 37/], ['00:10:00', /10 minutos.*Falta terminar/]])('parado em %s', async (minuto, fala) => {
+    const { s, d } = box(minuto);
+    expect(await runWatch({ acao: 'onde', nome: 'blackover' }, d)).toMatch(fala);
+    expect(s.feito).not.toContain('mBtnContinue'); // só olha: não põe para tocar
   });
 });
 

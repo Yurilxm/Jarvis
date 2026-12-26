@@ -18,12 +18,14 @@ function openPage({ storage, fetch }) {
   }
   const ids = new Map();
   const document = { getElementById: (id) => { if (!ids.has(id)) ids.set(id, new Node('div')); return ids.get(id); }, createElement: (t) => new Node(t), createElementNS: (_, t) => new Node(t), body: new Node('body'), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], hidden: false };
-  class EventSource extends EventTarget {}
+  const sources = [];
+  class EventSource extends EventTarget { constructor() { super(); sources.push(this); } }
   const timers = [];
   const window = { get localStorage() { return storage; }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
   const context = vm.createContext({ window, document, EventSource, fetch, console, Intl, Date, MARCAS: {}, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, navigator: {}, location: { reload() {} }, setTimeout: (f, ms) => timers.push([f, ms]), clearTimeout() {}, setInterval() {}, clearInterval() {}, AbortSignal, requestAnimationFrame() {}, get localStorage() { return storage; } });
   vm.runInContext(fs.readFileSync(new URL('../src/painel/web/app.js', import.meta.url), 'utf-8'), context);
-  return { $: document.getElementById, timers };
+  const inicio = ({ celular }) => sources.forEach((s) => s.dispatchEvent(Object.assign(new Event('inicio'), { data: JSON.stringify({ mensagens: [], status: { voz: 'desligado', ocupado: false }, info: { projeto: 'x', ...(celular ? { celular } : {}) } }) })));
+  return { $: document.getElementById, timers, inicio };
 }
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
@@ -32,7 +34,8 @@ describe('"Ver a tela" no aplicativo', () => {
   test.each([['sem armazenamento, como no WebView', null], ['com armazenamento bloqueado', broken]])('abre %s', async (_, storage) => {
     const asked = [];
     const fetch = jest.fn(async (url, o) => { asked.push([url, o?.body && JSON.parse(o.body)]); return { ok: true, json: async () => ({}), blob: async () => ({}) }; });
-    const { $ } = openPage({ storage, fetch });
+    const { $, inicio } = openPage({ storage, fetch });
+    inicio({ celular: 'Teste' });
     $('tela').click();
     await settle();
     expect($('gaveta').open).toBe(true);
@@ -40,10 +43,22 @@ describe('"Ver a tela" no aplicativo', () => {
     expect(asked.some(([u]) => u.startsWith('/api/tela'))).toBe(true);
     expect(() => $('gaveta-corpo').find('Usar como mouse').click()).not.toThrow();
   });
+  test('no computador, o mesmo botão mostra e controla a TV', async () => {
+    const asked = [];
+    const { $ } = openPage({ storage: null, fetch: async (url, o) => { asked.push([url, o?.body && JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({}), blob: async () => ({}) }; } });
+    $('tela').click();
+    await settle();
+    expect($('gaveta-titulo').textContent).toBe('Tela da TV');
+    expect(asked.some(([u]) => u === '/api/tela?de=tv')).toBe(true);
+    expect(asked.some(([u]) => u === '/api/tela?')).toBe(false);
+    $('gaveta-corpo').find('Pausar').click();
+    expect(asked.at(-1)).toEqual(['/api/toque', { tecla: 'pausar', de: 'tv' }]);
+  });
   test('a segunda tela pede a imagem e manda os toques para a TV', async () => {
     const asked = [];
     const fetch = async (url, o) => { asked.push([url, o?.body && JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({}), blob: async () => ({}) }; };
-    const { $, timers } = openPage({ storage: null, fetch });
+    const { $, timers, inicio } = openPage({ storage: null, fetch });
+    inicio({ celular: 'Teste' });
     $('tela').click();
     await settle();
     $('gaveta-corpo').find('TV').click();

@@ -10,6 +10,8 @@ const read = () => { try { const l = JSON.parse(fs.readFileSync(file(), 'utf-8')
 /** @returns {number|null} em segundos */
 export const durationOf = (key) => { const n = key ? read()[key] : null; return Number.isFinite(n) && n > 60 ? n : null; };
 export const knownTitles = () => Object.keys(read()).map((k) => k.split('|')[0]);
+/** Quanto dura um episódio dessa série, pelo que já foi medido. */
+export const seriesLength = (nome) => Object.entries(read()).findLast(([k, n]) => k.startsWith(`${nome}|`) && Number.isFinite(n))?.[1] ?? null;
 export function saveDuration(key, segundos) {
   if (!key || !(segundos > 60 && segundos < 6 * 3600)) return;
   const { [key]: _old, ...rest } = read();

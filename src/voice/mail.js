@@ -1,6 +1,6 @@
 import { classifyAll, groupRepeated } from '../email/classify.js';
 import { ensureContact, installedState } from '../email/extension-status.js';
-import { approveMove, approveTrash, approveUndo, lastUndoable, listOrders, MAX_ORDER, pendingOrder, pickCandidates, quarantined, readOrder } from '../email/quarantine.js';
+import { approveMove, approveTrash, approveUndo, bareId, justMoved, lastUndoable, listOrders, MAX_ORDER, pendingOrder, pickCandidates, quarantined, readOrder } from '../email/quarantine.js';
 import { safeText } from '../email/report.js';
 import { searchMail } from '../email/requests.js';
 import { loadRules } from '../email/rules.js';
@@ -50,7 +50,9 @@ const label = (m) => {
 function loadMail() {
   const { messages, indexError } = readUnread(findInbox());
   if (indexError) throw new Error('O Thunderbird está gravando os e-mails agora. Tente de novo em instantes.');
-  return classifyAll(messages, loadRules()).items;
+  // O Thunderbird demora a anotar os que acabaram de sair: não contam de novo
+  const gone = justMoved();
+  return classifyAll(gone.size ? messages.filter((m) => !gone.has(bareId(m.messageId))) : messages, loadRules()).items;
 }
 
 const DEFAULTS = {
@@ -106,7 +108,7 @@ export async function mailAction(request, { speak, show, focus, onOutput, projec
   if (['quarentena', 'lixeira', 'desfazer'].includes(acao)) {
     const lack = missing(d);
     if (lack) return say(lack);
-    if (pendingOrder()) return say('Ainda há um pedido de e-mail em andamento. Espere um instante e peça de novo.');
+    if (pendingOrder() && !(d.fila && acao !== 'desfazer')) return say('Ainda há um pedido de e-mail em andamento. Espere um instante e peça de novo.');
   }
 
   if (acao === 'desfazer') {
@@ -123,7 +125,7 @@ export async function mailAction(request, { speak, show, focus, onOutput, projec
     return ask(`Mando ${ids.length === 1 ? 'o e-mail' : `os ${n(ids.length)}`} da quarentena para a lixeira? ${TRASH_NOTE}`, 'Exclui os e-mails da quarentena', { tipo: 'lixeira', ids, de: 'quarentena' });
   }
 
-  const items = d.load();
+  const items = d.load().filter((m) => !d.saindo?.has(m.uid));
 
   // Pelo painel: a lixeirinha de um e-mail ou o "Excluir todos" do filtro lixo
   if (acao === 'lixeira' && (request.recentes || (request.grupo === 'lixo' && request.limite))) {
@@ -287,6 +289,8 @@ export async function runApprovedMail(run, { speak, openWindow, mail = {} }) {
   const fail = async (text) => { await speak(text); return { action: 'error' }; };
   const contact = await d.contact({ waitMs: 90 * 1000 });
   if (contact !== 'conectada') return fail(contact === 'nao-abriu' ? 'Não achei o Thunderbird neste computador. Nada foi movido.' : 'O Thunderbird não respondeu. Nada foi movido. Tente de novo em um minuto.');
+  // Outra exclusão em andamento: espera a vez
+  for (const end = Date.now() + 60 * 1000; pendingOrder() && Date.now() < end;) await new Promise((r) => setTimeout(r, 100));
   let order;
   try {
     order = run.tipo === 'desfazer' ? approveUndo(run.id) : run.tipo === 'lixeira' ? approveTrash(run.ids, run) : approveMove(run.ids.map((messageId) => ({ messageId })), { escolhido: run.escolhido });
