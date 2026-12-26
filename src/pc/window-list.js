@@ -68,9 +68,25 @@ export const FILL_CODE = `
   [DllImport("user32.dll", EntryPoint="GetClassNameW", CharSet=CharSet.Unicode)] static extern int FClass(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll", EntryPoint="ShowWindowAsync")] static extern bool FShow(IntPtr h, int c);
   [DllImport("user32.dll", EntryPoint="IsZoomed")] static extern bool FZoom(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="GetDC")] static extern IntPtr FDc(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="ReleaseDC")] static extern int FFree(IntPtr h, IntPtr d);
+  [DllImport("gdi32.dll", EntryPoint="GetPixel")] static extern uint FPixel(IntPtr d, int x, int y);
+  [DllImport("user32.dll", EntryPoint="GetForegroundWindow")] static extern IntPtr FNow();
+  /** O lado direito está todo preto puro: a página ficou desenhada no tamanho antigo. Só vale com a janela na frente. */
+  public static bool Metade(IntPtr h) {
+    var c = new System.Text.StringBuilder(80); FClass(h, c, 80); if (c.ToString() != "WinUIDesktopWin32WindowClass" || FNow() != h) return false;
+    var r = new int[4]; FRect(h, r); int w = r[2] - r[0], g = r[3] - r[1]; var d = FDc(IntPtr.Zero); bool dark = true;
+    for (int i = 0; i < 6 && dark; i++) for (int j = 0; j < 8 && dark; j++) dark = FPixel(d, r[0] + (int)(w * (0.62 + i * 0.065)), r[1] + (int)(g * (0.12 + j * 0.1))) == 0;
+    FFree(IntPtr.Zero, d); return dark;
+  }
   public static void Inteira(IntPtr h) {
     if (!FZoom(h)) { FShow(h, 3); for (int k = 0; k < 20 && !FZoom(h); k++) System.Threading.Thread.Sleep(50); }
     var c = new System.Text.StringBuilder(80); FClass(h, c, 80); if (c.ToString() != "WinUIDesktopWin32WindowClass" || !FZoom(h)) return;
     System.Threading.Thread.Sleep(250); var r = new int[4]; FRect(h, r); int w = r[2] - r[0], g = r[3] - r[1];
-    FPos(h, IntPtr.Zero, 0, 0, w - 4, g, 0x16); System.Threading.Thread.Sleep(200); FPos(h, IntPtr.Zero, 0, 0, w, g, 0x16);
+    for (int n = 0; n < 5; n++) {
+      // Página que ainda estava acordando perde o aviso do tamanho novo: diminui e aumenta de verdade, com mais tempo a cada vez
+      if (n > 0) { FShow(h, 9); System.Threading.Thread.Sleep(200 + 150 * n); FShow(h, 3); System.Threading.Thread.Sleep(200 + 150 * n); }
+      FPos(h, IntPtr.Zero, 0, 0, w - 4, g, 0x16); System.Threading.Thread.Sleep(200); FPos(h, IntPtr.Zero, 0, 0, w, g, 0x16); System.Threading.Thread.Sleep(200);
+      if (!Metade(h)) return; System.Threading.Thread.Sleep(300); if (!Metade(h)) return;
+    }
   }`;

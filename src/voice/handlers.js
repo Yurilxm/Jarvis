@@ -22,12 +22,14 @@ import { extensionRequest, mailRequest } from "../email/requests.js";
 import { pcRequest } from "../pc/requests.js";
 import { reminderRequest } from "../pc/reminders.js";
 import { pcAction } from "./pc.js";
+import { notesRequest } from "../pc/notes.js";
+import { leavingRequest } from "../pc/leaving.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
 import { calendarCorrection } from '../pc/calendar.js';
 import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
-import { routineRequest, routineSteps } from "./routines.js";
-import { isKnown, localAction, localRequest, opensPanel, splitSteps } from "./local.js";
+import { routineEnd, routineRequest, routineSteps, routineTitle } from "./routines.js";
+import { isKnown, localAction, localRequest, closesPanel, notePanel, opensPanel, wantsInFront, splitSteps } from "./local.js";
 import { settle } from "./self-correct.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
@@ -600,13 +602,17 @@ const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entra
  * @returns {Promise<HandleResult>}
  */
 /** Um pedido por vez. Se um deles pergunta algo, os seguintes esperam o "sim". */
+/** Oito passos, oito "Abri tal coisa" seria comprido demais: só fala o que deu errado ou o que foi perguntado. */
+const ASKS_INFO = /^(?:quais|qual|quant|o que|que horas|me fal|fala|diz|le |lê )/i;
+const quietFor = (step, speak) => (t, o) => (ASKS_INFO.test(step) || /(?<!\p{L})não(?!\p{L})/iu.test(t) ? speak(t, o) : Promise.resolve(true));
+
 async function runSteps(steps, opts) {
   const { confirmed: _c, ...rest } = opts;
   let result = { action: "none" };
   for (const [i, step] of steps.entries()) {
     if (opts.signal?.aborted) return { action: "cancelled" };
-    result = await handleText(step, { ...rest, single: true });
-    if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI } };
+    result = await handleText(step, { ...rest, single: true, ...(opts.brief ? { speak: quietFor(step, opts.speak || speakAndWait) } : {}) });
+    if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI, ...(opts.brief ? { curto: true } : {}) } };
     if (result.action !== "done") {
       if (result.action === "unknown" || result.action === "none") await (opts.speak || speakAndWait)(`Parei nesta parte: ${step}.`);
       return result.action === "cancelled" ? result : { ...result, action: "error" };
@@ -637,9 +643,9 @@ async function route(text, opts) {
   if (!opts.confirmed && !opts.pending && !opts.mailRequest && !dictating()) text = settle(text);
   if (opts.mailRequest) return executeIntent({ intent: "email-lixeira", argv: ["__mail__", "lixeira"], request: opts.mailRequest, description: "Pedido sobre e-mail" }, opts);
   if (opts.confirmed) {
-    const { depois, daIA, ...accepted } = opts.confirmed;
+    const { depois, daIA, curto, ...accepted } = opts.confirmed;
     const result = await executeIntent(accepted, { ...opts, confirmed: accepted });
-    return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA }) : result;
+    return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA, brief: curto }) : result;
   }
   // "É Fellipe com dois L": corrige a pergunta em aberto em vez de virar outro assunto
   const event = opts.pending?.local?.tipo === "agenda" ? calendarCorrection(text, opts.pending.local.pedido) : null;
@@ -652,7 +658,7 @@ async function route(text, opts) {
   if (!opts.single && !opts.fromAI && !dictating()) {
     const again = movedToPhone(text, opts.pending) ?? retryOf(text);
     if (again) return { ...(await route(again, { ...opts, pending: undefined, single: true })), refeito: again };
-    if (saidTurnOff(text)) return { action: "cancel", intent: "cancel" };
+    if (!leavingRequest(text) && saidTurnOff(text)) return { action: "cancel", intent: "cancel" };
     const subject = opts.pending ? null : searchTalk(text);
     if (subject) return executeIntent({ intent: "web", argv: ["__web__", "pesquisar"], request: { acao: "pesquisar", ...subject }, description: "Abre ou pesquisa em um site" }, opts);
   }
@@ -661,6 +667,8 @@ async function route(text, opts) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };
     return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido, descricao: "Ditado" }, description: "Ditado" }, opts);
   }
+  const noting = opts.fromAI ? null : notesRequest(text);
+  if (noting) return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido: noting, descricao: "Escreve enquanto você fala" }, description: "Escreve enquanto você fala" }, opts);
   // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada: no máximo propõe, e a pessoa confirma
   const chat = opts.fromAI && !saidMessage(text, opts.dito) ? null : chatRequest(text);
   if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: { ...chat, dito: text }, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
@@ -668,7 +676,10 @@ async function route(text, opts) {
     const routine = routineRequest(text);
     const planned = routine?.acao === "rodar" && routineSteps(routine.nome);
     if (planned) {
-      const result = await runSteps(planned, opts);
+      const say = opts.speak || speakAndWait;
+      if (planned.length > 1) await say(`${routineTitle(routine.nome)}! Já estou fazendo.`, { bargeIn: false });
+      const result = await runSteps(planned, { ...opts, brief: planned.length > 1 });
+      if (planned.length > 1 && result.action === "done") await say(routineEnd(planned));
       return { ...result, intent: result.intent ?? "rotina" };
     }
     const steps = splitSteps(text, { fromPhone: opts.fromPhone });
@@ -702,10 +713,11 @@ async function route(text, opts) {
   const explained = fresh ? null : explainCommands(text);
   const extension = explained || fresh ? null : extensionRequest(text);
   const phone = explained || extension || fresh ? false : asksPhone(said);
-  const panel = !explained && !extension && !project && opensPanel(said);
+  const closing = !explained && !extension && !project && closesPanel(said);
+  const panel = closing || (!explained && !extension && !project && opensPanel(said));
   const local = explained || extension || phone || panel ? null : localRequest(said, { project, projects: opts.projects ?? workspaceProjects(), fromPhone: opts.fromPhone });
   // A IA não dita texto no computador nem mexe nas rotinas
-  if (opts.fromAI && /^(ditado|rotina)$/.test(local?.tipo ?? "")) return { action: "unknown" };
+  if (opts.fromAI && /^(ditado|rotina|jogar|saindo)$/.test(local?.tipo ?? "")) return { action: "unknown" };
   const site = explained || extension || phone || panel || local ? null : webRequest(said);
   const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
   // Uma conversa comprida não desliga nem fecha tudo por palpite da IA
@@ -716,7 +728,12 @@ async function route(text, opts) {
   if (explained) match = { intent: "explain", argv: ["__explain__", explained.speech], confidence: "high", matchedBy: "phrase", description: "Explica comandos do Jarvis" };
   else if (extension) match = { intent: extension, argv: ["__system__", extension], confidence: "high", matchedBy: "phrase", description: "Extensão do Thunderbird" };
   else if (phone) match = matchIntent("conecta meu celular");
-  else if (panel) match = matchIntent("abre o painel");
+  else if (closing) match = matchIntent("fecha o painel");
+  else if (panel) {
+    match = matchIntent("abre o painel");
+    if (wantsInFront(said)) match = { ...match, argv: [...match.argv, "--frente"] };
+    notePanel();
+  }
   else if (local) match = { intent: "local", argv: ["__local__", local.tipo], local, ...(project ? { project } : {}), confidence: "high", matchedBy: "phrase", description: local.descricao };
   else if (site) match = { intent: "web", argv: ["__web__", site.acao], request: site, confidence: "high", matchedBy: "phrase", description: "Abre ou pesquisa em um site" };
   else if (pc) match = { intent: "pc", argv: ["__pc__", pc.acao], request: pc, confidence: "high", matchedBy: "phrase", description: "Abre ou controla algo no computador" };

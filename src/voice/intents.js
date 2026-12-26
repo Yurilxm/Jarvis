@@ -1234,7 +1234,7 @@ export const SIMPLE_INTENTS = [
   },
   {
     id: 'abrir-tudo',
-    argv: ['painel', '--junto'],
+    argv: ['painel', '--junto', '--frente'],
     description: 'Abre o painel, o Thunderbird e a IA',
     phrases: ['abre tudo', 'abrir tudo', 'abre todos os seus programas', 'abre tudo o que você usa'],
   },

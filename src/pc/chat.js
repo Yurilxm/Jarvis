@@ -116,6 +116,9 @@ function marked(text, texto) {
 
 /** @returns {{ acao: 'enviar'|'ligar'|'abrir'|'imagem'|'sair'|'desistir', app: 'whatsapp'|'discord', nome?: string, texto?: string, video?: boolean }|null} */
 export function chatRequest(text, now = Date.now()) {
+  // Do cartão "Mensagens": o nome já é o do contato, letra por letra
+  const card = String(text).match(/^abre a conversa com “([^“”]{1,80})” no (WhatsApp|Discord)$/);
+  if (card) return { acao: 'abrir', app: card[2].toLowerCase(), nome: card[1], exato: true };
   const answered = waiting?.pedido.texto;
   const r = understand(text, now);
   if (r?.acao === 'enviar' && (!r.texto || r.texto !== answered)) {
@@ -535,8 +538,10 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   const written = r.dito && spelled(r.dito) !== r.dito ? normalize(r.nome ?? '') : '';
   if (r.texto) draft = { texto: r.texto, nome: r.nome, at: now() };
-  if (r.nome && !r.certo && !r.apelido) {
-    const known = nickOf(r.nome);
+  if (r.nome && !r.certo && !r.apelido && !r.exato) {
+    // "Ana" é a Ana Exemplo e "minha avó" está salva como Ana: em "manda outra pra ela", vale quem já era o assunto
+    const same = recent.nome && now() - recent.at < RECENT_MS && normalize(recent.nome) === normalize(r.nome) && r.dito && !` ${normalize(r.dito).replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${normalize(r.nome)} `);
+    const known = same ? null : nickOf(r.nome);
     if (known) r = { ...r, nome: known };
     else if (FAMILY.test(r.nome) && r.nome.split(' ').length === 1) r = { ...r, apelido: nickKey(r.nome) };
   }

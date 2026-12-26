@@ -106,7 +106,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, tv = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, routines, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, tv = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -350,6 +350,13 @@ export function createPanelServer({ hub, cards, voice, onQuit = () => {}, readEm
         const texto = typeof body.texto === 'string' ? body.texto.trim() : '';
         if (!texto || texto.length > 500) throw new HttpError(400, 'Escreva até 500 caracteres.');
         if (!hub.say(texto, { fromPhone: Boolean(phone) })) throw new HttpError(409, 'Ainda estou no pedido anterior.');
+        return json(res, 202, { ok: true });
+      }
+      // Conjunto: com a escuta livre, é ela que faz, porque depois da pergunta já ouve a resposta
+      if (url.pathname === '/api/conjunto') {
+        if (!routines?.().includes(body.frase)) throw new HttpError(400, 'Esse conjunto não existe mais.');
+        if (!phone && !hub.busy && voice.ask?.(body.frase)) return json(res, 202, { ok: true, voz: true });
+        if (!hub.say(body.frase, { fromPhone: Boolean(phone), aloud: !phone })) throw new HttpError(409, 'Ainda estou no pedido anterior.');
         return json(res, 202, { ok: true });
       }
       if (url.pathname === '/api/celular-resposta') {

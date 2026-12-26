@@ -21,7 +21,7 @@ const SPOKEN_ANSWER_MS = 3 * 60 * 1000;
  */
 export class PanelHub extends EventEmitter {
   /** @param {{ handle?: typeof handleText, enterProject?: () => string }} [deps] */
-  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd(), show, focus, toPhone } = {}) {
+  constructor({ run = runJarvisCommand, openWindow = openInWindow, handle = handleText, enterProject = () => process.cwd(), show, focus, toPhone, aloud = () => {} } = {}) {
     super();
     this.handle = handle;
     this.run = run;
@@ -29,6 +29,7 @@ export class PanelHub extends EventEmitter {
     this.enterProject = enterProject;
     this.screen = { show, focus };
     this.toPhone = toPhone;
+    this.aloud = aloud;
     this.messages = [];
     this.notices = [];
     this.nextId = 1;
@@ -79,7 +80,7 @@ export class PanelHub extends EventEmitter {
   }
 
   /** @returns {boolean} false se já há um pedido em andamento */
-  say(text, { fromPhone = false } = {}) {
+  say(text, { fromPhone = false, aloud = false } = {}) {
     if (this.busy) return false;
     const moved = this.pending?.match && retarget(text, this.pending.match);
     let answer = this.pending && !moved ? parseConfirmation(text, this.pending.message.texto) : null;
@@ -93,7 +94,7 @@ export class PanelHub extends EventEmitter {
       return true;
     }
     this.add('voce', text);
-    this._run(text, undefined, { fromPhone, waiting });
+    this._run(text, undefined, { fromPhone, waiting, aloud });
     return true;
   }
 
@@ -210,7 +211,7 @@ export class PanelHub extends EventEmitter {
     });
   }
 
-  async _run(text, confirmed, { fromPhone = false, waiting = null, mailRequest } = {}) {
+  async _run(text, confirmed, { fromPhone = false, waiting = null, mailRequest, aloud = false } = {}) {
     this.busy = true;
     this.emit('ocupado', true);
     let spoke = false;
@@ -221,7 +222,7 @@ export class PanelHub extends EventEmitter {
         cwd: this.enterProject(),
         ...(this.screen.show ? this.screen : {}),
         mail: { fila: true, saindo: this.leaving },
-        speak: async (t) => { spoke = true; this.add('jarvis', t); },
+        speak: async (t) => { spoke = true; this.add('jarvis', t); if (aloud) this.aloud(t); },
         onOutput: (command, lines) => this.addOutput(command, lines),
         onCards: (itens) => this.addNotifications(itens),
         ...(this.toPhone ? { toPhone: this.toPhone } : {}),
@@ -235,6 +236,7 @@ export class PanelHub extends EventEmitter {
       if (result.emails) this.emit('emails', result.emails);
       if (result.action === 'confirm') {
         this.pending = { match: result.match, message: this.add('jarvis', result.question, { confirmar: true }) };
+        if (aloud) this.aloud(result.question);
       } else if (result.action === 'pause') {
         const ms = parseVoicePauseDuration(text);
         const ok = pauseVoice({ until: ms ? Date.now() + ms : null }).ok;

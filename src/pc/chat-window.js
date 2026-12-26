@@ -168,6 +168,8 @@ public static class C {
   /** O que a pessoa vai ver ocupa a tela inteira, mesmo que estivesse dividida. */
 ${FILL_CODE}
   public static void Fill() { if (quieto) return; bool was = IsZoomed(win); Inteira(win); if (!was) Thread.Sleep(300); }
+  /** Confere no fim: a página pode voltar ao tamanho antigo depois de abrir a conversa. */
+  public static void Whole() { if (!quieto && Metade(win)) Inteira(win); }
   public static void Key(ushort vk) { Send(K(vk, 0, 0), K(vk, 0, 2)); Thread.Sleep(40); }
   public static void Ctrl(ushort vk) { if (quieto) throw new Exception("foco"); Send(K(0x11, 0, 0), K(vk, 0, 0), K(vk, 0, 2), K(0x11, 0, 2)); Thread.Sleep(80); }
   public static void Type(string t) { foreach (char c in t) { if (c == '\\n') Send(K(0x10, 0, 0), K(0x0D, 0, 0), K(0x0D, 0, 2), K(0x10, 0, 2)); else Send(K(0, c, 4), K(0, c, 6)); Thread.Sleep(6); } }
@@ -281,7 +283,7 @@ function Simples($s) { (($s.Normalize('FormD') -replace '\\p{M}','').ToLower() -
 
 /** Cola a imagem pedida; quem chama já conferiu a conversa. */
 const PASTE = `
-$c::quieto=$o.op -in 'buscar','enviar','conferir','ver','reagir' -or ($o.op -eq 'gravar' -and $o.ensaio);
+$c::quieto=$o.op -in 'buscar','enviar','conferir','ver','reagir','conta' -or ($o.op -eq 'gravar' -and $o.ensaio);
 if ($o.op -in 'imagem','gravar','abrir' -and !$c::quieto -and !$o.porCima -and $c::Busy()) { Sair 'tela-cheia' }
 function Apaga($f) { if ($c::quieto) { for ($v=0; $v -lt 4 -and $c::Value($f); $v++) { 1..($c::Value($f).Length + 6) | ForEach-Object { $c::Key(8) }; Start-Sleep -Milliseconds 350 } } else { $c::Ctrl(0x41); $c::Key(0x2E) } }
 function Abre($app,$proc,$classe) { $alvo="shell:AppsFolder\\$($app.AppID)"; if ($c::quieto) { [void]$c::Launch('explorer.exe',$alvo,$proc,$classe,$true) } else { Start-Process $alvo } }
@@ -314,9 +316,9 @@ if ($o.op -eq 'buscar') {
   Limpa; Sair 'ok' @{ ocupado=$c::Busy(); nomes=@($nomes | Select-Object -Unique -First 80); repetidos=@($dois | Select-Object -Unique) }
 }
 $alvo=@(); $campo=$null; $digitou=$false; $antes=-1; if ($o.op -eq 'ver') { $antes=$c::Unread($o.nome) }
-if ($aberta -ceq $o.nome) { $campo=Campo } elseif ($o.unico) { $f=Campo; $fim=$(if ($f) { $f.r.b } else { $c::Bounds().b - 10 }); $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.t -ge $lista.r.t -and $_.r.b -le $fim }) } # fora da parte visível, o clique não pega: pesquisa
+if ($aberta -ceq $o.nome) { $campo=Campo } # As conversas sobem e descem a toda hora: nunca vale a altura na lista, sempre a pesquisa pelo nome
 if (!$campo) {
-if ($alvo.Count -ne 1) { $digitou=$true; if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300 }
+$digitou=$true; if (!$c::Fill($busca,$o.nome)) { Sair 'sem-busca' }; Start-Sleep -Milliseconds 1300
 for ($i=0; $i -lt 6 -and $alvo.Count -ne 1; $i++) { if ($i) { Start-Sleep -Milliseconds 400 }; $alvo=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }) }; if (!$alvo) { Limpa; Sair 'sumiu' }
 if ($alvo.Count -gt 1) { Limpa; Sair 'repetido' }
 $alvo=$alvo[0]; if ($o.op -eq 'ver' -and $antes -lt 0) { $antes=$c::Unread($o.nome) }
@@ -326,15 +328,30 @@ function Certo { $f=Campo; if (!$f) { return $null }
   $topo=@($c::All(0) + $c::All(20) + $c::All(26) | Where-Object { $_.nome -ceq $o.nome -and $_.r.l -ge ($busca.r.r) -and $_.r.b -lt $f.r.t }); if ($topo) { return $f } }
 # Escondida, a pesquisa deixa linhas com posição antiga, umas sobre as outras: ali o clique cairia em outra pessoa
 function Sobreposta($a) { $m=($a.r.t+$a.r.b)/2; @($c::All(29) | Where-Object { $_.r.l -le $a.r.l -and ($_.r.b-$_.r.t) -gt 60 -and $_.r.t -le $m -and $_.r.b -ge $m }).Count -gt 1 }
-foreach ($jeito in $(if ($c::quieto -and !$digitou) { 1,0 } else { 0,1 })) {
+# À vista, a lista ainda se mexe depois de a janela crescer ou de a pesquisa responder: só vale a linha parada no mesmo lugar em duas leituras
+function Parada { $x=$null; for ($i=0; $i -lt 12; $i++) { $y=@($c::Chats() | Where-Object { $_.nome -ceq $o.nome }); if ($y.Count -gt 1 -and !$o.unico) { return $null }
+    $y=$y | Where-Object { $_.r.b -le ($c::Bounds().b - 10) } | Select-Object -First 1; if ($x -and $y -and $x.r.t -eq $y.r.t -and $x.r.l -eq $y.r.l) { return $y }; $x=$y; Start-Sleep -Milliseconds 200 } }
+# Coberta por outra janela, a página não se redesenha e a linha fica com a posição velha, em cima de outra conversa. Ali nunca se clica:
+# pesquisa o nome e, se ele é o primeiro resultado, abre pelo teclado. Quem confere se é a pessoa certa é sempre o Certo
+function Livre { $x=Parada; if ($x -and !(Sobreposta $x)) { return $x } }
+function Pesquisa { $script:digitou=$true; [void]$c::SetVal($busca,''); Start-Sleep -Milliseconds 300; [void]$c::Fill($busca,$o.nome); Start-Sleep -Milliseconds 1300 }
+function Primeira { $l=@($c::Chats() | Sort-Object { $_.r.t }); $l.Count -gt 0 -and $l[0].nome -ceq $o.nome -and @($l | Where-Object { $_.nome -ceq $o.nome }).Count -eq 1 }
+$via='';
+foreach ($jeito in $(if ($c::quieto) { 'teclado','clique','teclado','clique' } else { 0,1,1 })) {
   if ($campo) { break }
-  if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif ($c::quieto) { $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome } | Select-Object -First 1; if (!$alvo) { Limpa; Sair 'sumiu' }
-    if ($digitou -and (Sobreposta $alvo)) { Limpa; Start-Sleep -Milliseconds 900; $alvo=$c::Chats() | Where-Object { $_.nome -ceq $o.nome -and $_.r.b -le ($c::Bounds().b - 10) } | Select-Object -First 1; if (!$alvo -or (Sobreposta $alvo)) { Sair 'sem-campo' } }; $c::Tap($alvo) } elseif (!$c::Click($alvo)) { Sair 'nao-clicou' }
+  if ($c::quieto) {
+    if ($via -and $via -notlike 'nada*') { Pesquisa }
+    if ($jeito -eq 'clique') { $alvo=Livre; if (!$alvo) { $via='nada-clique'; continue }; $via='clique'; $c::Tap($alvo) }
+    else { if (!$digitou) { Pesquisa }; if (!(Primeira)) { $via='nada-teclado'; continue }; $via='teclado'; $c::Key(0x0D) }
+  } else {
+    $c::Whole(); $alvo=Parada; if (!$alvo) { if (!$digitou) { $digitou=$true; [void]$c::Fill($busca,$o.nome); Start-Sleep -Milliseconds 1300; $alvo=Parada }; if (!$alvo) { continue } }
+    if ($jeito -eq 0) { [void]$c::Press($alvo) } elseif (!$c::Click($alvo)) { continue }
+  }
   for ($i=0; $i -lt 8 -and !$campo; $i++) { Start-Sleep -Milliseconds 300; $campo=Certo }
-  if ($campo) { break }
 }
-if (!$campo) { Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) }
+if (!$campo) { if ($digitou) { Limpa }; Sair $(if (Campo) { 'outra-conversa' } else { 'sem-campo' }) @{ via=$via } }
 if ($digitou) { Limpa }
+$c::Whole()
 # Reage à última mensagem recebida. Cada mensagem é um grupo "Fulano:"; as da pessoa têm a marca de enviada
 if ($o.op -eq 'reagir') {
   $fim=$c::All(0) | Where-Object { $_.nome -match '^(Rolar|Ir|Scroll|Role).*(final|fim|baixo|recente|bottom)' -and $_.r.l -gt $busca.r.r } | Select-Object -First 1; if ($fim) { $c::Tap($fim); Start-Sleep -Milliseconds 900 }
@@ -360,7 +377,7 @@ if ($o.op -eq 'abrir') { Sair 'ok' }
 # Só liga a gravação: quem fala e quem envia é a pessoa. Com texto começado, o botão some
 if ($o.op -eq 'gravar') { if ($c::Value($campo)) { Sair 'rascunho' }; $b=$null;
   for ($i=0; $i -lt 10 -and !$b; $i++) { if ($i) { Start-Sleep -Milliseconds 300 }; $b=$c::All(0) | Where-Object { $_.nome -match '^(Mensagem de voz|Gravar|Voice message|Record)' -and $_.r.l -ge $campo.r.l -and [Math]::Abs($_.r.t-$campo.r.t) -lt 80 } | Select-Object -Last 1 }
-  if (!$b) { Sair 'sem-gravar' @{ perto=@($c::All(0) | Where-Object { $_.r.l -ge $busca.r.r -and [Math]::Abs($_.r.t-$campo.r.t) -lt 80 }).Count } }; if ($o.ensaio) { Sair 'ok' }; if ($c::Click($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
+  if (!$b) { Sair 'sem-gravar' @{ perto=@($c::All(0) | Where-Object { $_.r.l -ge $busca.r.r -and [Math]::Abs($_.r.t-$campo.r.t) -lt 80 }).Count } }; if ($o.ensaio) { Sair 'ok' @{ via=$via } }; if ($c::Click($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
 if ($o.op -eq 'imagem') { if ($c::Value($campo)) { Sair 'rascunho' }; Cola $campo
   $b=$null; for ($i=0; $i -lt 16 -and !$b; $i++) { Start-Sleep -Milliseconds 300; $b=$c::All(0) | Where-Object { $_.nome -match '^(Enviar|Send)( \\d.*)?$' -and $_.r.l -gt $busca.r.r } | Select-Object -Last 1 }; if (!$b) { Sair 'nao-colou' }
   if ($o.ensaio) { $c::Key(0x1B); Sair 'ok' }; if ($c::Press($b)) { Sair 'ok' } else { Sair 'nao-clicou' } }
@@ -389,6 +406,14 @@ if (!$c::Find('Discord','Chrome_WidgetWin_1') -and !($c::quieto -and $c::Hidden(
 }
 if (!$c::Front()) { Sair 'foco' }; if ($o.op -in 'abrir','gravar','ligar') { $c::Fill() }
 $c::Wake(); $qualquer=-99999;
+if ($o.op -eq 'conta') { # de quem é a conta: só os textos do cartão com o nome, embaixo à esquerda
+  $b=$null; for ($i=0; $i -lt 40 -and !$b; $i++) { if ($i) { Start-Sleep -Milliseconds 500 }; $b=$c::First(0,'^(Configura..es de usu.rio|User Settings)$',$qualquer); if (!$b -and $i -gt 4 -and $c::First(0,'^(Entrar|Log In)$',$qualquer)) { Sair 'sem-login' } }
+  if (!$b) { Sair 'nao-abriu' }
+  $p=$c::First(0,'^(Gerenciar perfil e status|Definir status|Set Status|Manage profile and status)',$qualquer); if (!$p) { Sair 'sem-botao' }
+  $t=@($c::All(20) | Where-Object { $_.r.l -ge $p.r.l -and $_.r.l -lt $p.r.r -and $_.r.t -ge ($p.r.t-6) -and $_.r.b -le ($p.r.b+20) } | Sort-Object { $_.r.t } | ForEach-Object { $_.nome })
+  $u=$t | Where-Object { $_ -cmatch '^[a-z0-9._]{2,32}$' } | Select-Object -Last 1; if (!$u) { $u=$t | Select-Object -First 1 }
+  if ($u) { Sair 'ok' @{ conta=$u } } else { Sair 'sem-nome' }
+}
 if ($o.op -eq 'sair') {
   $b=$c::First(0,'^(Configura..es de usu.rio|User Settings)$',$qualquer); if (!$b) { Sair 'sem-login' }; [void]$c::Press($b);
   $s=$c::Wait(5,'^(Sair|Log Out)$',$qualquer,6000); if (!$s) { $c::Key(0x1B); Sair 'sem-botao' }; [void]$c::Press($s);
@@ -421,7 +446,7 @@ $c::Key(0x0D); for ($i=0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 250; $f=Ce
 
 /**
  * @param {'whatsapp'|'discord'} app
- * @param {{ op: 'buscar'|'conferir'|'ver'|'reagir'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
+ * @param {{ op: 'buscar'|'conferir'|'ver'|'reagir'|'abrir'|'enviar'|'ligar'|'gravar'|'imagem'|'sair'|'conta', nome?: string, unico?: boolean, termos?: string[], texto?: string, imagem?: string, video?: boolean, ensaio?: boolean }} order
  *   `unico`: a busca já mostrou que só há uma conversa com esse nome, então basta achá-la na lista
  *   `ensaio`: faz tudo menos o último passo, para testar sem enviar nem ligar
  * @returns {Promise<{ estado: string, nomes?: string[], repetidos?: string[], aberta?: string }>}

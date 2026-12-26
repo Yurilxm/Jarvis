@@ -6,6 +6,7 @@ import { NoiseMeter, createWindower } from "./capture.js";
 import { boostQuiet, writeWavFile, rmsLevel } from "./wav.js";
 import { listWhisperModels } from "./dependencies.js";
 import { isWakeWordMatch, normalizeText } from "./vosk/wakewords.js";
+import { isCall } from "./called.js";
 
 const SAMPLE_RATE = 16000;
 const WINDOW_MS = 100;
@@ -22,25 +23,32 @@ const SPOTTER_MODELS = ["ggml-base.bin", "ggml-tiny.bin"];
 /** Sem a dica, o Whisper escreve "Davis" ou "já vi" no lugar de "Jarvis". */
 export const SPOTTER_PROMPT = "Jarvis, tá aí? Ei, Jarvis. Oi Jarvis, bom dia.";
 
-/** "Na garagem buscar a Jarvis", "Jarvis é muito engraçado": o Whisper ouviu outra palavra, ou falam dele. Chamado tem vírgula. */
-const ABOUT_HIM = /\b(?:a|as|da|na|pela|uma) jarv\w+|\bjarv\w+ (?:e|era|foi) \w/;
+/**
+ * A dica acima faz o Whisper escrever "Jarvis" também para "Travis". Antes de
+ * atender, ele ouve de novo sem a dica: só vale se o nome aparecer outra vez.
+ */
+export const CHECK_PROMPT = "Conversa entre amigos, em português, sobre jogos, trabalho e família.";
 /** Frase cortada no meio que acaba em "Jarvis": pode ser "já lavei". O trecho seguinte repete o fim e decide. */
 const CUT_SHORT = /(?:\w+\W+){4,}jarv\w+\W*$/;
 
 const RESUME = /\b(volta|voltar|voltou|acorda|acorde|retoma|retornar)\b/;
 const CANCEL = /\b(para|pare|parar|chega|quieto|quieta|silencio|basta|cancela|cancelar|interrompe)\b/;
 
+/** O nome aparece? "Jardim" é como o Vosk escuta "Jarvis"; no meio da frase, o Whisper ouviu jardim mesmo. */
+export const mentions = (text) => isWakeWordMatch(normalizeText(text).replace(/\bja a?vis\b/g, 'jarvis')
+  .replace(/(?<=\w\W+)(?<!^\W*(?:ei|oi|o|e|ola|hey|ai)\W+)jardi(?:m|ns)\b|^\W*[oa] jardi(?:m|ns)(?=\W+\w+\W+\w)/g, ' '));
+
 /**
  * Evento correspondente a um texto transcrito, ou null.
  * @param {string} text
  * @param {"wake"|"resume"|"cancel"} mode
+ * @param {{ continued?: boolean }} [opts] - `continued`: o trecho começa no meio de uma fala
  * @returns {"wake"|"resume"|"cancel"|null}
  */
-export function spotEvent(text, mode) {
+export function spotEvent(text, mode, { continued = false, strict = false } = {}) {
   const norm = normalizeText(text).replace(/\bja a?vis\b/g, 'jarvis'); // "Já avis, que horas são"
-  // "Jardim" é como o Vosk escuta "Jarvis"; no meio da frase, o Whisper ouviu jardim mesmo
-  if (!isWakeWordMatch(norm.replace(/(?<=\w\W+)(?<!^\W*(?:ei|oi|o|e|ola|hey|ai)\W+)jardi(?:m|ns)\b|^\W*[oa] jardi(?:m|ns)(?=\W+\w+\W+\w)/g, ' '))) return null;
-  if (mode === "wake" && ABOUT_HIM.test(norm)) return null;
+  if (!mentions(text)) return null;
+  if (mode === "wake" && !isCall(text, { continued, strict })) return null;
   if (mode === "resume") return RESUME.test(norm) ? "resume" : null;
   if (mode === "cancel") return CANCEL.test(norm) ? "cancel" : null;
   return "wake";
@@ -87,10 +95,16 @@ export function findSpotterModel(mainModelPath) {
  * Emite 'wake', 'resume' e 'cancel', como o reconhecedor Vosk.
  */
 export class WakeSpotter extends EventEmitter {
-  /** @param {{ transcribe: (wavPath: string) => Promise<string> }} deps */
-  constructor({ transcribe }) {
+  /** @param {{ transcribe: (wavPath: string) => Promise<string>, check?: (wavPath: string) => Promise<string>, busy?: () => Promise<boolean> }} deps `check`: a segunda escuta, sem a dica; `busy`: outro programa está com o microfone? */
+  constructor({ transcribe, check = null, busy = async () => false }) {
     super();
     this.transcribe = transcribe;
+    this.check = check;
+    this.micBusy = busy;
+    this.clock = 0; // janelas de 100 ms já ouvidas
+    this.hinted = -Infinity;
+    this.broken = false;
+    this.joined = false; // o trecho atual continua o anterior, sem silêncio entre eles
     this.mode = "wake";
     this.noise = new NoiseMeter();
     this.epoch = 0;
@@ -99,6 +113,9 @@ export class WakeSpotter extends EventEmitter {
     this._reset();
     this.write = createWindower(SAMPLE_RATE, (win) => this._window(win));
   }
+
+  /** O Vosk ouviu algo parecido com "Jarvis". Sozinho ele não basta: escreve "jardim" para muita coisa. */
+  hint() { this.hinted = this.clock; }
 
   _reset() {
     this.windows = [];
@@ -116,6 +133,7 @@ export class WakeSpotter extends EventEmitter {
   }
 
   _window(win) {
+    this.clock += 1;
     const level = rmsLevel(win);
     const speaking = level > this.noise.threshold();
     this.noise.push(level);
@@ -137,14 +155,16 @@ export class WakeSpotter extends EventEmitter {
     const segment = this.voice >= MIN_VOICE ? Buffer.concat(this.windows) : null;
     // Com vídeo tocando não há silêncio: o corte pode cair no meio de "Jarvis", então o fim vale também para o trecho seguinte
     const tail = this.quiet < END_SILENCE ? this.windows.slice(-OVERLAP) : [];
+    const about = { cut: tail.length > 0, continued: this.joined, from: this.clock - this.windows.length };
     this._reset();
     this.windows = tail;
-    if (segment) this._enqueue(segment, tail.length > 0);
+    this.joined = tail.length > 0;
+    if (segment) this._enqueue(segment, about);
   }
 
-  _enqueue(segment, cut = false) {
+  _enqueue(segment, about = {}) {
     this.next = segment;
-    this.nextCut = cut;
+    this.nextAbout = about;
     if (!this.busy) this._drain();
   }
 
@@ -153,27 +173,42 @@ export class WakeSpotter extends EventEmitter {
     while (this.next) {
       const segment = this.next;
       const epoch = this.epoch;
-      const cut = this.nextCut;
+      const about = this.nextAbout;
       this.next = null;
-      const event = await this._check(segment, cut);
+      const event = await this._check(segment, about);
       if (event && epoch === this.epoch) this.emit(event);
     }
     this.busy = false;
   }
 
-  async _check(segment, cut = false) {
+  async _check(segment, { cut = false, continued = false, from = this.clock } = {}) {
     const wavPath = path.join(os.tmpdir(), "jarvis-voz", `cmd-chamado-${process.pid}.wav`);
     try {
       fs.mkdirSync(path.dirname(wavPath), { recursive: true });
-      const hear = async (pcm) => {
-        writeWavFile(wavPath, Buffer.concat([PADDING, boostQuiet(pcm), PADDING]), { sampleRate: SAMPLE_RATE });
-        const text = await this.transcribe(wavPath);
-        return cut && this.mode === "wake" && CUT_SHORT.test(normalizeText(text)) ? null : spotEvent(text, this.mode);
-      };
-      const event = await hear(segment);
-      const near = event || this.mode !== "wake" ? null : loudPart(segment);
-      return event ?? (near ? await hear(near) : null);
+      const save = (pcm) => writeWavFile(wavPath, Buffer.concat([PADDING, boostQuiet(pcm), PADDING]), { sampleRate: SAMPLE_RATE });
+      // Em ligação, ou gravando um áudio em outro programa, exige o nome no começo da fala
+      const strict = this.mode === "wake" && await this.micBusy();
+      const read = (text) => (cut && this.mode === "wake" && CUT_SHORT.test(normalizeText(text)) ? null : spotEvent(text, this.mode, { continued, strict }));
+      const hinted = () => this.hinted >= from - 2;
+      save(segment);
+      const text = await this.transcribe(wavPath);
+      this.broken = false;
+      const event = read(text);
+      if (this.mode !== "wake" || !this.check) {
+        if (event || this.mode !== "wake" || mentions(text)) return event;
+      } else if (event) {
+        // Dois ouvidos concordam: a dica e o Vosk, ou a dica e a escuta sem ela
+        return hinted() || mentions(await this.check(wavPath)) ? event : null;
+      } else if (mentions(text)) return null; // falam dele, não com ele
+      // Às vezes a dica engole o nome ("Hora de jogar"): se o Vosk o ouviu, confere sem ela
+      else if (hinted() && read(await this.check(wavPath))) return "wake";
+      const near = strict ? null : loudPart(segment);
+      if (!near) return null;
+      save(near);
+      const again = spotEvent(await this.transcribe(wavPath), "wake");
+      return again && this.check && !hinted() && !mentions(await this.check(wavPath)) ? null : again;
     } catch (err) {
+      this.broken = true; // sem o Whisper, volta a valer o Vosk sozinho
       this.emit("log", err.message);
       return null;
     } finally {
@@ -192,8 +227,10 @@ export class WakeSpotter extends EventEmitter {
  */
 export function attachSpotter(recognizer, spotter) {
   const { write, setMode } = recognizer;
+  const emit = recognizer.emit.bind(recognizer);
+  recognizer.emit = (event, ...rest) => { if (event !== "wake" || spotter.broken) return emit(event, ...rest); spotter.hint(); return true; };
   recognizer.write = (chunk) => { write(chunk); spotter.write(chunk); };
   recognizer.setMode = (mode) => { setMode(mode); spotter.setMode(mode); };
-  for (const event of ["wake", "resume", "cancel"]) spotter.on(event, () => recognizer.emit(event));
+  for (const event of ["wake", "resume", "cancel"]) spotter.on(event, () => emit(event));
   return recognizer;
 }

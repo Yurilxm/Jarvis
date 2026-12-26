@@ -21,7 +21,7 @@ import { listWorkspace } from '../workspace/projects.js';
 import { createMessagesCard } from '../painel/messages.js';
 import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
-import { openTogether } from '../painel/together.js';
+import { openTogether, togetherSaid } from '../painel/together.js';
 import { createMailKeeper } from '../email/keep-open.js';
 import { ensureContact } from '../email/extension-status.js';
 import { closePanel, isOutdated, openPanel, runningPanel, updatePanel } from '../painel/launch.js';
@@ -42,6 +42,7 @@ import { sendDue } from '../pc/scheduled-messages.js';
 import { dueReminders } from '../pc/reminders.js';
 import { speakTextControllable } from '../voice/sound.js';
 import { linkCable } from '../phone/adb.js';
+import { routineCards } from '../voice/routines.js';
 import { VoiceLink } from '../painel/voice.js';
 import { openUrl } from '../voice/open-url.js';
 import { getLastProjectPath } from '../config/preferences.js';
@@ -120,14 +121,14 @@ async function show(url, open) {
 }
 
 /**
- * jarvis painel [--porta N] [--sem-navegador] [--voz | --sem-voz] [--avisos] [--abrir] [--junto] [--atualizar] [--encerrar]
+ * jarvis painel [--porta N] [--sem-navegador] [--voz | --sem-voz] [--avisos] [--abrir [--frente]] [--junto] [--atualizar] [--encerrar]
  * @param {string[]} args
  */
 export async function runPainel(args) {
   printBanner();
   const { values } = parseArgs({
     args,
-    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'sem-voz': { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, atualizar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
+    options: { porta: { type: 'string' }, 'sem-navegador': { type: 'boolean' }, voz: { type: 'boolean' }, 'sem-voz': { type: 'boolean' }, avisos: { type: 'boolean' }, abrir: { type: 'boolean' }, frente: { type: 'boolean' }, junto: { type: 'boolean' }, encerrar: { type: 'boolean' }, atualizar: { type: 'boolean' }, 'no-sync': { type: 'boolean' } },
   });
   const port = values.porta === undefined ? DEFAULT_PORT : Number(values.porta);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--porta precisa ser um número entre 0 e 65535.');
@@ -143,15 +144,14 @@ export async function runPainel(args) {
   if (values.atualizar) return (await updatePanel()) ? success('Painel atualizado.') : info('O painel já é o atual, ou está fechado.');
 
   if (values.junto) {
-    const opened = await openTogether();
-    return info(opened.length ? `Aberto: ${opened.join(', ')}.` : 'Já estava tudo aberto.');
+    return info(`Resumo: ${togetherSaid(await openTogether({ front: Boolean(values.frente) }))}`);
   }
 
   if (values.abrir) {
     const flags = [...(values.voz ? ['--voz'] : []), ...(values['sem-voz'] ? ['--sem-voz'] : []), ...(values.avisos ? ['--avisos'] : []), '--porta', String(port)];
-    const { started, updated, opened } = await openPanel({ flags });
+    const { started, updated, opened, raised } = await openPanel({ flags, front: Boolean(values.frente) });
     if (!opened) throw new Error('O painel está no ar, mas não consegui abrir a janela.');
-    return success(updated ? 'O painel era de uma versão antiga. Reabri com a atual.' : started ? 'Painel aberto.' : 'O painel já estava no ar. Abri a janela.');
+    return success(updated ? 'O painel era de uma versão antiga. Reabri com a atual.' : started ? 'Painel aberto.' : raised ? 'O painel já estava aberto. Trouxe para a frente.' : 'O painel já estava no ar. Abri a janela.');
   }
 
   const running = await runningPanel();
@@ -165,14 +165,17 @@ export async function runPainel(args) {
 
   process.env.JARVIS_PAINEL = '1'; // respostas aparecem aqui, sem abrir janelas
   enterProject();
-  const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order) });
+  // Aviso falado para na hora quando a pessoa começa a falar ou a escrever
+  let notice = null;
+  const hush = () => { notice?.cancel(); notice = null; };
+  const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order), aloud: (t) => { hush(); notice = speakTextControllable(t); } });
   const awake = createKeepAwake();
   const stamp = codeStamp();
   const pointer = process.platform === 'win32' ? createPointer() : null;
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
   const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
   const inbox = createMessagesCard({ toPhone: (order) => server.toPhone(order) });
-  const cards = { mensagens: inbox, email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
+  const cards = { conjuntos: cached(async () => ({ conjuntos: routineCards() }), 1000), mensagens: inbox, email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),
@@ -181,6 +184,7 @@ export async function runPainel(args) {
     startAI: () => startFcc(),
     hub,
     voice,
+    routines: () => routineCards().map((c) => c.frase),
     info: () => ({ ...panelInfo(), versao: stamp, aplicativo: apkVersion() }),
     update: () => {
       if (codeStamp() === stamp) return false;
@@ -243,9 +247,6 @@ export async function runPainel(args) {
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
-  // Aviso falado para na hora quando a pessoa começa a falar ou a escrever
-  let notice = null;
-  const hush = () => { notice?.cancel(); notice = null; };
   voice.on('status', ({ voz }) => { if (voz === 'escutando' || voz === 'transcrevendo') hush(); });
   hub.on('mensagem', (m) => { if (m.de === 'voce') hush(); });
   const tellNow = (titulo, texto, inteiro = texto) => {

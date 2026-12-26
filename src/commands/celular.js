@@ -59,7 +59,7 @@ function build() {
   const rede = /^[a-z0-9.-]+\.ts\.net$/.test(host ?? '') ? [`-PjarvisRede=${host}`] : [];
   return new Promise((resolve, reject) => {
     const child = windows
-      ? spawn('cmd.exe', ['/d', '/c', 'gradlew.bat', ':app:assembleRelease', '-q', ...rede], { windowsHide: true, cwd: ANDROID, stdio: 'inherit' })
+      ? spawn('cmd.exe', ['/d', '/c', '.\\gradlew.bat', ':app:assembleRelease', '-q', ...rede], { windowsHide: true, cwd: ANDROID, stdio: 'inherit' })
       : spawn('sh', ['gradlew', ':app:assembleRelease', '-q', ...rede], { windowsHide: true, cwd: ANDROID, stdio: 'inherit' });
     child.once('error', reject);
     child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error('O aplicativo não foi gerado. É preciso ter o JDK 17 e o Android SDK (veja docs/celular.md).'))));

@@ -31,6 +31,7 @@ let lastOpen = { at: 0 };
 /** O último programa aberto, para "não, eu quero no PC". */
 export const rememberOpen = (alvo, now = Date.now()) => { lastOpen = { alvo, at: now }; };
 export const lastOpened = (now = Date.now(), within = LAST_MS) => (now - lastOpen.at < within ? lastOpen.alvo : null);
+export const lastOpenedAt = () => lastOpen.at;
 /** Só corrige o lugar: "não, no computador", "era para abrir no PC". */
 const WRONG_PLACE = /^(nao )?((eu )?(quero|queria|quis dizer|falei|disse|era)( (que|para) (voce )?)?( ?(abr\w+|isso))? ?)?(e )?n?[oa] (meu )?(pc|computador)( nao no (celular|telefone))?$/;
 

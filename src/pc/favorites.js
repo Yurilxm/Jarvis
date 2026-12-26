@@ -7,8 +7,11 @@ import { soundKey } from '../workspace/mention.js';
 import { copyToClipboard } from '../transcribe/clipboard.js';
 import { powershell } from './apps.js';
 import { CODE } from './chat-window.js';
+import { bookmarkRequest, tabNames } from './bookmarks.js';
 import { writeQuestion } from './message-text.js';
-import { findBrowser } from './web.js';
+import { showProgram } from './show.js';
+import { goToTab } from './tabs.js';
+import { browserName, findBrowser, openWeb, webRequest } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
 
 /**
@@ -16,7 +19,7 @@ import { WINDOW_LIST } from './window-list.js';
  * Trabalho dos favoritos", "pergunta no ChatGPT qual a capital da França". Só lê
  * o arquivo de favoritos. Nomes e endereços não vão à IA nem a log.
  */
-const bookmarksFile = () => path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/User Data/Default/Bookmarks');
+const bookmarksFile = () => process.env.JARVIS_FAVORITOS ?? path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/User Data/Default/Bookmarks');
 let cache = { key: '', list: [] };
 
 /** @returns {{ nome: string, url: string, pasta: string }[]} */
@@ -105,7 +108,15 @@ function manyAIs(said) {
 }
 
 /** @returns {{ acao: 'abrir'|'pasta'|'perguntar', alvo?: string, pasta?: string, ia?: string, texto?: string }|null} */
-export function favoriteRequest(text, { read = readFavorites, now = Date.now() } = {}) {
+export function favoriteRequest(text, { read = readFavorites, now = Date.now(), project } = {}) {
+  return namedRequest(text, { read, now }) ?? (project ? null : ownBookmark(text, read()));
+}
+
+/** "Abre o YouTube no Brave" já tem dono: abre lá e lembra da escolha. */
+const ownBookmark = (text, list) => { const r = bookmarkRequest(text, list); return r?.navegador && webRequest(text) ? null : r; };
+
+/** Disse "favoritos", uma pasta deles ou uma IA. */
+function namedRequest(text, { read, now }) {
   const said = stripWakeWord(String(text)).trim().replace(CHATGPT, 'ChatGPT');
   const t = normalize(said);
   if (/^nao\b|\b(whats\w*|discord|notion|agente|commit|e-?mails?|celular|telefone|instalad\w*|baix\w+)\b/.test(t)) return null;
@@ -115,7 +126,7 @@ export function favoriteRequest(text, { read = readFavorites, now = Date.now() }
   const several = manyAIs(said);
   if (several) return several;
   if (inside && !/^(ele|isso|la)$/i.test(inside)) return { acao: 'perguntar', ia, texto: writeQuestion(inside) };
-  if (/\bchatgpt\b/.test(t) && OPENS.test(t) && !/\b(convers\w*|exclu\w*|apag\w*|fech\w*|como|que)\b/.test(t) && (cue || t.split(' ').length <= 9)) return { acao: 'chatgpt' };
+  if (/\bchatgpt\b/.test(t) && OPENS.test(t) && !/\b(convers\w*|exclu\w*|apag\w*|fech\w*|como|que)\b/.test(t) && (cue || t.split(' ').length <= 9)) return { acao: 'chatgpt', ...(/\b(nov[ao]|outr[ao]|mais uma?)\b/.test(t) ? { novo: true } : {}) };
   const again = now - listed.at < RECENT_MS && t.split(' ').length <= 6 && !cue;
   if (!cue && !/\bpasta\b/.test(t) && !again && !/\b(vai|entra|entre|va)\b.*\b(na|no|em)\b.*\b(entr\w*|abr\w*)\b/.test(t)) return null;
   const list = read();
@@ -156,6 +167,18 @@ const openChrome = async (url) => {
   return exe && /^https?:$/.test(protocol) ? launch(exe, [href]) : false;
 };
 
+/** Favorito aberto para a pessoa ver: na conta em que ela já entrou, inteiro na tela e sem repetir a aba que já existe. */
+const showInChrome = async (url) => {
+  const { protocol, href } = new URL(url);
+  const exe = findBrowser('chrome');
+  return exe && /^https?:$/.test(protocol) ? showProgram(exe, ['--profile-directory=Default', href], { site: true }) : false;
+};
+const goToFavorite = async (f) => {
+  // O título da página nem sempre é o nome do favorito: a do Gemini é "Google Gemini"
+  for (const nome of [...tabNames(f), ...(/^https:\/\/gemini\.google\.com/.test(f.url ?? '') ? ['Google Gemini'] : [])]) { const there = await goToTab(nome, 'chrome', { largo: true }); if (there) return there; }
+  return false;
+};
+
 /** O endereço só preenche a pergunta: falta apertar Enviar. Aperta apenas com o nosso texto no campo. */
 const SEND = `${CODE}
 ${WINDOW_LIST}
@@ -178,7 +201,7 @@ const pressSend = async (order) => {
 };
 
 /** @returns {Promise<{ fala: string }>} */
-export async function runFavorite(r, { read = readFavorites, open = openChrome, copy = copyToClipboard, send = pressSend, now = Date.now } = {}) {
+export async function runFavorite(r, { read = readFavorites, open = openChrome, show = open === openChrome ? showInChrome : open, goTo = open === openChrome ? goToFavorite : async () => false, other = openWeb, copy = copyToClipboard, send = pressSend, now = Date.now } = {}) {
   const FAIL = { fala: 'Não consegui abrir o Chrome.' };
   if (r.acao === 'varias') {
     const falas = [];
@@ -199,12 +222,17 @@ export async function runFavorite(r, { read = readFavorites, open = openChrome, 
     return { fala: `Abri o ${site.nome}. Ele não aceita a pergunta pronta, então copiei o texto: é só colar.` };
   }
   const list = read();
-  if (r.acao === 'chatgpt') return (await open(chatSite(list)?.url ?? ASKS.chatgpt.url)) ? { fala: 'Abri o ChatGPT no Chrome.' } : FAIL;
+  if (r.acao === 'chatgpt' && !r.novo && await goTo({ nome: 'ChatGPT', url: ASKS.chatgpt.url })) return { fala: 'O ChatGPT já estava aberto no Chrome. Fui até a aba.' };
+  if (r.acao === 'chatgpt') return (await show(chatSite(list)?.url ?? ASKS.chatgpt.url)) ? { fala: 'Abri o ChatGPT no Chrome.' } : FAIL;
   if (!list.length) return { fala: 'Não achei favoritos no Chrome deste computador.' };
   if (r.acao === 'abrir') {
     const f = list.find((x) => x.nome === r.alvo && x.pasta === r.pasta);
     if (!f) return { fala: `Não achei ${r.alvo} nos favoritos.` };
-    return (await open(f.url)) ? { fala: `Abri ${f.nome}.` } : FAIL;
+    if (r.navegador && r.navegador !== 'chrome') return (await other(f.url, { navegador: r.navegador })) ? { fala: `Abri ${f.nome} no ${browserName(r.navegador)}.` } : { fala: `Não consegui abrir ${f.nome} no ${browserName(r.navegador)}.` };
+    const there = r.novo ? false : await goTo(f);
+    if (there) return { fala: there === 'atras' ? `${f.nome} já está aberto no Chrome, atrás da sua tela cheia.` : `${f.nome} já estava aberto no Chrome. Fui até a aba.` };
+    const shown = await show(f.url);
+    return shown ? { fala: `Abri ${f.nome.split(/\s+\|\s+/).at(-1)}${shown === 'atras' ? '. Ficou atrás da sua tela cheia' : ''}.` } : FAIL;
   }
   const missing = r.alvo ? `Não achei ${r.alvo} ${r.pasta ? 'nessa pasta' : 'nos favoritos'}. ` : '';
   if (!r.pasta) listed = { at: now(), pasta: null, alvo: r.alvo };

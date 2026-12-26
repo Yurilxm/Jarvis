@@ -25,7 +25,7 @@ const READ_ONLY = new Set([
   'today', 'checkup', 'auditoria', 'workspace', 'painel', 'status', 'history', 'branch-list', 'scan', 'profile-show', 'voice-status', 'help', 'presence',
   'jira-list', 'jira-list-mine', 'jira-list-done', 'jira-list-all', 'jira-list-of', 'jira-resumo', 'jira-view',
   'pr-list', 'pr-view', 'pr-diff', 'email-clean', 'email-list', 'email-find', 'email-read', 'email-quarantine-status', 'project-readme', 'project-info', 'web-search', 'pause', 'cancel', 'quiet',
-  'thunderbird-open', 'ai-start', 'extension-status', 'extension-files', 'pc-open', 'pc', 'web', 'local', 'explain',
+  'thunderbird-open', 'painel-close', 'ai-start', 'extension-status', 'extension-files', 'pc-open', 'pc', 'web', 'local', 'explain',
   // Estes não rodam direto: a própria ação pergunta antes, dizendo quantos e quais
   'email-remove', 'email-delete', 'email-quarantine-all', 'email-delete-all', 'email-undo', 'email-agent',
 ]);

@@ -19,9 +19,16 @@ export function listTvs() {
   } catch { return []; }
 }
 const save = (list) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list, null, 2), { encoding: 'utf-8', mode: 0o600 }); };
-export function saveTv({ nome, ip, tipo }) {
+/** Número físico da placa de rede: não muda quando o roteador troca o endereço. */
+const isMac = (mac) => /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac ?? '');
+export function saveTv({ nome, ip, tipo, mac }) {
   if (!isHomeIp(ip)) throw new Error('Esse endereço não é da rede de casa.');
   if (!Object.hasOwn(KINDS, tipo)) throw new Error('Ainda não sei controlar esse tipo de aparelho.');
-  save([...listTvs().filter((t) => t.ip !== ip), { nome: String(nome).slice(0, 40), ip, tipo }]);
+  save([...listTvs().filter((t) => t.ip !== ip && !(isMac(mac) && t.mac === mac)), { nome: String(nome).slice(0, 40), ip, tipo, ...(isMac(mac) ? { mac } : {}) }]);
+}
+/** A mesma TV, em outro endereço ou com a placa agora conhecida. Fica no lugar dela na lista. */
+export function updateTv(oldIp, { ip = oldIp, mac }) {
+  if (!isHomeIp(ip)) throw new Error('Esse endereço não é da rede de casa.');
+  save(listTvs().filter((t) => t.ip === oldIp || t.ip !== ip).map((t) => (t.ip === oldIp ? { ...t, ip, ...(isMac(mac) ? { mac } : {}) } : t)));
 }
 export function removeTv(ip) { const all = listTvs(); const rest = all.filter((t) => t.ip !== ip); if (rest.length !== all.length) save(rest); return rest.length !== all.length; }

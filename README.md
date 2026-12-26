@@ -705,7 +705,7 @@ Por voz, no painel ou pelo celular:
 - **Mensagem com hora marcada:** "agenda uma mensagem no WhatsApp para a Ana amanhã às 9 dizendo bom dia". Também "à meia-noite" e "mais tarde às 10". O computador precisa estar ligado e desbloqueado, com o painel aberto; se passar 15 minutos da hora, ele não envia e avisa.
 - **Notion:** "liga o meu Notion" abre a página do token no aplicativo (uma vez só). Crie, copie, e o Jarvis percebe e liga sozinho: ele só confere a área de transferência nos 15 minutos seguintes ao pedido. Depois: "quais são minhas tarefas no Notion", "coloca comprar café no Notion", "marca comprar café como concluída no Notion", "apaga comprar café do Notion" (vai para a lixeira do Notion).
 - **Mexer na janela aberta:** "clica em Entrar", "clica no primeiro vídeo", "escreve react no campo de pesquisa", "aperta enter", "rola para baixo", "fecha essa janela". Botão que envia, apaga ou compra pergunta antes.
-- **Favoritos do Chrome:** "abre a pasta IA dos favoritos" diz o que tem nela e pergunta qual abrir; "vai lá na IA e entra no Kimi" abre direto.
+- **Favoritos do Chrome:** "abre a pasta IA dos favoritos" diz o que tem nela e pergunta qual abrir; "vai lá na IA e entra no Kimi" abre direto. Também basta o nome: "entra na minha faculdade", "abre o Coolify", "abre meu Drive". Abre no Chrome, na conta em que você já entrou.
 - **Limpar o ChatGPT:** "exclui do ChatGPT a conversa capital da França". Pode dizer mais de uma. Ele pergunta com os títulos antes, porque lá não há lixeira.
 - **Perguntar a outra IA:** "entra no ChatGPT e escreve qual a capital da França". Funciona com ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Copilot e Kimi, e com mais de uma: "abre o ChatGPT e pergunta X, depois abre o Gemini e pergunta Y". Se a página não aceitar (sem conta aberta, por exemplo), ele copia o texto para você colar.
 - **Menus do Valorant:** "abre o Valorant e procura partida", "abre a loja do Valorant". Ele lê a tela com o leitor de texto do Windows, sem enviar imagem, e pergunta antes. Só clica com o menu inicial na tela. A Riot pode punir contas por programas que clicam sozinhos: use por sua conta. O clique traz o jogo para a frente por um instante.
@@ -781,7 +781,11 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | :--- | :--- |
 | "O que eu tenho amanhã?", "Qual é meu próximo compromisso?" | Lê o Google Agenda e os lembretes do Jarvis |
 | "Modo trabalho" | Faz os passos da rotina, em ordem |
-| "Cheguei em casa", "modo cinema", "tô saindo de casa" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
+| "Hora de jogar", "bora jogar" | Abre WhatsApp, Steam e Discord, confere se a conta do Discord é a sua (se for a de outra pessoa, sai dela) e pergunta qual jogo abrir |
+| "Hora de trabalhar", "hora de estudar", "hora de descansar" | As mesmas rotinas, também no painel, em "Comandos", que mostra o que cada uma faz |
+| "Entra na minha conta da Steam" | Escolhe a sua conta na tela da Steam. Antes, uma vez: "minha conta da Steam é…" |
+| "Tô saindo de casa" | Desliga a TV e pergunta se desliga o computador ou só bloqueia. Sem resposta, bloqueia |
+| "Cheguei em casa", "modo cinema" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
 | "Como eu conecto a TV?", "procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
 | "Coloca Naruto temporada 2 episódio 5 no minuto 10 na TV", "coloca o filme Creed 2 na TV" | Vai direto ao ponto pedido. Sem o minuto, começa do início |
 | "Em qual episódio eu parei em Black Clover?", "onde eu parei em Creed 2 na TV?" | Diz o episódio e o minuto, e avisa se ele já acabou. Só olha, sem pôr para tocar |
@@ -798,6 +802,8 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 8 passos |
 | "Modo ditado" … "fim do ditado" | Escreve o que você fala onde o cursor estiver |
 | "Digita: bom dia, tudo bem?" | Escreve só essa frase |
+| "Modo anotar" … "pode parar" | Você vai falando e ele vai escrevendo no Bloco de Notas. A IA separa a anotação do pensamento em voz alta; "tira isso" corrige |
+| "Coloca a calculadora em cima na direita", "mais pra esquerda" | Move a janela sem mudar o tamanho |
 | "Chrome na esquerda, VS Code na direita" | Divide a tela entre programas abertos |
 | "O que está ocupando mais espaço no disco?" | Mede as pastas maiores; nada é apagado |
 | "Abre a Kick no canal do TCK" | Procura o canal na Kick e abre |

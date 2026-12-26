@@ -2,11 +2,12 @@ import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingP
 import { normalize } from './intentMatcher.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
+import { isRiot, openRiot, riotSaid } from '../pc/games.js';
 import { siteTab } from '../pc/tabs.js';
 import { findBrowser, openWeb } from '../pc/web.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { siteTab, browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { openRiot, siteTab, browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -119,6 +120,10 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
   // Antes da lista: "navegador" é o preferido, não o primeiro com esse nome
   if (/^(navegador|internet)( (padrao|preferido))?$/.test(r.alvo) && await d.openUrl('https://www.google.com')) return say('Abri o navegador.');
   const found = findApp(r.alvo, await d.listApps());
+  if (found.length === 1 && isRiot(found[0]) && !r.novo) {
+    await speak(`Abrindo ${found[0].nome}. Leva alguns segundos.`, { bargeIn: false });
+    return say(riotSaid(found[0].nome, (await d.openRiot(found[0], { launch: d.launchApp })).estado));
+  }
   if (found.length === 1) {
     const shown = await (r.novo ? d.launchApp(found[0], { novo: true }) : d.launchApp(found[0]));
     if (shown === 'aberto') return say(`O ${found[0].nome} já estava aberto. Coloquei na sua frente.`);

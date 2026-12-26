@@ -12,25 +12,34 @@ let ocupado = false;
 
 // ─── Achar a TV ───────
 
-const ESTADO = { ocupada: 'O computador está usando a TV agora, e ela só atende um por vez. Use o painel do computador ou espere um minuto.', permitir: 'A TV está perguntando se este celular pode controlá-la. Na tela dela, marque Sempre permitir e confirme.', 'sem-resposta': 'A TV não está respondendo. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em Procurar a TV.' };
+const ESTADO = { ocupada: 'O computador está usando a TV agora, e ela só atende um por vez. Use o painel do computador ou espere um minuto.', permitir: 'A TV está perguntando se este celular pode controlá-la. Na tela dela, marque Sempre permitir e confirme.', 'sem-resposta': 'A TV não está respondendo. O roteador pode ter trocado o endereço dela. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em Procurar a TV.' };
+// Com cabo e Wi-Fi juntos, o cabo responde pelo endereço do Wi-Fi e o celular fala com a entrada errada
+const DUAS_REDES = 'Não achei a TV. Se a TV Box estiver com o cabo de rede e o Wi-Fi ligados ao mesmo tempo, deixe só um dos dois e procure de novo.';
+let procurou = false;
 let pronta = false;
 async function achar(procurar = false) {
   const [tv] = listTvs();
   let estado = tv ? await pedir('ligar', tv.ip) : 'sem-resposta';
   // Só procura na rede quando a pessoa toca no botão: ela pode estar no Wi-Fi de outro lugar
   if (estado === 'sem-resposta' && procurar) {
-    for (const ip of JSON.parse(await pedir('procurar') ?? '[]')) {
+    const guardar = (ip) => { localStorage.setItem('tv.json', '[]'); saveTv({ nome: 'TV Box', ip, tipo: 'adb' }); };
+    const achadas = JSON.parse(await pedir('procurar') ?? '[]');
+    let ocupada = null;
+    procurou = true;
+    for (const ip of achadas) {
       estado = await pedir('ligar', ip);
-      if (estado === 'sem-resposta') continue;
-      if (estado === 'ocupada') continue;
-      localStorage.setItem('tv.json', '[]');
-      saveTv({ nome: 'TV Box', ip, tipo: 'adb' });
+      if (estado === 'ocupada') ocupada ??= ip;
+      if (estado === 'sem-resposta' || estado === 'ocupada') continue;
+      guardar(ip);
       break;
     }
+    // O computador está com ela: guarda o endereço novo, senão a busca teria de ser repetida depois
+    if (ocupada && estado !== 'pronta' && estado !== 'permitir') { estado = 'ocupada'; if (achadas.length === 1) guardar(ocupada); }
   }
   const antes = pronta;
   pronta = estado === 'pronta';
-  if (!pronta) dizer(ESTADO[estado] ?? ESTADO['sem-resposta'], estado !== 'permitir');
+  if (pronta) procurou = false;
+  if (!pronta) dizer(estado === 'sem-resposta' && procurou ? DUAS_REDES : ESTADO[estado] ?? ESTADO['sem-resposta'], estado !== 'permitir');
   else if (!antes) dizer('TV conectada. Fale, escreva ou use os botões.');
   $('tela').hidden = !pronta;
   $('procurar').hidden = estado !== 'sem-resposta';

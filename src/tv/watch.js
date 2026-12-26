@@ -877,10 +877,28 @@ export function whereRequest(said, { near = false, hasTv = listTvs().length > 0 
   return { acao: 'onde', ...(nome && nome.split(' ').length <= 7 ? { nome } : {}), ...(temporada ? { temporada } : {}) };
 }
 
+/** "Coloca no episódio que eu parei de Black Clover", "coloca lá o episódio que eu parei, quero assistir". @returns {{ acao: 'continuar', retomar: true, nome?: string }|null} */
+export function resumeRequest(said, { near = false, hasTv = listTvs().length > 0, known = knownTitles } = {}) {
+  const t = said.replace(/[,.;:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!hasTv || t.split(' ').length > 25 || /\b(nao|projeto|codigo|livro|podcast|celular|computador|jogo|tarefa|netflix|spotify|you ?tube|musica|relatorio|texto|conversa|lembr\w+|avis\w+)\b/.test(t)) return null;
+  const verb = /^(?:(?:entao|agora|ai|e|ah|ta|ok|voce|pode|consegue|eu quero que voce|quero que voce) )*(?:coloc\w+|bot(?:a|ar|e|o)|poe|por|abr\w+|continu\w+|retom\w+|toc(?:a|ar|que)|solt\w+|volt\w+|entr\w+|vai|quero (?:continuar|assistir|ver))\b/;
+  const mine = /\b(?:(?:que|de|do|em|n[oa]|la|ali)? ?onde|que|em que|de que) (?:eu |a gente |nos )?(?:parei|parou|paramos|tinha parado|estava|tava|fiquei)\b/;
+  if (!verb.test(t) || !mine.test(t)) return null;
+  const episode = /\b(?:episodio|capitulo)\b/.test(t);
+  let nome = t.replace(PLACE, ' ').replace(verb, ' ').replace(mine, ' ').replace(/\b(?:(?:eu )?quero (?:assistir|ver|continuar)|por favor|(?:pra|para) mim|(?:n?[oa] )?(?:mesmo )?(?:ultimo )?(?:episodio|capitulo)|onde)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  for (let old = ''; old !== nome;) { old = nome; nome = nome.replace(/^(?:e|la|ai|ali|em|n[oa]s?|d[eoa]s?|o|a|que|eu|agora|assistindo|assistir|serie|anime|filme|desenho)(?: |$)/, '').replace(/(?:^| )(?:e|la|ai|em|n[oa]s?|d[eoa]s?|o|a|que|eu|agora|mesmo|assistindo|serie|anime|filme)$/, '').trim(); }
+  if (nome.split(' ').length > 7) return null;
+  const seen = nome && known().some((k) => sameTitle(nome, k));
+  if (!episode && !near && !TV_WORD.test(t) && !seen && !/\b(?:assistir|assistindo|serie|anime|filme|desenho)\b/.test(t)) return null;
+  return { acao: 'continuar', retomar: true, ...(nome ? { nome } : {}) };
+}
+
 /** @param {string} t - Frase já normalizada, sem o chamado. @returns {object|null} */
 export function watchRequest(t, { near = false } = {}) {
   const where = whereRequest(t, { near });
   if (where) return where;
+  const resume = resumeRequest(t, { near });
+  if (resume) return resume;
   const favorite = favoriteRequest(t);
   if (favorite) return favorite;
   if (/^(?:atualiz|salv|guard|grav|l[ei]|quais|mostr|list)\w* .*\bcana(?:l|is) favoritos\b/.test(t) || /^(?:atualiz|salv|guard)\w* .*\bfavoritos .*\btv\b/.test(t)) return { acao: 'salvar-canais' };
@@ -910,9 +928,9 @@ export function watchRequest(t, { near = false } = {}) {
   if (find && !NOT_TITLE.test(find) && !/^(rede|aparelho|[oa])\b/.test(find)) return tube ? { acao: 'youtube', termo: find } : { acao: 'pesquisar', termo: find };
   const rest = core.match(/^(?:quero (?:assistir|ver)|assist\w+|abr\w+|coloc\w+|bot(?:a|ar|e)|poe|entr\w+|vai|solt\w+|volt\w+(?= (?:para|pr[oa]|n[oa]) )|toc(?:a|ar|que)|continu\w+|retom\w+|mostr\w+)(?: (.+))?$/)?.[1]?.trim();
   if (tube) return rest && !NOT_TITLE.test(rest) ? { acao: 'youtube', termo: rest.replace(/^(?:o |um )?video (?:d[eoa] )?/, ''), tocar: true } : null;
-  const resume = /^(continu|retom)/.test(core);
+  const again = /^(continu|retom)/.test(core);
   if (brasil && /^(abr\w+|entr\w+|coloc\w+)(?: n?[oa])?$/.test(core)) return { acao: 'inicio-app' };
-  if (!rest) return resume ? { acao: 'continuar' } : null;
+  if (!rest) return again ? { acao: 'continuar' } : null;
   const what = rest.replace(/^(?:(?:n?[oa]s?|em|um|uma|meus?|minhas?|pr[oa]|para) )+/, '');
   if (/^(historico|listagem|lista)$/.test(what) && !/minha lista/.test(core)) return { acao: 'lista', lista: 'historico' };
   if (/^(favoritos?)$/.test(what)) return { acao: 'lista', lista: 'favoritos' };
@@ -925,6 +943,6 @@ export function watchRequest(t, { near = false } = {}) {
     return { acao: 'continuar', retomar: true, ...(nome && !/^(episodio|ultimo|anime|serie|filme)$/.test(nome) ? { nome } : {}) };
   }
   const nome = what.replace(/^(?:assistindo|assistir|ver|vendo|passar) (?:[oa] )?/, '').replace(/^(?:anime|filme|serie|desenho|episodio) (?:d[eoa] )?/, '');
-  if (NOT_TITLE.test(nome)) return resume ? { acao: 'continuar' } : null;
-  return { acao: 'continuar', nome, ...(resume ? { retomar: true } : {}) };
+  if (NOT_TITLE.test(nome)) return again ? { acao: 'continuar' } : null;
+  return { acao: 'continuar', nome, ...(again ? { retomar: true } : {}) };
 }

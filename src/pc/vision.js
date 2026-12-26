@@ -13,6 +13,7 @@ const SCRIPT = `${CODE}
 ${WINDOW_LIST}
 Add-Type -AssemblyName System.Drawing,System.Runtime.WindowsRuntime;
 $u=Add-Type -PassThru -Name V -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr d, uint f); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);';
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;namespace J{public static class Mouse{[StructLayout(LayoutKind.Sequential)]struct P{public int X,Y;}[DllImport("user32.dll")]static extern bool GetCursorPos(out P p);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);public static int[] Onde(){P p;GetCursorPos(out p);return new[]{p.X,p.Y};}}}';
 function Espera($op,$tipo) { $m=[WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1; $t=$m.MakeGenericMethod($tipo).Invoke($null,@($op)); [void]$t.Wait(15000); $t.Result }
 function Foto($direto) {
   $b=$c::Bounds(); $w=$b.r-$b.l; $a=$b.b-$b.t; if ($w -lt 50 -or $a -lt 50) { return $null }
@@ -38,13 +39,25 @@ if ($o.processo) { $w=$janelas | Where-Object { $_.p -match $o.processo } | Sele
 if (!$w) { Sair 'sem-janela' }
 $w0=$w.h; $c::Use($w0);
 if ($o.op -eq 'clicar') { if (!$c::Front()) { Sair 'foco' }; Start-Sleep -Milliseconds 350; $b=$c::Bounds(); $ok=$c::ClickAt($b.l+$o.x,$b.t+$o.y); Start-Sleep -Milliseconds 200; if ($o.devolve) { $c::Return() }; Sair $(if ($ok) { 'ok' } else { 'nao-clicou' }) }
-$i=$null; if (!$u::IsIconic($w.h)) { $i=Foto $true; if ($i -and (Vazia $i)) { $i.Dispose(); $i=$null } }
+if ($o.op -eq 'escolher') {
+  # Os quadros não têm nome: ele só aparece embaixo, com o mouse em cima. Clica apenas onde leu o nome certo
+  function Chave($t) { ($t.ToLower() -replace '[^a-z0-9]','') -replace '0','o' -replace '[1l]','i' -replace '5','s' }
+  if (!$c::Front()) { Sair 'foco' }; Start-Sleep -Milliseconds 400; $b=$c::Bounds(); $e=($b.r-$b.l)/$o.larg; $z=2; $n=0; $quer=Chave $o.nome; $antes=[J.Mouse]::Onde(); $achou=$null; $vistos=0;
+  foreach ($px in $o.xs) {
+    [void][J.Mouse]::SetCursorPos([int]($b.l+$px*$e),[int]($b.t+$o.y*$e)); Start-Sleep -Milliseconds 450; if (![JarvisLista.L]::Now().Equals([IntPtr]$w.h)) { Sair 'foco' }
+    $i=Foto $false; $m=Cor $i (-1); $x=@(Le $m); $m.Dispose(); $i.Dispose();
+    $perto=@($x | Where-Object { [Math]::Abs($_.l+$_.w/2-$px*$e) -lt 60*$e -and $_.t -gt ($o.y+45)*$e -and $_.t -lt ($o.y+90)*$e }); if ($perto.Count) { $vistos++ }
+    if ($perto | Where-Object { (Chave $_.n) -ceq $quer }) { $achou=$px; break } }
+  if ($achou -ne $null -and !$o.ensaio) { [void]$c::ClickAt([int]($b.l+$achou*$e),[int]($b.t+$o.y*$e)); Start-Sleep -Milliseconds 300 }
+  [void][J.Mouse]::SetCursorPos($antes[0],$antes[1]); if ($o.devolve) { $c::Return() }; Sair $(if ($achou -ne $null) { 'ok' } else { 'nao-achei' }) @{ em=$achou; vistos=$vistos } }
+if ($o.calado -and $u::IsIconic($w.h)) { Sair 'minimizada' }; $i=$null; if (!$u::IsIconic($w.h)) { $i=Foto $true; if ($i -and (Vazia $i)) { $i.Dispose(); $i=$null } }
+if (!$i -and $o.calado) { Sair 'sem-imagem' }
 if (!$i) { if (!$c::Front()) { Sair 'foco' }; Start-Sleep -Milliseconds 600; $i=Foto $false; if ($o.devolve) { $c::Return() } }
 if (!$i) { Sair 'sem-imagem' }
 $z=2; $n=0; $x=@(); foreach ($cor in -1,0,2) { $m=Cor $i $cor; $x+=@(Le $m); $m.Dispose() }; $i.Dispose(); Sair 'ok' @{ h="$($w.h)"; palavras=$x }
 } catch { Sair $(if ("$_" -match 'foco') { 'foco' } else { 'erro' }) }`;
 
-/** @param {{ op: 'ler'|'clicar', h?: string, processo?: string, x?: number, y?: number, devolve?: boolean }} order */
+/** `escolher`: passa o mouse em cada ponto de `xs` (em uma janela de largura `larg`) e clica onde o nome lido for o pedido; `ensaio` não clica. @param {{ op: 'ler'|'clicar'|'escolher', nome?: string, xs?: number[], larg?: number, ensaio?: boolean, h?: string, processo?: string, x?: number, y?: number, devolve?: boolean, calado?: boolean }} order - `calado`: só olha; não traz a janela para a frente */
 export const driveVision = async (order, { run = powershell } = {}) => {
   const r = JSON.parse(await run(SCRIPT, { JARVIS_CONVERSA: JSON.stringify(order) }, 40000));
   return r.palavras === undefined ? r : { ...r, palavras: [r.palavras].flat().filter(Boolean) };

@@ -94,3 +94,27 @@ export async function discover(deps = {}) {
   }));
   return all.sort((a, b) => (a.tipo ? RANK.indexOf(a.tipo) : 99) - (b.tipo ? RANK.indexOf(b.tipo) : 99));
 }
+
+/** A placa de quem está nesse endereço agora. @returns {Promise<string|null>} */
+export async function macOf(ip, { card = homeCard, neighbors: list = neighbors } = {}) {
+  if (handsOff() && card === homeCard) return null;
+  const base = card()?.base;
+  return base && ip.startsWith(`${base}.`) ? (await list(base)).find((n) => n.ip === ip)?.mac ?? null : null;
+}
+
+/**
+ * O roteador troca o endereço da TV de tempos em tempos. Com a placa conhecida,
+ * acha a mesma; sem ela, só serve se houver um único aparelho com o controle ligado (e quem chama confere se ele já autorizou).
+ * @param {{ ip: string, mac?: string }} tv @returns {Promise<{ ip: string, mac: string }|null>}
+ */
+export async function findAgain(tv, deps = {}) {
+  if (handsOff() && !deps.card) return null;
+  const d = { ...DEFAULTS, ...deps };
+  const card = d.card();
+  if (!card) return null;
+  await d.knock(card);
+  const people = (await d.neighbors(card.base)).filter((n) => n.ip !== card.ip);
+  const open = (await Promise.all(people.map(async (n) => (await d.isOpen(n.ip, 5555) ? n : null)))).filter(Boolean);
+  // No cabo e no Wi-Fi ao mesmo tempo, a TV Box aparece ora com uma placa, ora com a outra
+  return open.find((n) => tv.mac && n.mac === tv.mac) ?? (open.length === 1 ? open[0] : null);
+}

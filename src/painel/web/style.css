@@ -78,6 +78,12 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300p
 .partes .importante b { color: var(--alerta); }
 .partes.duas { grid-template-columns: repeat(2, 1fr); margin: 0 0 14px; }
 .listas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.conjunto { padding: 12px 0; border-top: 1px solid var(--linha); }
+.conjunto header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.conjunto h4, .conjunto header .nota { margin: 0; }
+.conjunto header button { flex: none; margin: 0; }
+.conjunto summary { cursor: pointer; padding: 6px 0; font-size: 14px; }
+.conjunto ol { margin: 8px 0; padding-left: 22px; list-style: decimal; font-size: 14px; }
 .atualizar-lista { margin-bottom: 16px; }
 
 /* ─── Listas ─── */

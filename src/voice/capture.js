@@ -164,6 +164,7 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
     };
 
     let finished = false;
+    const rest = []; // o que já veio depois do fim: é o começo da próxima fala
     const finish = (reason) => {
       if (finished) return;
       finished = true;
@@ -180,14 +181,14 @@ export function captureCommandPhrase(stream, sampleRate, opts = {}) {
         const from = Math.max(0, levels.findIndex((l) => l > gate()) - PRE_ROLL_WINDOWS);
         const to = levels.findLastIndex((l) => l > gate()) + 1 + PRE_ROLL_WINDOWS;
         writeWavFile(outPath, boostQuiet(Buffer.concat(gate() > noise.threshold() ? windows.slice(from, to) : windows)), { sampleRate });
-        resolve({ path: outPath, level: loud, hadVoice: true, durationMs: totalMs, reason });
+        resolve({ rest, path: outPath, level: loud, hadVoice: true, durationMs: totalMs, reason });
       } catch (err) {
         reject(err);
       }
     };
 
     const onWindow = (win) => {
-      if (finished) return;
+      if (finished) { rest.push(win); return; }
       totalMs += WINDOW_MS;
       windows.push(win);
 

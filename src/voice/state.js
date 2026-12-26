@@ -165,19 +165,20 @@ export const voiceLeftBehind = () => Boolean(readJson(livePath()));
  * Pede algo ao listener em execucao.
  * @param {"cancel"|"stop"} command
  */
-export function sendVoiceControl(command) {
-  writeJson(controlPath(), { command, at: Date.now() });
+export function sendVoiceControl(command, extra = {}) {
+  writeJson(controlPath(), { ...extra, command, at: Date.now() });
 }
 
 /**
  * Consome o pedido pendente, se houver. Pedidos antigos sao descartados.
- * @returns {"cancel"|"stop"|null}
+ * @returns {"cancel"|"stop"|{ ask: string }|null} `ask`: conjunto clicado no painel, para fazer e ouvir a resposta
  */
 export function takeVoiceControl() {
   if (!fs.existsSync(controlPath())) return null;
   const raw = readJson(controlPath());
   try { fs.rmSync(controlPath(), { force: true }); } catch { /* ignore */ }
   if (!raw || Date.now() - raw.at > CONTROL_TTL_MS) return null;
+  if (raw.command === "ask" && typeof raw.text === "string") return { ask: raw.text.slice(0, 100) };
   return raw.command === "cancel" || raw.command === "stop" ? raw.command : null;
 }
 

@@ -80,10 +80,12 @@ foreach ($x in $o.alvos) { $a=$abas[$x.i]; $b=$null;
 try { $s=$null; if ($antes -and $antes.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$s)) { $s.Select() } } catch {}
 Sair 'ok' @{ fechadas=$n }`;
 /** O site já está em uma aba desse navegador? Vai até ela, sem abrir outra. @returns {Promise<true|'atras'|false>} */
-export async function goToTab(nome, navegador, { drive = driveTabs, windows = process.platform === 'win32' } = {}) {
+export async function goToTab(nome, navegador, { largo = false, drive = driveTabs, windows = process.platform === 'win32' } = {}) {
   if (!windows || handsOff() && drive === driveTabs) return false;
   const name = nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const r = await drive({ op: 'ir', processo: PROCESS[navegador], padrao: `^(\\(\\d+\\) )?${name}( [-–—|].*)?$|[-–—|/] ${name}( [-–—] .*)?$` }).catch(() => null);
+  // `largo`: "My project ・ Render Dashboard" também é o Render
+  const wide = largo ? `|[-–—|・·•:] ${name}( [^\\s-–—|・·•:]+){0,2}$` : '';
+  const r = await drive({ op: 'ir', processo: PROCESS[navegador], padrao: `^(\\(\\d+\\) )?${name}( [-–—|].*)?$|[-–—|/] ${name}( [-–—] .*)?$${wide}` }).catch(() => null);
   return r?.estado === 'ok' ? (r.atras ? 'atras' : true) : false;
 }
 /** Procura no navegador em que esse site abriria. */

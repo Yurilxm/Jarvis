@@ -1,7 +1,8 @@
 import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { APPS, connectAdb, sendTv } from './control.js';
 import { discover } from './discover.js';
-import { listTvs, saveTv } from './store.js';
+import { reachTv } from './reach.js';
+import { listTvs, removeTv, saveTv } from './store.js';
 import { device } from './ui.js';
 import { CHANNEL, runWatch, watchRequest } from './watch.js';
 
@@ -77,9 +78,9 @@ const STEPS = [
 const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 /** @returns {Promise<{ fala: string, linhas?: string[], titulo?: string }>} */
-export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, open = device, guess, now = Date.now } = {}) {
+export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, forget = removeTv, reach = (t, o) => reachTv(t, { connect, ...o }), open = device, guess, now = Date.now } = {}) {
   if (r.acao !== 'como-conectar') talk = { at: now() };
-  const [tv] = tvs();
+  let [tv] = tvs();
   if (r.acao === 'como-conectar') return { fala: `${tv ? `Já controlo ${tv.nome}. Para outra: ` : ''}Primeiro, deixe a TV ligada e no mesmo Wi-Fi do computador. Se for Android, abra Configurações, Sobre, e aperte OK sete vezes em Número da versão. Depois, em Opções do desenvolvedor, ligue a Depuração USB e a de rede. Aí me diga: procura a TV na rede. E, na tela da TV, marque Sempre permitir. Se os sete toques não fizerem nada, o fabricante escondeu essa opção, e aí eu não consigo controlar.`, linhas: STEPS, titulo: 'Conectar a TV' };
   if (r.acao === 'situacao') return { fala: tv ? `Sim. Controlo ${tvs().map((x) => x.nome).join(' e ')}.` : NONE };
   if (r.acao === 'procurar') {
@@ -91,7 +92,8 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
       const nome = ready[0].tipo === 'roku' ? 'Roku' : 'TV Box';
       const state = ready[0].tipo === 'adb' ? await connect(ready[0].ip) : 'pronta';
       if (state === 'sem-resposta') return { fala: 'Achei uma TV com o controle pela rede ligado, mas ela não respondeu. Tente de novo.', linhas };
-      save({ nome, ip: ready[0].ip, tipo: ready[0].tipo });
+      save({ nome: tv && tvs().length === 1 ? tv.nome : nome, ip: ready[0].ip, tipo: ready[0].tipo, mac: ready[0].mac });
+      if (tv && tvs().length > 1 && tv.ip !== ready[0].ip && tv.tipo === ready[0].tipo && !found.some((x) => x.ip === tv.ip)) forget(tv.ip); // o endereço antigo dela
       return { fala: state === 'permitir' ? ALLOW : `Achei e guardei: ${nome}. Agora diga: liga a TV, ou: abre a Netflix na TV.`, linhas };
     }
     if (ready.length) return { fala: `Achei ${ready.length} aparelhos que consigo controlar. Escolha no terminal: jarvis tv usar, e o endereço.`, linhas };
@@ -103,12 +105,19 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
   if (r.acao === 'assistir') {
     if (tv.tipo === 'roku' && /^(pausar|tocar)$/.test(r.pedido.acao)) return { fala: await send(tv, { tecla: 'pausar' }) === 'ok' ? 'Pronto.' : `${tv.nome} não respondeu.` };
     if (tv.tipo !== 'adb') return { fala: 'Isso só funciona na TV Box com Android.' };
-    const state = await connect(tv.ip);
+    const found = await reach(tv, { force: true });
+    const state = found.estado;
+    tv = found.tv;
     if (state !== 'pronta') return { fala: state === 'permitir' ? ALLOW : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
     return { fala: await runWatch(r.pedido, open(tv.ip), { guess }) };
   }
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
-  const estado = await send(tv, r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes });
+  const what = r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes };
+  let estado = await send(tv, what);
+  if (estado === 'sem-resposta' && tv.tipo === 'adb') {
+    const found = await reach(tv, { force: true });
+    if (found.tv.ip !== tv.ip) { tv = found.tv; estado = found.estado === 'pronta' ? await send(tv, what) : found.estado; }
+  }
   if (estado === 'sem-volume') return { fala: 'Nessa TV só consigo aumentar e abaixar o volume, sem escolher o número.' };
   if (estado === 'ok' && r.acao === 'volume') return { fala: `Volume da TV em ${r.valor}.` };
   // Dormindo, a TV Box sai da rede: só o controle dela a acorda

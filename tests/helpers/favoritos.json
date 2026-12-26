@@ -1,0 +1,280 @@
+{
+ "roots": {
+  "bookmark_bar": {
+   "type": "folder",
+   "name": "Barra de favoritos",
+   "children": [
+    {
+     "type": "folder",
+     "name": "IA",
+     "children": [
+      {
+       "type": "url",
+       "name": "Kimi",
+       "url": "https://www.kimi.com/"
+      },
+      {
+       "type": "url",
+       "name": "Gemini",
+       "url": "https://gemini.google.com/"
+      },
+      {
+       "type": "url",
+       "name": "DeepSeek",
+       "url": "https://chat.deepseek.com/"
+      },
+      {
+       "type": "url",
+       "name": "ChatGPT",
+       "url": "https://chatgpt.com/"
+      },
+      {
+       "type": "url",
+       "name": "Claude",
+       "url": "https://claude.ai/"
+      },
+      {
+       "type": "url",
+       "name": "v0 por Vercel",
+       "url": "https://v0.app/"
+      },
+      {
+       "type": "url",
+       "name": "Genspark",
+       "url": "https://www.genspark.ai/"
+      },
+      {
+       "type": "url",
+       "name": "Copilot",
+       "url": "https://copilot.microsoft.com/"
+      },
+      {
+       "type": "url",
+       "name": "Perplexity",
+       "url": "https://perplexity.ai/"
+      },
+      {
+       "type": "url",
+       "name": "Chat AI",
+       "url": "https://chat-box.ai/"
+      }
+     ]
+    },
+    {
+     "type": "folder",
+     "name": "Línguas",
+     "children": [
+      {
+       "type": "url",
+       "name": "Duolingo",
+       "url": "https://www.duolingo.com/"
+      }
+     ]
+    },
+    {
+     "type": "url",
+     "name": "YouTube",
+     "url": "https://www.youtube.com/"
+    },
+    {
+     "type": "url",
+     "name": "Kick",
+     "url": "https://kick.com/"
+    },
+    {
+     "type": "url",
+     "name": "Docs",
+     "url": "https://docs.google.com/"
+    },
+    {
+     "type": "url",
+     "name": "Drive",
+     "url": "https://drive.google.com/"
+    },
+    {
+     "type": "folder",
+     "name": "Estudo programação",
+     "children": [
+      {
+       "type": "url",
+       "name": "Codecademy",
+       "url": "https://www.codecademy.com/"
+      },
+      {
+       "type": "url",
+       "name": "W3Schools",
+       "url": "https://www.w3schools.com/"
+      },
+      {
+       "type": "url",
+       "name": "Hugging Face",
+       "url": "https://huggingface.co/"
+      },
+      {
+       "type": "url",
+       "name": "GitGuard",
+       "url": "https://www.gitguard.com.br/"
+      }
+     ]
+    },
+    {
+     "type": "folder",
+     "name": "Ferramentas",
+     "children": [
+      {
+       "type": "url",
+       "name": "Coolors",
+       "url": "https://coolors.co/"
+      },
+      {
+       "type": "url",
+       "name": "Google Fonts",
+       "url": "https://fonts.google.com/"
+      },
+      {
+       "type": "url",
+       "name": "Descubra modelos | Figma",
+       "url": "https://www.figma.com/"
+      },
+      {
+       "type": "url",
+       "name": "CodePen",
+       "url": "https://codepen.io/"
+      }
+     ]
+    },
+    {
+     "type": "folder",
+     "name": "Faculdade",
+     "children": [
+      {
+       "type": "url",
+       "name": "UVA",
+       "url": "http://aluno.exemplo.br/"
+      },
+      {
+       "type": "url",
+       "name": "Humanizador",
+       "url": "https://quillbot.com/"
+      },
+      {
+       "type": "url",
+       "name": "Copilot",
+       "url": "https://m365.cloud.microsoft/"
+      }
+     ]
+    },
+    {
+     "type": "folder",
+     "name": "Trabalho",
+     "children": [
+      {
+       "type": "url",
+       "name": "Jira",
+       "url": "http://exemplo.atlassian.net/"
+      },
+      {
+       "type": "url",
+       "name": "GitHub",
+       "url": "https://github.com/"
+      },
+      {
+       "type": "url",
+       "name": "Supabase",
+       "url": "https://supabase.com/"
+      },
+      {
+       "type": "url",
+       "name": "Teams",
+       "url": "https://teams.microsoft.com/"
+      },
+      {
+       "type": "url",
+       "name": "Yahoo",
+       "url": "https://mail.yahoo.com/"
+      },
+      {
+       "type": "url",
+       "name": "Outlook",
+       "url": "https://outlook.office.com/"
+      },
+      {
+       "type": "url",
+       "name": "LinkedIn",
+       "url": "https://www.linkedin.com/"
+      },
+      {
+       "type": "url",
+       "name": "Arian",
+       "url": "http://arian.exemplo/"
+      },
+      {
+       "type": "url",
+       "name": "Meet",
+       "url": "https://meet.google.com/"
+      },
+      {
+       "type": "url",
+       "name": "Envio de Arquivos Grandes",
+       "url": "https://www.transfernow.net/"
+      },
+      {
+       "type": "url",
+       "name": "IRIS",
+       "url": "http://iris.exemplo/"
+      },
+      {
+       "type": "url",
+       "name": "Coolify",
+       "url": "http://coolify.exemplo/"
+      },
+      {
+       "type": "url",
+       "name": "Gitea",
+       "url": "http://gitea.exemplo/"
+      }
+     ]
+    },
+    {
+     "type": "folder",
+     "name": "Valorant",
+     "children": [
+      {
+       "type": "url",
+       "name": "Flash",
+       "url": "https://antiflash.live/"
+      }
+     ]
+    },
+    {
+     "type": "url",
+     "name": "Render",
+     "url": "https://dashboard.render.com/"
+    },
+    {
+     "type": "url",
+     "name": "DIO",
+     "url": "https://web.dio.me/"
+    },
+    {
+     "type": "url",
+     "name": "Arion 3.26.0",
+     "url": "http://arion.exemplo/"
+    },
+    {
+     "type": "url",
+     "name": "Lista de Exercícios",
+     "url": "http://exercicios.exemplo/"
+    },
+    {
+     "type": "url",
+     "name": "OpenRouter",
+     "url": "https://openrouter.ai/"
+    }
+   ]
+  },
+  "other": {
+   "children": []
+  }
+ }
+}

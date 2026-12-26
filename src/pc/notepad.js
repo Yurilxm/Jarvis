@@ -47,7 +47,7 @@ export function notepadRequest(text) {
 }
 
 /** O campo do Bloco de Notas aceita o texto inteiro por mensagem. Tecla por tecla, ele perdia letras. */
-const PAGE_CODE = `
+export const PAGE_CODE = `
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices;
 namespace JarvisNota { public static class N {
@@ -63,6 +63,18 @@ namespace JarvisNota { public static class N {
   public static int Size(IntPtr h) { return (int)SendMessage(h, 0xE, IntPtr.Zero, IntPtr.Zero); }
   static string Text(IntPtr h) { int n = Size(h); var s = new StringBuilder(n + 2); SendMessage(h, 0xD, new IntPtr(n + 1), s); return s.ToString(); }
   static string Flat(string s) { return s.Replace("\\r", "").Replace("\\n", ""); }
+  static string One(string s) { return s.Replace("\\r\\n", "\\r").Replace("\\n", "\\r"); }
+  /** Onde começa a última linha igual a esta; -1 se não há. */
+  static int Line(string all, string line) { int at = all.Length; while (at > 0 && (at = all.LastIndexOf(line, at - 1, StringComparison.Ordinal)) >= 0) { int e = at + line.Length; if ((at == 0 || all[at - 1] == '\\r') && (e == all.Length || all[e] == '\\r')) return at; if (at == 0) break; } return -1; }
+  public static bool Has(IntPtr h, string line) { return Line(One(Text(h)), line) >= 0; }
+  /** Troca ou apaga uma linha que o Jarvis escreveu; o resto do texto não muda. */
+  public static bool Swap(IntPtr h, string old, string t, bool gone) {
+    var all = One(Text(h)); int at = Line(all, old); if (at < 0) return false; int n = old.Length; if (gone) { t = ""; if (at + n < all.Length) n++; else if (at > 0) { at--; n++; } }
+    var c = new StringBuilder(60); GetClassName(h, c, 60); int extra = 0, more = 0; if (c.ToString() == "Edit") { foreach (var x in all.Substring(0, at)) if (x == '\\r') extra++; foreach (var x in all.Substring(at, n)) if (x == '\\r') more++; } // o campo antigo conta duas letras por quebra
+    SendMessage(h, 0xB1, new IntPtr(at + extra), new IntPtr(at + extra + n + more)); SendMessage(h, 0xC2, new IntPtr(1), t);
+    var want = all.Substring(0, at) + t + all.Substring(at + n);
+    for (int i = 0; i < 10; i++) { if (One(Text(h)) == want) return true; System.Threading.Thread.Sleep(80); } return false;
+  }
   /** Escreve no fim e confere se ficou igual. */
   public static bool Add(IntPtr h, string t) {
     int n = Size(h); SendMessage(h, 0xB1, new IntPtr(n), new IntPtr(n)); var before = Text(h);

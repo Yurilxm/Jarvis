@@ -12,22 +12,46 @@ import { normalize, stripWakeWord } from './intentMatcher.js';
 const file = () => dataPath('rotinas.json');
 const MAX_STEPS = 8;
 const DEFAULTS = {
-  trabalho: ['abre o VS Code', 'abre o navegador', 'abre o painel', 'coloca o volume em 30'],
+  trabalho: ['abre o painel', 'abre o navegador', 'coloca o volume em 40'],
   descanso: ['minimiza tudo', 'coloca o volume em 40', 'abre o YouTube'],
 };
 /** Rotinas de casa. Entram junto com as da pessoa; apagou ou trocou, vale a escolha dela. */
 const HOME = {
-  'cheguei em casa': ['liga a TV', 'coloca o volume em 30', 'quais são meus lembretes', 'abre o painel'],
-  cinema: ['liga a TV', 'liga o modo escuro', 'coloca o volume em 50', 'abre a Netflix'],
-  'saindo de casa': ['desliga a TV', 'bloqueia o computador'],
+  'cheguei em casa': ['liga a TV', 'coloca o volume do computador em 40', 'quais são meus lembretes', 'coloca o painel na minha tela'],
+  cinema: ['liga a TV', 'liga o modo escuro', 'abre os filmes do Brasil TV'],
 };
 /** Jeitos de pedir sem dizer "modo". A frase inteira: "ontem cheguei em casa tarde" é conversa. */
 const SAID = [
   [/^(eu )?(ja )?(cheguei|to chegando|estou chegando)( aqui)?( em casa)?( agora)?$/, 'cheguei em casa'],
-  [/^(eu )?(ja )?(to|estou) (saindo|indo embora)( (de|da minha) casa)?( agora)?$|^(eu )?(vou|ja vou) sair de casa( agora)?$/, 'saindo de casa'],
   [/^(hora d[eo] (filme|cinema)|(eu )?vou (ver|assistir) (um |a um )?(filme|serie)( agora)?|sessao de cinema)$/, 'cinema'],
+  [/^(ta na |chegou a )?hora d[eo] (trabalhar|trabalho)( agora)?$|^(bora|vamos|partiu) trabalhar( agora)?$/, 'trabalho'],
+  [/^(ta na |chegou a )?hora d[eo] (estudar|estudo)( agora)?$|^(bora|vamos|partiu) estudar( agora)?$/, 'estudo'],
+  [/^(ta na |chegou a )?hora d[eo] (descansar|descanso|relaxar)( agora)?$|^(bora|vamos) (descansar|relaxar)( agora)?$/, 'descanso'],
 ];
 const GONE = '_apagadas';
+
+/** Como cada um aparece no painel e o que se diz para rodar. */
+const TITLES = { trabalho: ['Hora de trabalhar', 'hora de trabalhar'], estudo: ['Hora de estudar', 'hora de estudar'], descanso: ['Hora de descansar', 'hora de descansar'], cinema: ['Hora do cinema', 'modo cinema'], 'cheguei em casa': ['Cheguei em casa', 'cheguei em casa'] };
+/** Conjuntos que não são uma lista de frases: têm perguntas no meio. */
+const BUILT_IN = [
+  { titulo: 'Hora de jogar', resumo: 'Spotify, WhatsApp, Steam e Discord na sua conta, volume 70 e pergunta o jogo', frase: 'hora de jogar', passos: ['abre o WhatsApp', 'abre o Spotify', 'abre a Steam e entra na sua conta', 'abre o Discord', 'confere se a conta do Discord é a sua; se for a de outra pessoa, sai dela', 'coloca o volume em 70', 'pergunta qual jogo abrir, e abre; no Valorant, aperta o Play'], fixo: true },
+  { titulo: 'Saindo de casa', resumo: 'desliga a TV e pergunta se desliga ou só bloqueia o computador', frase: 'tô saindo de casa', passos: ['desliga a TV', 'pergunta: desligo o computador ou só bloqueio?', 'bloqueia e apaga o monitor, ou desliga em um minuto', 'sem resposta em 40 segundos, só bloqueia'], fixo: true },
+  { titulo: 'Abre tudo', resumo: 'painel, Thunderbird e servidor de IA', frase: 'abre tudo', passos: ['abre o painel', 'liga o Thunderbird, em segundo plano', 'liga o servidor de IA, em segundo plano'], fixo: true },
+];
+/** Ainda por decidir com a pessoa (estudo), ou à espera de aparelhos que não ligam sozinhos: ficam embaixo. */
+const PENDING = ['estudo', 'cheguei em casa'];
+const ORDER = ['trabalho', 'descanso', 'cinema'];
+const place = (c) => (c.frase === 'hora de jogar' ? -1 : ORDER.includes(c.nome) ? ORDER.indexOf(c.nome) : c.fixo ? 99 : 50);
+/** O que a rotina ainda precisa da pessoa, dito no fim. */
+export const routineEnd = (passos) => (passos.some((p) => /barracuda/i.test(p)) ? 'Abri tudo. Falta só você entrar na Barracuda.' : 'Pronto.');
+export const routineTitle = (nome) => TITLES[nome]?.[0] ?? `Modo ${nome}`;
+const brief = (s) => s.replace(/^(?:abr\p{L}*|entra n[oa]) (?:o |a |os |as )?/iu, '').replace(/^coloca o volume em (\d+)$/i, 'volume $1').replace(/^coloca o volume do computador em (\d+)$/i, 'volume $1');
+/** Todos, para o cartão "Conjuntos". `cuidado`: desliga ou bloqueia algo, então o painel pede um segundo clique. */
+export const routineCards = () => [
+  BUILT_IN[0],
+  ...Object.entries(listRoutines()).map(([nome, passos]) => ({ nome, titulo: TITLES[nome]?.[0] ?? `Modo ${nome}`, frase: TITLES[nome]?.[1] ?? `rotina ${nome}`, passos })),
+  ...BUILT_IN.slice(1),
+].map((c) => ({ ...c, pendente: PENDING.includes(c.nome) })).sort((a, b) => a.pendente - b.pendente || place(a) - place(b)).map((c) => ({ ...c, resumo: c.resumo ?? c.passos.map(brief).join(', '), cuidado: c.passos.some((s) => /^(deslig|bloque|fech|reinici|suspend)/i.test(s)) }));
 
 export function listRoutines() {
   try {
@@ -65,7 +89,7 @@ export function routineRequest(text) {
   if (/\bnao\b|\b(projeto|aplicativo|site|commit)\b/.test(t)) return null;
   const made = said.match(CREATE);
   if (made && (/\brotina\b/.test(t) || cutSteps(made[2]).length > 1)) return { acao: 'criar', nome: normalize(made[1]).trim(), passos: cutSteps(made[2]) };
-  if (/\brotinas\b/.test(t) && /\b(quais|qual|list\w+|minhas|mostr\w+|tenho|que)\b/.test(t)) return { acao: 'listar' };
+  if (/\b(rotinas|conjuntos)\b/.test(t) && /\b(quais|qual|list\w+|minhas|mostr\w+|tenho|que)\b/.test(t)) return { acao: 'listar' };
   const gone = t.match(/^(?:apag\w+|exclu\w+|remov\w+|delet\w+) (?:a |minha )?rotina (?:de |do |da )?(.+)$/);
   if (gone) return { acao: 'apagar', nome: findRoutine(gone[1]) ?? gone[1] };
   const home = SAID.find(([re]) => re.test(t))?.[1];
@@ -98,7 +122,7 @@ export function runRoutineRequest(r, { confirmed = false, known }) {
   const all = listRoutines();
   if (r.acao === 'listar') {
     const names = Object.entries(all);
-    return { fala: names.length ? `Suas rotinas: ${names.map(([n, s]) => `modo ${n}, que ${s.length === 1 ? 'faz' : 'faz em ordem'}: ${s.join(', ')}`).join('. ')}.` : 'Você não tem rotinas. Diga, por exemplo: cria a rotina estudo com abre o Chrome e coloca o volume em 20.' };
+    return { fala: names.length ? `Suas rotinas: ${names.map(([n, s]) => `modo ${n}, que ${s.length === 1 ? 'faz' : 'faz em ordem'}: ${s.join(', ')}`).join('. ')}. E a hora de jogar, que abre Spotify, WhatsApp, Steam e Discord, confere a conta, põe o volume em 70 e pergunta o jogo. E saindo de casa, que desliga a TV e pergunta se desligo ou bloqueio o computador.` : 'Você não tem rotinas. Diga, por exemplo: cria a rotina estudo com abre o Chrome e coloca o volume em 20.' };
   }
   if (r.acao === 'rodar') return { fala: `Não tenho a rotina ${r.nome}. ${Object.keys(all).length ? `Tenho: ${Object.keys(all).join(', ')}.` : ''}` };
   if (r.acao === 'apagar') {

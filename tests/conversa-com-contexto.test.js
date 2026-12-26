@@ -199,14 +199,14 @@ test('mensagem longa é conferida até uma palavra inteira, senão pareceria nã
   expect(CODE).toMatch(/w\.Length > 40\) \{[^}]*LastIndexOf\(' '\)/);
 });
 
-test('o atalho sem pesquisa só vale para conversa visível: fora da tela o clique não pega e abriria a pessoa errada', async () => {
+test('a conversa é sempre achada pela pesquisa, nunca pela altura na lista, e linha sobreposta não recebe clique', async () => {
   const { driveChat } = await import('../src/pc/chat-window.js');
   let script = '';
   await driveChat('whatsapp', { op: 'enviar', nome: 'Ana', unico: true, texto: 'oi' }, { run: async (s) => { script = s; return '{"estado":"ok"}'; } });
-  const atalho = script.split('\n').find((l) => l.includes('$o.unico'));
-  expect(atalho).toContain('$_.r.t -ge $lista.r.t');
-  expect(atalho).toContain('$_.r.b -le $fim');
-  expect(atalho).toContain('$fim=$(if ($f) { $f.r.b } else { $c::Bounds().b - 10 })');
+  const steps = script.slice(script.indexOf('$alvo=@(); $campo=$null'));
+  expect(steps.indexOf('$c::Fill($busca,$o.nome)')).toBeLessThan(steps.indexOf('$c::Tap($alvo)'));
+  expect(script).toContain('if ($x -and !(Sobreposta $x)) { return $x }');
+  expect(script).toContain("$alvo=Livre; if (!$alvo) { $via='nada-clique'; continue }");
 });
 
 test('a janela da agenda espera o Google salvar e não fica presa em "Sair do site?"', async () => {

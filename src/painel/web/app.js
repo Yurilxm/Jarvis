@@ -59,10 +59,10 @@
   // ─── Estado ───────────────────────────────────────────────────────────
 
   const ESTADOS = {
-    desligado: ['desligado', 'Microfone desligado', 'Você pode escrever aqui embaixo ou ligar o microfone.'],
+    desligado: ['desligado', 'Microfone desligado', 'Assim não ouço nem “Jarvis”. Ligue o microfone para eu atender, ou escreva aqui embaixo.'],
     iniciando: ['pensando', 'Iniciando', 'Carregando o modelo de voz.'],
-    aguardando: ['esperando', 'Diga “Jarvis”', 'Estou esperando você me chamar.'],
-    escutando: ['ouvindo', 'Ouvindo', 'Pode falar.'],
+    aguardando: ['esperando', 'Diga “Jarvis”', 'Só escuto pedidos depois de você me chamar. Funciona com esta janela fechada.'],
+    escutando: ['ouvindo', 'Ouvindo', 'Pode falar. Não era comigo? Clique em Parar de ouvir: volto a esperar “Jarvis”.'],
     transcrevendo: ['pensando', 'Pensando', 'Entendendo o que você disse.'],
     processando: ['pensando', 'Pensando', 'Executando o pedido.'],
     falando: ['falando', 'Falando', 'Para interromper, é só falar por cima.'],
@@ -82,7 +82,11 @@
     $('dica').textContent = problema ?? (noCelular && voz === 'desligado' ? 'Toque em Falar ou escreva aqui embaixo.' : dica);
     $('microfone').disabled = false;
     $('microfone').textContent = `${vozLigada ? 'Desligar' : 'Ligar'} microfone${noCelular ? ' do computador' : ''}`;
-    $('cancelar').hidden = !['escutando', 'transcrevendo', 'processando', 'falando'].includes(voz);
+    // Sempre à vista com o microfone ligado; esperando o nome não há o que parar
+    $('cancelar').hidden = !vozLigada;
+    $('cancelar').disabled = !['escutando', 'transcrevendo', 'processando', 'falando'].includes(voz);
+    $('cancelar').textContent = ['transcrevendo', 'processando', 'falando'].includes(voz) ? 'Interromper' : 'Parar de ouvir';
+    $('cancelar').title = $('cancelar').disabled ? 'Já estou só esperando você dizer “Jarvis”.' : 'Paro agora e volto a esperar “Jarvis”. O microfone continua ligado.';
   }
 
   $('microfone').onclick = async () => {
@@ -855,6 +859,8 @@
     const aviso = el('p', { classe: 'aviso', role: 'alert' });
     const busca = el('input', { type: 'search', id: 'busca', placeholder: 'Ex.: segurança, branch, jira', autocomplete: 'off' });
     const quadro = el('div', {});
+    const topo = el('div', {});
+    let grupos = [];
     const copiar = (c, botao) => async () => {
       try {
         await navigator.clipboard.writeText(c.comando);
@@ -877,14 +883,16 @@
     const filtrar = () => {
       const termos = simples(busca.value).split(/\s+/).filter(Boolean);
       const achados = comandos.filter((c) => { const alvo = simples(`${c.comando} ${c.resumo} ${c.secao} ${c.palavras}`); return termos.every((t) => alvo.includes(t)); });
+      topo.replaceChildren(...listaConjuntos(grupos.filter((c) => { const alvo = simples(`conjunto ${c.titulo} ${c.frase} ${c.passos.join(' ')}`); return termos.every((t) => alvo.includes(t)); })));
       const secoes = [...new Set(achados.map((c) => c.secao))];
-      quadro.replaceChildren(...(achados.length ? secoes.map((nome) => secao(nome, el('ul', { classe: 'comandos' }, ...achados.filter((c) => c.secao === nome).map(linha)))) : [el('p', { classe: 'nota', texto: 'Nenhum comando com essas palavras.' })]));
+      quadro.replaceChildren(...(achados.length ? secoes.map((nome) => secao(nome, el('ul', { classe: 'comandos' }, ...achados.filter((c) => c.secao === nome).map(linha)))) : topo.childElementCount ? [] : [el('p', { classe: 'nota', texto: 'Nenhum comando com essas palavras.' })]));
     };
     busca.oninput = filtrar;
     filtrar();
+    pedir('/api/cartao/conjuntos').then((d) => { grupos = d.conjuntos; filtrar(); }, (err) => { aviso.textContent = err.message; });
     abrirGaveta('Comandos',
       el('p', { classe: 'nota', texto: '“Executar” mostra o resultado na conversa. “Abrir janela” pergunta antes. Os que pedem um número ou nome são para copiar. Por voz, diga “roda o comando” e o nome.' }),
-      el('label', { htmlFor: 'busca', texto: 'Buscar comando' }), busca, aviso, quadro);
+      el('label', { htmlFor: 'busca', texto: 'Buscar comando' }), busca, aviso, topo, quadro);
     busca.focus();
   }
   $('comandos').onclick = abrirComandos;
@@ -1049,7 +1057,7 @@
   const mensagens = (d) => [
     el('ul', { classe: 'partes duas' }, ...Object.entries(PROGRAMAS).map(([id, nome]) => el('li', {}, el('button', { type: 'button', ariaLabel: `Abrir o ${nome}`, onclick: () => enviar(`abre o ${nome}`) },
       el('b', { texto: d[id] === null ? '–' : numero.format(d[id]) }), el('span', { texto: d[id] === null ? `${nome} fechado` : nome }))))),
-    ...(d.pessoas.length ? [el('ul', {}, ...d.pessoas.map((q) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => enviar(`abre a conversa com ${q.de} no ${PROGRAMAS[q.app]}`) },
+    ...(d.pessoas.length ? [el('ul', {}, ...d.pessoas.map((q) => el('li', { classe: 'item clicavel' }, el('button', { type: 'button', classe: 'email', onclick: () => enviar(`abre a conversa com “${q.de}” no ${PROGRAMAS[q.app]}`) },
       icone(q.app, PROGRAMAS[q.app]), el('span', { classe: 'remetente' }, el('b', { texto: q.de }), el('time', { texto: q.em ? horario.format(q.em) : '' })), el('span', { classe: 'recado', texto: q.texto || PROGRAMAS[q.app] })))))]
       : [el('p', { classe: 'nota', texto: d.celular ? 'Nenhuma mensagem nas notificações do celular.' : 'Com o celular conectado, aparece aqui quem escreveu.' })]),
   ];
@@ -1062,6 +1070,33 @@
     let corpo;
     try { corpo = desenhar(await pedir(`/api/cartao/${dados}${forcar ? '?forcar=1' : ''}`)); } catch (err) { corpo = [el('p', { classe: 'aviso', texto: err instanceof TypeError ? 'Sem conexão com o painel.' : err.message })]; }
     if (meu === pedidoAtual) abrirGaveta(titulo, el('button', { type: 'button', classe: 'contorno atualizar-lista', texto: 'Atualizar', onclick: () => abrirLista([titulo, dados, desenhar], true) }), ...corpo);
+  }
+  /** "Hora de jogar", "Hora de trabalhar": um clique faz tudo, igual a dizer o nome. */
+  function fazerConjunto(c, botao, rotulo) {
+    if (c.cuidado && botao.dataset.certeza !== 'sim') { // desliga ou bloqueia algo: dois cliques
+      botao.dataset.certeza = 'sim';
+      rotulo.textContent = 'Clique de novo para fazer';
+      setTimeout(() => { botao.dataset.certeza = ''; rotulo.textContent = botao.dataset.nome; }, 4000);
+      return;
+    }
+    if (gaveta.open) gaveta.close();
+    // Pela escuta, quando ligada: ela fala a pergunta e já ouve a resposta
+    $('erro').textContent = '';
+    pedir('/api/conjunto', { frase: c.frase }).catch(mostrarErro);
+  }
+  /** No topo de "Comandos". Os que ainda falta configurar ficam embaixo. */
+  function listaConjuntos(lista) {
+    const linha = (c) => {
+      const botao = el('button', { type: 'button', texto: 'Fazer agora', ariaLabel: `Fazer agora: ${c.titulo}` });
+      botao.dataset.nome = 'Fazer agora';
+      botao.onclick = () => fazerConjunto(c, botao, botao);
+      return el('div', { classe: 'conjunto' }, el('header', {}, el('div', {}, el('h4', { texto: c.titulo }), el('p', { classe: 'nota', texto: c.resumo })), botao),
+        el('details', {}, el('summary', { texto: 'Ver os passos' }), el('ol', {}, ...c.passos.map((p) => el('li', { texto: p }))),
+          el('p', { classe: 'nota', texto: `Por voz: “Jarvis, ${c.frase}”.${c.fixo ? '' : ` Para mudar: “cria a rotina ${c.nome} com…” e os passos.`}` })));
+    };
+    const prontos = lista.filter((c) => !c.pendente);
+    const faltam = lista.filter((c) => c.pendente);
+    return [...(prontos.length ? [secao('Conjuntos', ...prontos.map(linha))] : []), ...(faltam.length ? [secao('Conjuntos por configurar', ...faltam.map(linha))] : [])];
   }
   const listas = () => [el('div', { classe: 'listas' }, ...NA_GAVETA.map((l) => el('button', { type: 'button', classe: 'contorno', texto: l[0], onclick: () => abrirLista(l) })))];
 
@@ -1134,7 +1169,7 @@
     { id: 'importantes', titulo: 'Importantes sem ler', lado: 'esquerda', dados: 'email', desenhar: listaEmails },
     { id: 'mensagens', titulo: 'Mensagens', lado: 'direita', dados: 'mensagens', desenhar: mensagens },
     { id: 'hoje', titulo: 'Hoje', lado: 'direita', dados: 'hoje', desenhar: hoje },
-    { id: 'listas', titulo: 'Trabalho', lado: 'direita', desenhar: listas, tamanho: 'fixa' },
+    { id: 'listas', titulo: 'Projetos e tarefas', lado: 'direita', desenhar: listas, tamanho: 'fixa' },
   ];
 
   const desenhado = {};

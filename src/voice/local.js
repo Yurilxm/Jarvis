@@ -11,7 +11,7 @@ import { dictationRequest, runDictation } from '../pc/dictation.js';
 import { notepadRequest, runNotepad } from '../pc/notepad.js';
 import { diskReport, diskRequest } from '../pc/disk.js';
 import { fileRequest, runFile } from '../pc/files.js';
-import { pcRequest } from '../pc/requests.js';
+import { lastOpenedAt, pcRequest } from '../pc/requests.js';
 import { reminderRequest, runReminder } from '../pc/reminders.js';
 import { runScreen, screenRequest } from '../pc/screen-control.js';
 import { runSystem, systemRequest } from '../pc/system.js';
@@ -24,7 +24,10 @@ import { guessTitle } from '../ai/title-guess.js';
 import { runTv, tvRequest } from '../tv/requests.js';
 import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
+import { forgetPlay, playRequest, runPlay } from '../pc/play.js';
 import { gameRequest, runGame } from '../pc/games.js';
+import { notesRequest } from '../pc/notes.js';
+import { forgetLeaving, leavingRequest, runLeaving } from '../pc/leaving.js';
 import { countRequest, runCount } from '../workspace/count.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
@@ -33,7 +36,7 @@ import { forgetFollowup } from './followup.js';
 import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
 import { hearingRequest, setHearing } from './hearing.js';
-import { routineRequest, runRoutineRequest } from './routines.js';
+import { findRoutine, routineRequest, runRoutineRequest } from './routines.js';
 
 /** Pedidos resolvidos aqui mesmo, sem IA: computador, celular, arquivos, lembretes e testes do GitHub. */
 
@@ -45,7 +48,25 @@ export const clearsChat = (text) => {
 };
 const PANEL = /^(?:(?:voce )?(?:consegue|pode|poderia|quero que voce|quero que|quero) )?(?:abr\w+|mostr\w+|inici\w+|lig\w+|carreg\w+|vai pro|volta pro) (?:(?:o|a|meu|minha|esse|essa|seu|sua|janela d[oa]|tela d[oa]) )*(?:on ?-?board(?:ing)?|onibord\w*|dashboard|painel(?: de controle do jarvis)?|interface|assistente(?: pessoal| virtual)?|jarvis)(?: (?:do jarvis|do assistente|n[oa] (?:meu )?(?:computador|pc)|la|ai|(?:para|pra) mim|agora|por favor))*$/;
 /** "Abre o on-board", "abre o Jarvis no computador". */
-export const opensPanel = (text) => [stripPoliteness(stripWakeWord(text)) || text, text].some((s) => PANEL.test(panelWord(normalize(s))));
+export const opensPanel = (text) => variants(text).some((s) => PANEL.test(s) || PUT_PANEL.test(s) || (PUT_HERE.test(s) && panelIsTopic()));
+const variants = (text) => [stripPoliteness(stripWakeWord(text)) || text, stripWakeWord(text)].map((s) => panelWord(normalize(s).replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim()));
+const THE_PANEL = '(?:(?:o|a|um|uma|meu|minha|esse|essa|seu|sua|janela d[oa]|tela d[oa]) )*(?:on ?-?board(?:ing)?|dashboard|painel(?: do jarvis)?|interface)';
+const POLITE = '(?:(?:(?:eu )?(?:quero|queria|preciso)(?: que)?|voce|consegue|pode|poderia|agora|entao|ai|e) )*';
+const REST = '(?: (?:agora|ai|la|aqui|(?:para|pra) mim|por favor|entao|jarvis))*$';
+const ON_SCREEN = '(?:n?a|pra|para)(?: a)?(?: minha)? (?:tela|frente)';
+const PUT = '(?:coloc\\w+|bot[ae]\\w*|p[oo]e|ponha|traz\\w*|traga|mostr\\w+|deix\\w+|jog\\w+)';
+const PUT_PANEL = new RegExp(`^${POLITE}${PUT} ${THE_PANEL}(?: aqui)? ${ON_SCREEN}${REST}`);
+/** "Coloca na minha tela agora", sem dizer o quê. */
+const PUT_HERE = new RegExp(`^${POLITE}${PUT}(?: (?:ele|isso|aqui))* ${ON_SCREEN}${REST}`);
+const CLOSE_PANEL = new RegExp(`^${POLITE}(?:fech\\w+|tir\\w+|escond\\w+) ${THE_PANEL}(?: d[ae](?: minha)? tela)?${REST}`);
+/** Fecha só a janela do painel: a escuta continua. */
+export const closesPanel = (text) => variants(text).some((s) => CLOSE_PANEL.test(s));
+/** Pediu para ver na tela dela: vem para a frente até com jogo em tela cheia. */
+export const wantsInFront = (text) => /\b(tela|frente)\b/.test(normalize(text));
+let panelAt = 0;
+export const notePanel = (now = Date.now()) => { panelAt = now; };
+/** "Coloca na minha tela" é o painel só se ele foi o último a ser aberto, há pouco. */
+const panelIsTopic = (now = Date.now()) => now - panelAt < 10 * 60 * 1000 && panelAt > lastOpenedAt();
 /** O Whisper escreve "pairel", "painéu", "panel". */
 const panelWord = (t) => t.split(' ').map((w) => (w.length >= 5 && w.length <= 7 && w !== 'papel' && editDistance(w, 'painel') <= 1 ? 'painel' : w === 'paineu' ? 'painel' : w)).join(' ');
 
@@ -56,12 +77,15 @@ export function localRequest(said, { project, projects = [], fromPhone = false }
   const gpt = chatGptRequest(said);
   if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
   return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
+    ?? make('saindo', findRoutine('saindo de casa') ? null : leavingRequest(said), 'Desliga a TV e cuida do computador')
+    ?? make('jogar', playRequest(said), 'Prepara tudo para jogar')
     ?? make('escuta', hearingRequest(said), 'Ajusta a escuta')
+    ?? make('ditado', notesRequest(said), 'Escreve enquanto você fala')
     ?? make('notas', notepadRequest(said), 'Escreve no Bloco de Notas')
     ?? make('tv', tvRequest(said), 'Controla a TV')
     ?? make('abas', tabsRequest(said), 'Cuida das abas do navegador')
     ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
-    ?? make('favorito', favoriteRequest(said), 'Abre um favorito do Chrome')
+    ?? make('favorito', favoriteRequest(said, { project }), 'Abre um favorito do Chrome')
     ?? make('contagem', countRequest(said), 'Conta os projetos da pasta')
     ?? make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
     ?? make('base', contextRequest(said), 'Sua base de contexto')
@@ -85,7 +109,7 @@ const INFO = new Set(['info', 'listar', 'ler']);
 export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, onCards, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'limpar') {
-    forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites();
+    forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites(); forgetPlay(); forgetLeaving();
     await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
     await speak('Limpei a conversa. Pode falar.');
   } else if (tipo === 'escuta') await speak(setHearing(pedido, deps.escuta), { maxChars: 500 });
@@ -124,6 +148,10 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     await speak(fala, { maxChars: 700 });
   } else if (tipo === 'favorito') {
     await speak((await runFavorite(pedido, deps.favoritos)).fala, { maxChars: 700 });
+  } else if (tipo === 'jogar') {
+    await speak((await runPlay(pedido, { speak, ...deps.jogar })).fala, { maxChars: 700 });
+  } else if (tipo === 'saindo') {
+    await speak((await runLeaving(pedido, deps.saindo)).fala);
   } else if (tipo === 'jogo') {
     const { fala, pergunta } = await runGame(pedido, { confirmed, speak, ...deps.jogo });
     if (pergunta) return ask(pergunta);
@@ -179,7 +207,7 @@ const MAX_STEPS = 4;
 
 /** A frase vira um comando pronto, sem precisar da IA? */
 export function isKnown(text, opts) {
-  if (opensPanel(text) || localRequest(text, opts) || webRequest(text) || pcRequest(text)) return true;
+  if (opensPanel(text) || closesPanel(text) || localRequest(text, opts) || webRequest(text) || pcRequest(text)) return true;
   const m = matchIntent(text);
   return Boolean(m.intent) && m.matchedBy !== 'keyword';
 }

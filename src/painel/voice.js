@@ -88,6 +88,13 @@ export class VoiceLink extends EventEmitter {
     return this.current;
   }
 
+  /** Conjunto clicado no painel: a escuta faz, fala e já ouve a resposta. @returns {boolean} false se ela não está livre */
+  ask(text) {
+    if (readVoiceActivity()?.status !== 'aguardando' || readVoiceState().paused) return false;
+    sendVoiceControl('ask', { text });
+    return true;
+  }
+
   _launch() {
     this.failed = null;
     const child = this.start();

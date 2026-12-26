@@ -292,6 +292,7 @@ const SUMMARIES = {
   context: summarizeContext,
   'email-clean': summarizeEmail,
   painel: () => 'Abri o painel.',
+  'abrir-tudo': (lines) => field(lines, /Resumo: (.+)/),
   workspace: (lines) => field(lines, /Resumo: (.+)/),
   'auditoria-todos': (lines) => field(lines, /Resumo: (.+)/),
   'pull-todos': (lines) => field(lines, /Resumo: (.+)/),

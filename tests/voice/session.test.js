@@ -74,6 +74,17 @@ afterEach(async () => {
 });
 
 describe('VoiceSession', () => {
+  test('conjunto clicado no painel: faz sem o chamado, fala a pergunta e ouve a resposta', async () => {
+    const got = [];
+    const ctx = setup({ phrases: ['valorant'], handle: async (t, { speak }) => { got.push(t); await speak(got.length === 1 ? 'Qual jogo você quer abrir?' : 'Abrindo.'); return { action: 'done' }; } });
+    start(ctx);
+    await until(() => ctx.statuses.at(-1) === 'aguardando');
+    ctx.send({ ask: 'hora de jogar' });
+    await until(() => got.length === 2);
+    expect(got).toEqual(['hora de jogar', 'valorant']);
+    expect(ctx.spoken[0]).toBe('Qual jogo você quer abrir?');
+  });
+
   test('atende, executa, responde e volta a aguardar', async () => {
     const ctx = setup({ phrases: ['status'] });
     start(ctx);

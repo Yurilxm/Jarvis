@@ -11,6 +11,8 @@ const pasta = process.env.JARVIS_DEV_DIR;
 process.once('exit', () => fs.rmSync(pasta, { recursive: true, force: true }));
 // Nenhum teste abre janela, digita ou fecha programa de quem está usando o computador
 process.env.JARVIS_SEM_JANELAS = '1';
+// Favoritos de mentira: os do Chrome de quem roda o teste mudariam o resultado
+process.env.JARVIS_FAVORITOS = path.join(import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/i, '')), 'helpers', 'favoritos.json');
 process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'test-gemini-key-for-jest';
 process.env.GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 process.env.GITHUB_TOKEN = process.env.GITHUB_TOKEN || 'gho_test_token_for_jest_123456789012';

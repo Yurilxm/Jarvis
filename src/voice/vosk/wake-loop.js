@@ -1,4 +1,5 @@
-import { stopDictation } from "../../pc/dictation.js";
+import { dictating, stopDictation, takingNotes } from "../../pc/dictation.js";
+import { micBusy } from "../mic-use.js";
 import path from "node:path";
 import process from "node:process";
 import { startAudioStream } from "../audioCapture.js";
@@ -35,7 +36,7 @@ import { createVoskListener } from "./listener.js";
 import { createMicrophone, createRecognizer } from "../supervisor.js";
 import { VoiceSession } from "../session.js";
 import { describeProviders, isAssistantEnabled } from "../assistant.js";
-import { WakeSpotter, attachSpotter, findSpotterModel, SPOTTER_PROMPT } from "../spotter.js";
+import { WakeSpotter, attachSpotter, findSpotterModel, CHECK_PROMPT, SPOTTER_PROMPT } from "../spotter.js";
 import { getLastProjectPath } from "../../config/preferences.js";
 import { printBox, info, warn, dim, blank, chalk, muted } from "../../ui.js";
 
@@ -122,7 +123,7 @@ export async function runVoskWakeLoop(opts = {}) {
   const transcribeCommand = createTranscriber(server, whisperOptions);
   const useSpotter = cfg.wakeAssist !== false && Boolean(spotterModel || server?.gpu);
 
-  const sessionSeconds = Math.round((cfg.sessionTimeoutMs ?? 30000) / 1000);
+  const sessionSeconds = Math.round((cfg.sessionTimeoutMs ?? 15000) / 1000);
   printBox(
     chalk.bold("Engine") + "       " + (useSpotter ? "Vosk + Whisper" : "Vosk") + " (local, sem API)\n" +
     chalk.bold("IA") + "           " + (isAssistantEnabled(cfg) ? describeProviders(cfg) + ". Só texto" : muted("desligada")) + "\n" +
@@ -170,6 +171,9 @@ export async function runVoskWakeLoop(opts = {}) {
     const spot = createTranscriber(server?.gpu ? server : null, cliOptions);
     attachSpotter(recognizer, new WakeSpotter({
       transcribe: (wavPath) => spot(wavPath, { prompt: SPOTTER_PROMPT, fast: true, timeoutMs: 15000 }),
+      // Só a placa de vídeo dá conta de ouvir duas vezes sem atrasar
+      check: server?.gpu ? (wavPath) => spot(wavPath, { prompt: CHECK_PROMPT, fast: true, timeoutMs: 15000 }) : null,
+      busy: micBusy,
     }));
   }
 
@@ -193,6 +197,9 @@ export async function runVoskWakeLoop(opts = {}) {
     retarget,
     amends,
     answerPanel,
+    micBusy,
+    dictating,
+    takingNotes,
     onEnd: stopDictation, // conversa nova não começa digitando
     onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),
     speak: speakTextControllable,

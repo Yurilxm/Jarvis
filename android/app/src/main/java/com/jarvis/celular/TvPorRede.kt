@@ -176,10 +176,10 @@ class TvPorRede(private val contexto: Context) {
     fun procurar(): List<String> {
         val meus = noWifi()
         val achados = ConcurrentHashMap.newKeySet<String>()
-        val fila = Executors.newFixedThreadPool(48)
+        val fila = Executors.newFixedThreadPool(64)
         for (base in meus.map { it.substringBeforeLast('.') }.distinct()) for (n in 1..254) fila.execute {
             val ip = "$base.$n"
-            if (ip !in meus) try { Socket().use { it.connect(InetSocketAddress(ip, PORTA), 600) }; achados.add(ip) } catch (e: Exception) { /* não é uma TV */ }
+            if (ip !in meus) try { Socket().use { it.connect(InetSocketAddress(ip, PORTA), 1000) }; achados.add(ip) } catch (e: Exception) { /* não é uma TV */ }
         }
         fila.shutdown()
         fila.awaitTermination(8, TimeUnit.SECONDS)

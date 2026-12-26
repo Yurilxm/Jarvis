@@ -55,21 +55,32 @@ const BROWSERS = [
   ['ProgramFiles', 'Google/Chrome/Application/chrome.exe'], ['LOCALAPPDATA', 'Google/Chrome/Application/chrome.exe'],
 ];
 
-/** O navegador já aberto ignora o pedido de abrir maximizado e repete o último tamanho: ajusta depois. */
-export async function fillScreen({ run = powershell, windows = process.platform === 'win32' } = {}) {
+/**
+ * O navegador já aberto ignora o pedido de abrir maximizado e repete o último tamanho: ajusta depois.
+ * Também traz a janela para a frente; por cima de jogo em tela cheia, só se a pessoa pediu (`front`).
+ */
+export async function fillScreen({ front = false, tries = 40, run = powershell, windows = process.platform === 'win32' } = {}) {
   if (!windows) return false;
-  return /ok/.test(await run(`Add-Type -Namespace Jarvis -Name Janela -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'; for ($i=0; $i -lt 40; $i++) { $h=[Jarvis.Janela]::FindWindow([NullString]::Value,$env:JARVIS_TITULO); if ($h -ne [IntPtr]::Zero) { [void][Jarvis.Janela]::ShowWindow($h,3); 'ok'; exit }; Start-Sleep -Milliseconds 200 }`, { JARVIS_TITULO: PANEL_TITLE }, 15000).catch(() => ''));
+  return /ok/.test(await run(`Add-Type -Namespace Jarvis -Name Janela -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e); [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int s);';
+$z=[UIntPtr]::Zero; $J=[Jarvis.Janela];
+for ($i=0; $i -lt [int]$env:JARVIS_TENTATIVAS; $i++) { $h=$J::FindWindow([NullString]::Value,$env:JARVIS_TITULO); if ($h -ne [IntPtr]::Zero) {
+  $s=0; $cheia=$J::SHQueryUserNotificationState([ref]$s) -eq 0 -and $s -ge 2 -and $s -le 4;
+  if ($cheia -and $env:JARVIS_FRENTE -ne '1') { 'ok'; exit }
+  [void]$J::ShowWindow($h,3);
+  # O Windows só deixa trocar a janela da frente logo depois de uma tecla; a 0xE8 não faz nada
+  for ($k=0; $k -lt 5 -and $J::GetForegroundWindow() -ne $h; $k++) { $J::keybd_event(0x12,0,0,$z); $J::keybd_event(0xE8,0,0,$z); $J::keybd_event(0xE8,0,2,$z); [void]$J::SetForegroundWindow($h); $J::keybd_event(0x12,0,2,$z); Start-Sleep -Milliseconds 200 }
+  'ok'; exit }; Start-Sleep -Milliseconds 200 }`, { JARVIS_TITULO: PANEL_TITLE, JARVIS_FRENTE: front ? '1' : '0', JARVIS_TENTATIVAS: String(tries) }, 15000).catch(() => ''));
 }
 
 /** Abre como aplicativo, na tela inteira, sem abas nem barra de endereço; sem Edge ou Chrome, no navegador padrão. */
-export function openAppWindow(url, { env = process.env, exists = fs.existsSync, run = spawn, fallback = openUrl, fill = fillScreen } = {}) {
+export function openAppWindow(url, { env = process.env, exists = fs.existsSync, run = spawn, fallback = openUrl, front = false, fill = fillScreen } = {}) {
   const browser = BROWSERS.filter(([base]) => env[base]).map(([base, file]) => path.join(env[base], file)).find((f) => exists(f));
   if (!browser) return fallback(url);
   if (run === spawn && handsOff()) return Promise.resolve(false);
   return new Promise((resolve) => {
     const child = run(browser, [`--app=${url}`, '--start-maximized'], { detached: true, stdio: 'ignore' });
     child.once('error', () => resolve(fallback(url)));
-    child.once('spawn', () => { child.unref(); fill().catch(() => {}).then(() => resolve(true)); });
+    child.once('spawn', () => { child.unref(); fill({ front }).catch(() => {}).then(() => resolve(true)); });
   });
 }
 
@@ -91,7 +102,7 @@ export async function updatePanel({ find = runningPanel, outdated = isOutdated, 
  * Usado pelo atalho do Windows e por "Jarvis, abre o painel".
  * @returns {Promise<{ link: object, started: boolean, updated: boolean, opened: boolean }>}
  */
-export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, outdated = isOutdated, close = closePanel, listening: isListening = () => Boolean(readVoiceActivity()), listen = (l) => callAsWindow(l, '/api/voz', { acao: 'ligar' }), waitMs = START_WAIT_MS } = {}) {
+export async function openPanel({ flags = [], run = spawn, find = runningPanel, openWindow = openAppWindow, front = false, count = panelWindows, raise = fillScreen, outdated = isOutdated, close = closePanel, listening: isListening = () => Boolean(readVoiceActivity()), listen = (l) => callAsWindow(l, '/api/voz', { acao: 'ligar' }), waitMs = START_WAIT_MS } = {}) {
   let link = await find();
   let updated = false;
   if (link && outdated(link)) {
@@ -122,5 +133,7 @@ export async function openPanel({ flags = [], run = spawn, find = runningPanel, 
     child.unref();
     if (!link) throw new Error(`O painel não abriu. Veja o motivo em ${dataPath('painel.log')}`);
   }
-  return { link, started, updated, opened: await openWindow(link.url) };
+  // Já há uma janela: traz essa para a frente, sem abrir outra igual
+  if (!started && (await count()) > 0 && await raise({ front, tries: 5 })) return { link, started, updated, opened: true, raised: true };
+  return { link, started, updated, opened: await openWindow(link.url, { front }) };
 }

@@ -156,7 +156,7 @@ describe('visão', () => {
     let page = null; const clicks = [];
     const launch = jest.fn(async () => { page = MENU; return true; });
     const vision = async (o) => { if (o.op === 'clicar') { clicks.push(o.y); page = LOBBY; return { estado: 'ok' }; } return page ? { estado: 'ok', palavras: page } : { estado: 'sem-janela' }; };
-    const r = await runGame({ acao: 'fila' }, { confirmed: true, vision, launch, apps: async () => [{ nome: 'VALORANT', appId: 'x' }], wait: async () => {}, windows: true });
+    const r = await runGame({ acao: 'fila' }, { confirmed: true, vision, riot: async (app, d) => { await d.launch(app); return { estado: 'jogando' }; }, launch, apps: async () => [{ nome: 'VALORANT', appId: 'x' }], wait: async () => {}, windows: true });
     expect(clicks).toEqual([20, 910]);
     expect(r.fala).toMatch(/Cliquei em procurar partida/);
   });

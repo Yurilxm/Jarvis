@@ -99,7 +99,7 @@ describe('TV', () => {
 describe('rotinas de casa', () => {
   test('aparecem para quem já tinha rotinas; apagada não volta', () => {
     rot.saveRoutine('estudo', ['abre o Chrome'], () => true);
-    expect(Object.keys(rot.listRoutines())).toEqual(expect.arrayContaining(['estudo', 'cheguei em casa', 'cinema', 'saindo de casa']));
+    expect(Object.keys(rot.listRoutines())).toEqual(expect.arrayContaining(['estudo', 'cheguei em casa', 'cinema']));
     rot.removeRoutine('cinema');
     expect(rot.listRoutines().cinema).toBeUndefined();
     rot.saveRoutine('cinema', ['abre o Chrome'], () => true);
@@ -110,14 +110,14 @@ describe('rotinas de casa', () => {
     fs.rmSync(dataPath('rotinas.json'), { force: true });
     for (const passos of Object.values(rot.listRoutines())) for (const p of passos) expect([p, isKnown(p)]).toEqual([p, true]);
   });
-  test.each([['Jarvis, cheguei em casa', 'cheguei em casa'], ['tô saindo de casa', 'saindo de casa'], ['modo cinema', 'cinema'], ['vou ver um filme', 'cinema']])('%s', (f, nome) => expect(rot.routineRequest(f)).toEqual({ acao: 'rodar', nome }));
+  test.each([['Jarvis, cheguei em casa', 'cheguei em casa'], ['modo cinema', 'cinema'], ['vou ver um filme', 'cinema']])('%s', (f, nome) => expect(rot.routineRequest(f)).toEqual({ acao: 'rodar', nome }));
   test.each(['ontem eu cheguei em casa tarde', 'quando cheguei em casa estava chovendo', 'que filme eu vejo hoje'])('conversa: %s', (f) => expect(rot.routineRequest(f)).toBeNull());
   test('sem TV, avisa e segue para os outros passos', async () => {
     const pc = { windows: true, volume: jest.fn(async () => ({ antes: 1, agora: 30, mudo: false })) };
     const said = [];
     rot.saveRoutine('cheguei em casa', ['liga a TV', 'coloca o volume em 30'], () => true);
     await handleText('cheguei em casa', { execute: true, hasTerminal: false, projects: [], focus: async () => null, speak: async (t) => { said.push(t); }, pc });
-    expect(said[0]).toMatch(/Ainda não tenho uma TV/);
+    expect(said[1]).toMatch(/Ainda não tenho uma TV/);
     expect(pc.volume).toHaveBeenCalled();
   });
 });

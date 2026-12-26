@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { findAdb, runAdb } from '../phone/adb.js';
 import { connectAdb, KEYS } from './control.js';
+import { reachTv } from './reach.js';
 import { isHomeIp, listTvs } from './store.js';
 import { outline, videoOnly } from './tree.js';
 import { device, drawUi, plainText } from './ui.js';
@@ -49,17 +50,19 @@ export function tvInput(p, size) {
 }
 
 /** @returns {{ nome: () => string|null, ver: () => Promise<Buffer>, tocar: (p: object) => Promise<boolean|string> }} */
-export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = shoot, run = runAdb, open = device } = {}) {
+export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = shoot, run = runAdb, open = device, reach = (tv) => reachTv(tv, { connect }) } = {}) {
   let ready = null;
   let size = null;
   let used = 0;
   const box = () => tvs().find((t) => t.tipo === 'adb' && isHomeIp(t.ip)) ?? null;
   const serial = async () => {
-    const tv = box();
+    let tv = box();
     if (!tv) throw new Error(NO_TV);
     // Parado, o computador solta a TV para o celular: liga de novo antes de usar
     if (ready !== tv.ip || Date.now() - used > 45000) {
-      const state = await connect(tv.ip);
+      const found = await reach(tv);
+      const state = found.estado;
+      tv = found.tv;
       if (state !== 'pronta') throw new Error(state === 'permitir' ? ASKING : GONE);
       ready = tv.ip;
       size = null;
