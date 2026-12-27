@@ -31,6 +31,9 @@ import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineEnd, routineRequest, routineSteps, routineTitle } from "./routines.js";
 import { isKnown, localAction, localRequest, closesPanel, notePanel, opensPanel, wantsInFront, splitSteps } from "./local.js";
 import { settle } from "./self-correct.js";
+import { drop, put, recall } from "./context.js";
+import { toolMatch } from "./tools.js";
+import { contextHints } from "./context-hints.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
 import { panelEmail, showInPanel } from "../painel/link.js";
@@ -215,10 +218,13 @@ function grounded(pc, local, said = "") {
   const t = normalize(said);
   if (/^(desligar|reiniciar)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG && /\b(computador|pc|maquina|windows|notebook)\b/.test(t);
   if (/^(fechar-tudo|fechar-terminal)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG;
-  if (local?.tipo === "lembrete" && /^(criar|quando)$/.test(local.pedido.acao)) return /\b(lembr\w*|avis\w*|alarme|timer|despert\w*|cronometr\w*|temporizador|esquec\w*|cham[ae]\w*|acord\w*)\b/.test(t);
+  if (local?.tipo === "lembrete" && /^(criar|quando)$/.test(local.pedido.acao)) return /\b(lembr\w*|avis\w*|alarme|timer|despert\w*|cronometr\w*|temporizador|esquec\w*|cham[ae]\w*|acord\w*|um toque)\b/.test(t);
   return true;
 }
 const SEES_PANEL = /\b(painel|jarvis|interface|dashboard|on ?board\w*|checkup|comandos)\b/;
+
+/** "Agora com React", "não, no YouTube": curta demais sozinha, mas continua o pedido de há pouco. */
+const continues = (text) => /^(?:(?:nao|agora|e|mas) )+(?:(?:so|na verdade) )?(?:com|sem|n[oa]|pel[oa]|em|para|pra|o|a) \S/.test(normalize(stripWakeWord(text)).replace(/[.,!?;:]+/g, " ").replace(/\s+/g, " ").trim()) && Boolean(contextHints());
 
 /** A IA também não entendeu: em conversa de fundo, melhor calar. */
 const LOST = /\bnao (entendi|ficou claro|compreendi)\b|\bpode (repetir|me explicar|explicar melhor)\b/;
@@ -515,9 +521,7 @@ export function buildListSpeech(items) {
   return rest > 0 ? `${spoken} E mais ${rest}, que estão na janela.` : spoken;
 }
 
-const TOPIC_MS = 5 * 60 * 1000;
-let topic = { at: 0 };
-export const forgetTopic = () => { topic = { at: 0 }; };
+export const forgetTopic = () => drop("projeto");
 
 const WRITES_DOCS = /\b(ger\w+|atualiz\w+|cri\w+|escrev\w+|melhor\w+|faz\w*|faca|refa\w+|document\w+)\b/;
 const PUT_HERE = /\b(colo[cq]\w+|bota\w*|poe|ponha|mostr\w+|abr\w+|exib\w+|manda|cade|quero ver|quero ler|le|leia|ler)\b/;
@@ -530,7 +534,7 @@ function aboutReadme(text, project, now) {
   const t = normalize(text);
   if (WRITES_DOCS.test(t) || /\b(quant[oa]s?|quais)\b/.test(t)) return false; // pergunta sobre os projetos, não pede o arquivo
   if (/\breadme\b/.test(t) || (project && /\bregime\b/.test(t))) return true;
-  return topic.readme && now - topic.at < TOPIC_MS && tokenize(t).length <= 20 && PUT_HERE.test(t) && /\b(ele|isso|aqui|tela|chat|conversa|terminal|painel|inteiro|completo)\b/.test(t);
+  return recall("projeto", now)?.readme && tokenize(t).length <= 20 && PUT_HERE.test(t) && /\b(ele|isso|aqui|tela|chat|conversa|terminal|painel|inteiro|completo)\b/.test(t);
 }
 
 /** "Qual é o código que eu tenho que colocar no meu telefone?" */
@@ -611,10 +615,11 @@ async function runSteps(steps, opts) {
   let result = { action: "none" };
   for (const [i, step] of steps.entries()) {
     if (opts.signal?.aborted) return { action: "cancelled" };
-    result = await handleText(step, { ...rest, single: true, ...(opts.brief ? { speak: quietFor(step, opts.speak || speakAndWait) } : {}) });
+    // Ferramenta pedida pela IA: já é a ação, sem frase para entender de novo
+    result = typeof step === "object" ? await perform(step, { ...rest, fromAI: true }) : await handleText(step, { ...rest, single: true, ...(opts.brief ? { speak: quietFor(step, opts.speak || speakAndWait) } : {}) });
     if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI, ...(opts.brief ? { curto: true } : {}) } };
     if (result.action !== "done") {
-      if (result.action === "unknown" || result.action === "none") await (opts.speak || speakAndWait)(`Parei nesta parte: ${step}.`);
+      if (result.action === "unknown" || result.action === "none") await (opts.speak || speakAndWait)(`Parei nesta parte: ${step.description ?? step}.`);
       return result.action === "cancelled" ? result : { ...result, action: "error" };
     }
   }
@@ -626,6 +631,25 @@ function followed(opts) {
   const spoke = [];
   const speak = opts.speak || speakAndWait;
   return { ...opts, spoke, speak: (t, o) => { spoke.push(String(t)); return speak(t, o); } };
+}
+
+/**
+ * As ferramentas que a IA pediu viram ações. Todas são conferidas antes de a
+ * primeira rodar: metade de um pedido é pior que nenhum.
+ * @returns {object[]|null} null se alguma não combina com o que foi dito
+ */
+function planTools(calls, said, { fromPhone, projects = workspaceProjects() }) {
+  const findProject = (name) => findMention(`no projeto ${name}`, projects).project ?? findAnywhere(name, projects);
+  try {
+    return calls.map((call) => {
+      const { emProjeto, ...match } = toolMatch(call, { said, fromPhone, projects, findProject });
+      if (!grounded(match.request, match.local, said)) throw new Error(`${call.tool}: a pessoa não pediu isso`);
+      return emProjeto ? inProject({ ...match, said }, emProjeto) : { ...match, said };
+    });
+  } catch (err) {
+    dim("[voz] Ferramenta recusada: " + err.message);
+    return null;
+  }
 }
 
 export async function handleText(text, opts = {}) {
@@ -700,7 +724,7 @@ async function route(text, opts) {
   if (project) text = mention.text;
   let match = matchIntent(text, { projectKey });
   // "Agora faz o check nele": o projeto de que se falou por último
-  const about = !project && Date.now() - topic.at < TOPIC_MS ? topic.project : undefined;
+  const about = !project ? recall("projeto")?.project : undefined;
   if (about && POINTS_PROJECT.test(normalize(text))) {
     const again = matchIntent(normalize(text).replace(POINTS_PROJECT, " ").replace(/\s+/g, " ").trim(), { projectKey });
     if (ON_PROJECT.test(again.intent ?? "")) return executeIntent(inProject(again, about), opts);
@@ -708,7 +732,7 @@ async function route(text, opts) {
   if (!project && !opts.fromAI) {
     const which = await whichProject(text, match, speak, opts.projects ?? workspaceProjects());
     if (which?.asked) return { action: "done", intent: "which-project" };
-    if (which) { topic = { at: Date.now(), project: which.project }; return executeIntent(which, opts); }
+    if (which) { put("projeto", { project: which.project }); return executeIntent(which, opts); }
   }
   const explained = fresh ? null : explainCommands(text);
   const extension = explained || fresh ? null : extensionRequest(text);
@@ -740,13 +764,13 @@ async function route(text, opts) {
   else if (mail) match = { intent: `email-${mail.acao}`, argv: ["__mail__", mail.acao], request: mail, confidence: "high", matchedBy: "phrase", description: "Pedido sobre e-mail" };
   else if (match.intent === "agente") match = { ...match, said: text };
   const now = Date.now();
-  const recent = now - topic.at < TOPIC_MS ? topic.project : undefined;
+  const recent = recall("projeto", now)?.project;
   let target = project;
   if (!mention.unknown && (!match.intent || match.matchedBy === "keyword" || match.intent === "project-readme") && !mail && !explained && !pc && !extension && !phone && !site && !panel && !local && aboutReadme(text, project, now)) {
     match = { ...matchIntent("mostra o readme"), said: text };
     target ??= recent;
   }
-  if (target || match.intent) topic = { at: now, project: target ?? recent, readme: match.intent === "project-readme" };
+  if (target || match.intent) put("projeto", { project: target ?? recent, readme: match.intent === "project-readme" }, now);
   if (project && !match.intent && PROJECT_QUESTION.test(normalize(stripPoliteness(text)))) match = matchIntent("detalhes do projeto");
   // Rodar no projeto errado seria pior que não rodar
   if (mention.unknown && !pc && !site && !phone && !local && !panel && (match.intent || matchIntent(mention.rest, { projectKey }).intent)) {
@@ -766,7 +790,7 @@ async function route(text, opts) {
   if (guessed && opts.fromAI) return { action: "unknown" }; // a IA não chama a si mesma
   // Voz baixa, de longe, sem pedir nada: é outra pessoa conversando
   if (guessed && opts.far && !opts.pending && !looksLikeOrder(text)) return { action: "none" };
-  if (guessed && tokenize(text).length >= 2 && isAssistantEnabled(cfg)) {
+  if (guessed && (tokenize(text).length >= 2 || continues(text)) && isAssistantEnabled(cfg)) {
     dim("[voz] Frase fora da lista: enviando só o texto para a IA...");
     const reply = await (opts.interpret ?? interpretWithAI)(text, { projectKey, signal: opts.signal, cfg });
     if (opts.signal?.aborted) return { action: "cancelled" };
@@ -781,6 +805,13 @@ async function route(text, opts) {
       if (/\b(nao (tenho|posso|consigo) (acesso|um comando|como|fazer|realizar|executar|abrir|enviar|apagar)|nao e possivel)\b/.test(normalize(reply.answer))) noteFailure(text, "a IA respondeu que não dá");
       else if ((reply.answer === NO_ACTION || reply.answer === NOT_LINKED) && looksLikeOrder(text)) noteFailure(text, "não entendi");
       await speak(reply.answer, { maxChars: 1000 });
+      return { action: "done", intent: "ai-answer" };
+    }
+    if (reply?.tools) {
+      const plan = planTools(reply.tools, said, opts);
+      if (plan) return runSteps(plan, { ...opts, fromAI: true, dito: said });
+      if (looksLikeOrder(text)) noteFailure(text, "não entendi");
+      await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };
     }
     if (reply?.steps) {
@@ -816,7 +847,12 @@ async function route(text, opts) {
 
   // Para "e as do Caio?" fazer sentido. Vai só o nome do comando, não a frase.
   if (match.matchedBy !== "ai") rememberTurn({ jarvis: `[${match.description || match.intent}]` });
+  return perform(match, opts);
+}
 
+/** Mostra o que entendeu, pergunta se for preciso e faz. */
+async function perform(match, opts) {
+  const speak = opts.speak || speakAndWait;
   printBox(
     chalk.bold("Intent") + "       " + match.intent + "\n" +
     chalk.bold("Comando") + "      " + (match.argv[0].startsWith("__") ? "(interno)" : "jarvis " + match.argv.join(" ")) + "\n" +

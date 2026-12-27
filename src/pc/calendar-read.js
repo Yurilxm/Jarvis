@@ -34,7 +34,7 @@ export const forgetCalendar = () => { cache = null; };
 
 const REPEATS = Symbol('repete');
 /** Compromisso que se repete: apagar um só é com a pessoa. */
-export const repeats = (e) => Boolean(e[REPEATS]);
+export const repeats = (e) => Boolean(e[REPEATS] || e.repete); // a marca não atravessa para o outro processo; `repete` sim
 
 async function download(url, get) {
   let res;
@@ -125,7 +125,7 @@ export async function tellAgenda(r, { events = readEvents, reminders = listRemin
   const list = withOwn(found, r.de, r.ate, now).sort((a, b) => Number(b.diaTodo) - Number(a.diaTodo) || a.inicio - b.inicio);
   const several = r.ate - r.de > 26 * 36e5;
   const day = (ms) => (several ? `${new Date(ms).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}, ` : '');
-  setSubject('agenda', list.length === 1 ? list[0] : undefined, now);
+  setSubject('agenda', list.length === 1 ? (repeats(list[0]) ? { ...list[0], repete: true } : list[0]) : undefined, now);
   if (r.proximo) {
     const next = list.filter((e) => !e.diaTodo && e.inicio > now).sort((a, b) => a.inicio - b.inicio)[0];
     return next ? `Seu próximo compromisso é ${next.titulo}, ${new Date(next.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}, às ${hour(next.inicio)}.` : 'Não achei nenhum compromisso com horário nos próximos trinta dias.';

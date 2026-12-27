@@ -853,7 +853,7 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 
 ### IA na voz
 
-Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para a IA, que escolhe um comando, sugere uma pesquisa ou responde em voz alta. Para entender "e por quê?", vão junto até 3 trocas dos últimos 5 minutos: o que você falou e o que a IA respondeu, nunca o resultado de um comando. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`). `"aiMemory": false` envia só a frase atual.
+Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para a IA, que escolhe um comando, pede uma ou mais ações de uma lista fechada, sugere uma pesquisa ou responde em voz alta. Para entender "e por quê?", vão junto até 3 trocas dos últimos 5 minutos: o que você falou e o que a IA respondeu, nunca o resultado de um comando. Para entender "agora com React" ou "não, no celular", vão também o termo da última pesquisa, o programa, o aparelho e o nome do projeto, se não parecerem uma senha. O que você pediu por voz, no painel ou no celular vale nos três. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`). `"aiMemory": false` envia só a frase atual, sem nada disso.
 
 Para não depender da cota do Gemini, configure um servidor próprio compatível com a API da OpenAI (proxy, LiteLLM, Ollama, LM Studio, NIM):
 

@@ -5,11 +5,11 @@ import { readVoiceConfig, updateVoiceConfig } from '../voice/config.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { soundKey } from '../workspace/mention.js';
 import { openUrl } from '../voice/open-url.js';
+import { drop, peek, put, recall } from '../voice/context.js';
 
 /** O navegador das abas de que se falou por último (tabs.js avisa). */
-let tabs = { at: 0 };
-export const rememberTabs = (navegador, now = Date.now()) => { tabs = { navegador, at: now }; };
-const tabsBrowser = (now) => (now - tabs.at < 10 * 60 * 1000 && Object.hasOwn(BROWSERS, tabs.navegador ?? '') ? tabs.navegador : null);
+export const rememberTabs = (navegador, now = Date.now()) => put('abas', { navegador }, now);
+const tabsBrowser = (now) => { const id = recall('abas', now)?.navegador; return Object.hasOwn(BROWSERS, id ?? '') ? id : null; };
 
 /**
  * Sites e pesquisas no navegador que a pessoa citou: "entra no YouTube lá no
@@ -39,8 +39,6 @@ export function ownBrowser(url, chosen = readVoiceConfig().navegadores ?? {}) {
   const part = new URL(url).hostname.split('.').reverse().find((p) => Object.hasOwn(OWN, p) || Object.hasOwn(chosen, p));
   return part ? chosen[part] ?? OWN[part] : undefined;
 }
-/** Onde a última página foi aberta: "aonde você abriu o Google?" */
-let opened = { at: 0 };
 
 /** Abre no navegador pedido; sem pedido, no do site; depois no preferido (`navegador` no voice.json); por fim, no padrão. */
 export async function openWeb(url, { navegador, find = findBrowser, run = launch, fallback = openUrl, preferred = readVoiceConfig().navegador } = {}) {
@@ -48,11 +46,11 @@ export async function openWeb(url, { navegador, find = findBrowser, run = launch
   if (protocol !== 'https:') return false;
   const id = [navegador ?? ownBrowser(href), preferred].find((b) => b && find(b));
   const ok = await (id ? run(find(id), [href]) : fallback(href));
-  if (ok) opened = { at: Date.now(), navegador: id };
+  if (ok) put('pagina', { navegador: id }); // "aonde você abriu o Google?"
   return ok;
 }
 
-const SITES = {
+export const SITES = {
   youtube: { nome: 'YouTube', url: 'https://www.youtube.com', busca: 'https://www.youtube.com/results?search_query=' },
   google: { nome: 'Google', url: 'https://www.google.com', busca: 'https://www.google.com/search?q=' },
   gmail: { nome: 'Gmail', url: 'https://mail.google.com' }, github: { nome: 'GitHub', url: 'https://github.com' }, instagram: { nome: 'Instagram', url: 'https://www.instagram.com' }, facebook: { nome: 'Facebook', url: 'https://www.facebook.com' },
@@ -62,11 +60,9 @@ const SITES = {
   'google drive': { nome: 'Google Drive', url: 'https://drive.google.com' }, 'whatsapp web': { nome: 'WhatsApp Web', url: 'https://web.whatsapp.com' }, 'google maps': { nome: 'Google Maps', url: 'https://www.google.com/maps', busca: 'https://www.google.com/maps/search/' },
 };
 
-const LAST_MS = 10 * 60 * 1000;
-let last = { at: 0 };
-export const rememberWeb = (what, now = Date.now()) => { last = { ...what, at: now }; };
-export const forgetWeb = () => { last = { at: 0 }; };
-const recent = (now = Date.now()) => (now - last.at < LAST_MS ? last : null);
+export const rememberWeb = (what, now = Date.now()) => put('pesquisa', what, now);
+export const forgetWeb = () => drop('pesquisa');
+const recent = (now = Date.now()) => recall('pesquisa', now);
 
 const NAMES = `(?:google )?chrome|brave|(?:microsoft )?edge|opera(?: gx)?|firefox`;
 const PLACES = `you ?tube|google maps|google drive|gmail|google|github|instagram|facebook|netflix|twitch|kick|kik|quick|kique|kiki|twitter|linkedin|chatgpt|wikip[eé]dia|amazon|mercado livre|whatsapp web`;
@@ -163,7 +159,7 @@ export async function findChannel(site, name, { get = fetch } = {}) {
 export function webRequest(text, now = Date.now()) {
   const said = stripWakeWord(String(text)).trim();
   if (MAIL.test(said)) return null;
-  if (/^(?:(?:e|mas|t[áa]|jarvis),?\s+)*(?:aonde|onde|(?:em|no)\s+(?:que|qual)\s+(?:navegador|janela|lugar))(?!\p{L}).{0,30}(?<!\p{L})abriu(?!\p{L})/iu.test(said) && now - opened.at < LAST_MS) return { acao: 'onde' };
+  if (/^(?:(?:e|mas|t[áa]|jarvis),?\s+)*(?:aonde|onde|(?:em|no)\s+(?:que|qual)\s+(?:navegador|janela|lugar))(?!\p{L}).{0,30}(?<!\p{L})abriu(?!\p{L})/iu.test(said) && recall('pagina', now)) return { acao: 'onde' };
   const denied = DENIED.test(said);
   DENIED.lastIndex = 0;
   let t = said.replace(DENIED, ' ');
@@ -217,7 +213,7 @@ export const setPreferred = (navegador, site) => updateVoiceConfig(site && Objec
 /** @returns {Promise<{ ok: boolean, speech: string }>} */
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 export async function webAction(r, { open = openWeb, find = findBrowser, prefer = setPreferred, channel = findChannel, goTo = async (...a) => (await import('./tabs.js')).siteTab(...a) } = {}) {
-  if (r.acao === 'onde') return { ok: true, speech: `Abri ${opened.navegador ? `no ${browserName(opened.navegador)}` : 'no seu navegador padrão'}, em uma aba nova.` };
+  if (r.acao === 'onde') return { ok: true, speech: `Abri ${browserName(peek('pagina').navegador) ? `no ${browserName(peek('pagina').navegador)}` : 'no seu navegador padrão'}, em uma aba nova.` };
   const name = browserName(r.navegador);
   if (r.navegador && !find(r.navegador)) return { ok: false, speech: `Não achei o ${name} neste computador.` };
   if (r.acao === 'preferir') { prefer(r.navegador); return { ok: true, speech: `Certo, daqui em diante uso o ${name}.` }; }

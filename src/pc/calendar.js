@@ -218,7 +218,7 @@ export async function runCalendar(r, { confirmed = false, linked = hasCalendar, 
         [e] = hits;
       }
     }
-    setSubject('agenda', e, now);
+    setSubject('agenda', repeats(e) ? { ...e, repete: true } : e, now);
     if (r.acao === 'avisar') {
       const at = r.antes ? e.inicio - r.antes * 6e4 : new Date(e.inicio).setHours(r.hora, r.minuto);
       const hour = `às ${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;

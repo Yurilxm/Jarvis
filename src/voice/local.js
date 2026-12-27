@@ -4,9 +4,7 @@ import { calendarRequest, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
 import { forgetChat, noteChatPerson, runChat } from '../pc/chat.js';
 import { nickOf } from '../pc/contacts.js';
-import { forgetSubject } from '../pc/subject.js';
 import { notifyPanel } from '../painel/link.js';
-import { forgetTurns } from './assistant.js';
 import { dictationRequest, runDictation } from '../pc/dictation.js';
 import { notepadRequest, runNotepad } from '../pc/notepad.js';
 import { diskReport, diskRequest } from '../pc/disk.js';
@@ -17,12 +15,13 @@ import { runScreen, screenRequest } from '../pc/screen-control.js';
 import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
 import { runTabs, tabsRequest } from '../pc/tabs.js';
+import { dropAll, put, recall } from './context.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
-import { forgetPhone, phoneAction, phoneRequest } from '../phone/requests.js';
+import { phoneAction, phoneRequest } from '../phone/requests.js';
 import { guessTitle } from '../ai/title-guess.js';
 import { runTv, tvRequest } from '../tv/requests.js';
-import { favoriteRequest, forgetFavorites, runFavorite } from '../pc/favorites.js';
+import { favoriteRequest, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
 import { forgetPlay, playRequest, runPlay } from '../pc/play.js';
 import { gameRequest, runGame } from '../pc/games.js';
@@ -32,7 +31,6 @@ import { countRequest, runCount } from '../workspace/count.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
-import { forgetFollowup } from './followup.js';
 import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
 import { hearingRequest, setHearing } from './hearing.js';
@@ -63,10 +61,9 @@ const CLOSE_PANEL = new RegExp(`^${POLITE}(?:fech\\w+|tir\\w+|escond\\w+) ${THE_
 export const closesPanel = (text) => variants(text).some((s) => CLOSE_PANEL.test(s));
 /** Pediu para ver na tela dela: vem para a frente até com jogo em tela cheia. */
 export const wantsInFront = (text) => /\b(tela|frente)\b/.test(normalize(text));
-let panelAt = 0;
-export const notePanel = (now = Date.now()) => { panelAt = now; };
+export const notePanel = (now = Date.now()) => put('painel', {}, now);
 /** "Coloca na minha tela" é o painel só se ele foi o último a ser aberto, há pouco. */
-const panelIsTopic = (now = Date.now()) => now - panelAt < 10 * 60 * 1000 && panelAt > lastOpenedAt();
+const panelIsTopic = (now = Date.now()) => (recall('painel', now)?.at ?? 0) > lastOpenedAt();
 /** O Whisper escreve "pairel", "painéu", "panel". */
 const panelWord = (t) => t.split(' ').map((w) => (w.length >= 5 && w.length <= 7 && w !== 'papel' && editDistance(w, 'painel') <= 1 ? 'painel' : w === 'paineu' ? 'painel' : w)).join(' ');
 
@@ -109,7 +106,7 @@ const INFO = new Set(['info', 'listar', 'ler']);
 export async function localAction({ tipo, pedido, descricao }, { speak, confirmed = false, fromAI = false, project, projects = [], toPhone, openWindow, onOutput, onCards, fromKeyboard = false, deps = {} }) {
   const ask = (question, novo = pedido) => ({ action: 'confirm', question, match: { argv: ['__local__'], pergunta: question, local: { tipo, pedido: novo, descricao }, description: descricao } });
   if (tipo === 'limpar') {
-    forgetTurns(); forgetFollowup(); forgetPhone(); forgetChat(); forgetSubject(); forgetFavorites(); forgetPlay(); forgetLeaving();
+    dropAll(); forgetChat(); forgetPlay(); forgetLeaving(); // os três últimos: perguntas em aberto
     await (deps.painel ?? notifyPanel)({ de: 'limpar', texto: '' });
     await speak('Limpei a conversa. Pode falar.');
   } else if (tipo === 'escuta') await speak(setHearing(pedido, deps.escuta), { maxChars: 500 });

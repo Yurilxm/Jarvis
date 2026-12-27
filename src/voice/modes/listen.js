@@ -11,6 +11,7 @@ import { captureCommandPhrase } from '../capture.js';
 import { createMicrophone } from '../supervisor.js';
 import { speakTextControllable } from '../sound.js';
 import { pauseVoice, parseVoicePauseDuration } from '../state.js';
+import { withSharedContext } from '../context-sync.js';
 import {
   handleText,
   printMissingDependencies,
@@ -131,10 +132,10 @@ export async function runListenMode(opts = {}) {
   printBox(transcription, { title: 'você disse', borderColor: 'cyan' });
   blank();
 
-  const result = await handleText(transcription, {
+  const result = await withSharedContext(() => handleText(transcription, {
     execute: !opts.confirm,
     confirm: opts.confirm,
-  });
+  }));
 
   // Fora da sessão contínua não há conversa para encerrar nem turno seguinte.
   if (result.action === 'unknown' || result.action === 'none') {

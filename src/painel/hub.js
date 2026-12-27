@@ -5,6 +5,7 @@ import { describeResult } from '../voice/tts-summaries.js';
 import { runJarvisCommand } from '../voice/runner.js';
 import { parseConfirmation } from '../voice/session.js';
 import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/state.js';
+import { dropAll } from '../voice/context.js';
 
 const MAX_MESSAGES = 100;
 const MAX_TEXT = 4000;
@@ -52,6 +53,7 @@ export class PanelHub extends EventEmitter {
   clear() {
     this.messages = [];
     this.pending = null;
+    dropAll();
     this.emit('limpo');
   }
 

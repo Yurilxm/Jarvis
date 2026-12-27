@@ -2,6 +2,9 @@ import { askProviders, listProviders } from './assistant-providers.js';
 import { sanitizeText } from '../contexto/sanitize.js';
 import { SIMPLE_INTENTS, ARG_INTENTS, PR_INTENTS } from './intents.js';
 import { normalize } from './intentMatcher.js';
+import { drop, peek, put } from './context.js';
+import { contextHints } from './context-hints.js';
+import { checkCalls, describeTools, geminiCalls } from './tools.js';
 
 /**
  * Interpretação por IA quando nenhuma frase pronta serve.
@@ -9,10 +12,13 @@ import { normalize } from './intentMatcher.js';
  * Privacidade: vai para a IA só o texto falado, com o catálogo fixo de
  * comandos. Para entender "e por quê?", vão também as últimas trocas dos
  * minutos recentes: frases que já tinham ido para a IA e o que ela respondeu.
- * Não vão áudio, e-mails, resultados de comandos nem nome do projeto.
+ * Do último pedido vão só os campos de `contextHints`: termo pesquisado, programa,
+ * aparelho e nome do projeto, sem nada que pareça senha. Não vão áudio, e-mails,
+ * pessoas nem resultados de comandos.
  *
- * Segurança: a IA escolhe um item do catálogo, nunca monta um comando. O
- * argumento é validado aqui, e só o que está em READ_ONLY roda sem perguntar.
+ * Segurança: a IA escolhe um item do catálogo ou uma ferramenta de `tools.js`,
+ * nunca monta um comando. Os argumentos são validados, e só o que está em
+ * READ_ONLY roda sem perguntar.
  */
 
 const MAX_TEXT = 500;
@@ -55,33 +61,30 @@ const ARG_HINT = { tarefa: ' [argumento: número da tarefa]', pr: ' [argumento: 
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
-    tipo: { type: 'STRING', enum: ['comando', 'passos', 'pesquisa', 'resposta', 'nada'] },
+    tipo: { type: 'STRING', enum: ['comando', 'ferramentas', 'pesquisa', 'resposta', 'nada'] },
     comando: { type: 'STRING' },
     argumento: { type: 'STRING' },
     texto: { type: 'STRING' },
-    passos: { type: 'ARRAY', items: { type: 'STRING' } },
+    ferramentas: geminiCalls(),
     assunto: { type: 'STRING' },
   },
-  required: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
-  propertyOrdering: ['tipo', 'comando', 'argumento', 'texto', 'passos'],
+  required: ['tipo'],
+  propertyOrdering: ['tipo', 'comando', 'argumento', 'ferramentas', 'texto', 'assunto'],
 };
 
 // ─── Memória curta ────────────────────────────────────────────────────
 
-let memory = [];
-
-/** Guarda uma troca, só na memória do processo. */
+/** Guarda uma troca, só na memória. */
 export function rememberTurn(turn, now = Date.now()) {
-  memory = [...memory, { ...turn, at: now }].slice(-MEMORY_TURNS);
+  put('turnos', { lista: [...(peek('turnos').lista ?? []), { ...turn, at: now }].slice(-MEMORY_TURNS) }, now);
 }
 
 /** @returns {{ voce?: string, jarvis: string }[]} */
 export function recentTurns(now = Date.now()) {
-  memory = memory.filter((t) => now - t.at < MEMORY_MS);
-  return memory.map(({ voce, jarvis }) => ({ ...(voce ? { voce } : {}), jarvis }));
+  return (peek('turnos').lista ?? []).filter((t) => now - t.at < MEMORY_MS).map(({ voce, jarvis }) => ({ ...(voce ? { voce } : {}), jarvis }));
 }
 
-export const forgetTurns = () => { memory = []; };
+export const forgetTurns = () => drop('turnos');
 
 // ─── Pedido ───────────────────────────────────────────────────────────
 
@@ -95,7 +98,11 @@ export function wantsExplanation(text) {
   return EXPLAIN.test(t) && !WANTS_WEB.test(t);
 }
 
-/** Cada molde é entendido sem IA; o que não casar é recusado. */
+/**
+ * Frases que valem como passo. A IA não as recebe mais: ela pede ferramentas
+ * (tools.js). Continuam aceitas em `passos`, usado quando ela inventa um número
+ * do computador e o Jarvis lê o valor de verdade.
+ */
 export const STEP_FORMS = [
   'abre o PROGRAMA', 'fecha o PROGRAMA', 'abre a pasta NOME', 'abre o arquivo NOME', 'acha o arquivo NOME', 'abre o último download', 'entra no SITE', 'pesquisa TERMO no SITE', 'pesquisa TERMO no Google',
   'coloca o volume em NÚMERO', 'aumenta o volume', 'abaixa o volume', 'aumenta o volume em NÚMERO', 'quanto está o volume', 'tira um print e manda no WhatsApp', 'abre o calendário', 'coloca TEXTO no calendário no dia NÚMERO', 'anota na minha base de contexto que TEXTO', 'cria um projeto que TEXTO', 'abre o canal NOME na Kick', 'abre o canal NOME na Twitch', 'o que eu tenho amanhã', 'coloca o PROGRAMA na esquerda', 'coloca o PROGRAMA na direita', 'maximiza o PROGRAMA', 'o que está ocupando mais espaço no disco', 'tira o som', 'pausa a música', 'próxima música', 'minimiza tudo', 'tira um print', 'bloqueia o computador', 'desliga o computador', 'reinicia o computador', 'coloca o computador para dormir', 'apaga a tela', 'esvazia a lixeira do Windows',
@@ -104,30 +111,37 @@ export const STEP_FORMS = [
   'que horas são', 'que dia é hoje', 'me lembra em NÚMERO minutos de TEXTO', 'me lembra às HORA de TEXTO', 'quais são meus lembretes', 'abre o APLICATIVO no celular', 'toca o meu celular', 'bateria do celular', 'liga a lanterna do celular', 'verifica as notificações do celular', 'tem mensagem no WhatsApp do celular', 'deixa a tela do celular ligada por NÚMERO minutos', 'acende a tela do celular', 'manda mensagem para NOME', 'manda mensagem para NOME dizendo TEXTO', 'liga a TV', 'desliga a TV', 'abaixa o volume da TV', 'abre a Netflix na TV', 'abre o painel',
 ].map((f) => `- ${f}`).join('\n');
 
-const example = (frase, passos) => `Frase: "${frase}" → {"tipo":"passos","comando":"","argumento":"","texto":"","passos":${JSON.stringify(passos)}}`;
+const example = (frase, ...calls) => `Frase: ${JSON.stringify(frase)} → ${JSON.stringify({ tipo: 'ferramentas', ferramentas: calls.map(([tool, args]) => ({ tool, args })) })}`;
 const EXAMPLES = [
-  example('bota o zap pra abrir ali no telefone', ['abre o WhatsApp no celular']),
-  example('será que dá pra você deixar o zap aberto aí', ['abre o WhatsApp']),
-  example('tive uma ideia de um aplicativo para organizar receitas, me ajuda a começar', ['cria um projeto que organiza receitas em um aplicativo']),
-  example('tô indo almoçar, tranca tudo aí', ['bloqueia o computador']),
-  example('quero estudar ouvindo música clássica', ['pesquisa música clássica no YouTube']),
-  example('deixa tudo escuro e o som bem baixinho', ['liga o modo escuro', 'coloca o volume em 10']),
-  example('o computador tá se arrastando', ['quais programas estão mais pesados']),
+  example('bota o zap pra abrir ali no telefone', ['celular', { acao: 'abrir', app: 'WhatsApp' }]),
+  example('será que dá pra você deixar o zap aberto aí', ['abrir_programa', { nome: 'WhatsApp' }]),
+  example('tive uma ideia de um aplicativo para organizar receitas, me ajuda a começar', ['criar_projeto', { objetivo: 'Criar um aplicativo que organiza receitas' }]),
+  example('tô indo almoçar, tranca tudo aí', ['computador', { acao: 'bloquear' }]),
+  example('quero estudar ouvindo música clássica', ['pesquisar', { termo: 'música clássica', site: 'youtube' }]),
+  example('deixa tudo escuro e o som bem baixinho', ['computador', { acao: 'modo_escuro' }], ['volume', { acao: 'definir', valor: 10 }]),
+  example('o computador tá se arrastando', ['informacao', { assunto: 'pesados' }]),
+  example('fala pra Ana que eu chego às nove', ['enviar_mensagem', { pessoa: 'Ana', texto: 'eu chego às nove' }]),
 ].join('\n');
 /** Palavra do molde que a IA esqueceu de trocar. */
 const UNFILLED = /\b(PROGRAMA|NOME|SITE|TERMO|NÚMERO|ASSUNTO|TEXTO|HORA|APLICATIVO)\b/;
 
+const ymd = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+
+const weekday = (d) => d.toLocaleDateString('pt-BR', { weekday: 'long' });
+/** Sem a lista, o modelo erra a conta de "sexta", ainda mais na virada do ano. */
+const nextDays = (now) => Array.from({ length: 7 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i + 1)).map((d) => `${weekday(d)} ${ymd(d)}`).join(', ');
+
 /**
  * @param {string} text
- * @param {{ turns?: object[], answerOnly?: boolean }} [opts]
+ * @param {{ turns?: object[], answerOnly?: boolean, context?: object|null, problem?: string, now?: Date }} [opts] - `problem`: por que a resposta anterior foi recusada
  */
-export function buildAssistantPrompt(text, { turns = [], answerOnly = false } = {}) {
+export function buildAssistantPrompt(text, { turns = [], answerOnly = false, context = null, problem = '', now = new Date() } = {}) {
   const list = [...CATALOG.values()].map((i) => `- ${i.id}: ${i.description}${ARG_HINT[i.arg] ?? ''}`).join('\n');
   return `Você é o Jarvis, assistente pessoal de um desenvolvedor brasileiro. A frase abaixo foi falada em voz alta e transcrita automaticamente, então pode ter palavras trocadas.
 
 Escolha UMA opção e responda em JSON:
 - "comando": a pessoa pediu algo da lista. Preencha "comando" com o id exato e "argumento" se a lista pedir.
-- "passos": algo no computador, no celular, um lembrete ou mais de uma ação. Preencha "passos" com 1 a 4 frases curtas, na ordem, escritas SÓ nos moldes abaixo, trocando o que está em MAIÚSCULAS. O Jarvis executa cada uma.
+- "ferramentas": algo no computador, no navegador, no celular, na TV, mensagem, agenda, Notion, lembrete, projeto de código ou mais de uma ação. Preencha "ferramentas" com 1 a 4 itens {"tool", "args"}, na ordem, usando SÓ as ferramentas e os argumentos da lista. O Jarvis executa cada um.
 - "pesquisa": a resposta muda com o tempo (clima, preço, notícia, horário) ou a pessoa pediu para pesquisar. "texto" é o que pesquisar no Google.
 - "resposta": conversa, curiosidade, conhecimento geral de qualquer assunto, explicação ou pergunta sobre o que você faz. "texto" é a resposta em português falado, sem formatação, porque será lida em voz alta: uma ou duas frases para conversa, até cinco para explicar algo.
 - "nada": frase sem sentido, conversa de outras pessoas captada pelo microfone ou que não foi dirigida a você. Exemplos: "não tá nem dentro, tá me chamando no telefone", "acho que ele não quer aumentar não", "você nunca viu esse projeto, deve ser bom". Na dúvida entre conversar e "nada", use "nada".
@@ -140,18 +154,19 @@ Regras:
 - Morte, data, elenco, número ou nome de que você não tem certeza: diga que não tem certeza e ofereça pesquisar. Não se contradiga nem chute.
 - "Desligar" sozinho é encerrar a conversa: use o comando "cancel". Desligar o computador só se a pessoa disse computador, PC ou máquina.
 - Lembrete só se a pessoa pediu para lembrar ou avisar. Nome de filme com minuto não é lembrete.
-- O campo "tipo" vem primeiro no JSON, com os campos "comando", "argumento" e "texto".
-- Campo que não se aplica fica "", e "passos" fica [].
+- O campo "tipo" vem primeiro no JSON. Campo que não se aplica fica de fora, também dentro de "args".
 - Se a frase citar número de tarefa, número de PR ou nome de pessoa, copie para "argumento". Número em algarismos: "setenta e um" vira "71".
 - Nunca diga que fez ou vai fazer algo que não esteja na lista. Se não der, diga isso em "resposta".
 - A lista de comandos fica no painel do Jarvis, no botão "Comandos", onde dá para copiar e executar. Não leia a lista em voz alta.
-- Pedido de ação que não está na lista nem nos moldes: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
+- Pedido de ação que não está em nenhuma das duas listas: diga que não consegue. Nunca responda "vou gerar", "vou abrir" ou "entendido" para um pedido.
 - Você só responde texto. Não diga que está lendo, abrindo, monitorando ou processando algo.
 - Você, a IA, não vê arquivos, e-mails, tarefas nem resultados anteriores. Não invente dados. Mas o Jarvis vê: para e-mail, tarefa, projeto ou README, escolha o comando. Nunca diga que não tem acesso ao que um comando da lista mostra.
-- O Jarvis faz tudo isto neste computador, quando a pessoa pede: manda mensagem, imagem da tela e liga pelo WhatsApp e pelo Discord; sai da conta do Discord; lê e coloca compromissos no Google Agenda e avisa antes; lê, cria, conclui e apaga tarefas no Notion; clica, escreve e rola na janela aberta; abre, fecha e divide janelas; lê e-mails. Nunca diga que não tem acesso ou que não consegue uma dessas coisas. Pedido de mensagem, dito de qualquer jeito, vira "passos" com o molde "manda mensagem para NOME dizendo TEXTO", só com o nome e as palavras que a pessoa falou; se ela não disse o recado, "manda mensagem para NOME". O Jarvis confirma antes de enviar. Nunca mande a pessoa repetir uma frase pronta.
+- O Jarvis faz tudo isto neste computador, quando a pessoa pede: manda mensagem, imagem da tela e liga pelo WhatsApp e pelo Discord; sai da conta do Discord; lê e coloca compromissos no Google Agenda e avisa antes; lê, cria, conclui e apaga tarefas no Notion; clica, escreve e rola na janela aberta; abre, fecha e divide janelas; lê e-mails. Nunca diga que não tem acesso ou que não consegue uma dessas coisas. Pedido de mensagem, dito de qualquer jeito, vira a ferramenta "enviar_mensagem", só com o nome e as palavras que a pessoa falou; se ela não disse o recado, sem "texto". O Jarvis confirma antes de enviar. Nunca mande a pessoa repetir uma frase pronta.
 - Se perguntarem o que um comando faz, use só a descrição da lista. Não invente funções.
-- Em "passos", um pedido é um passo. Nunca acrescente o que a pessoa não disse nem deixe palavra do molde em MAIÚSCULAS. Programa ou jogo descrito vira o nome dele: "aquele jogo de tiro da Riot" é Valorant.
-- "No celular" só entra em um passo se a pessoa falou celular ou telefone. Sem isso, é no computador.
+- Um pedido é uma ferramenta. Nunca acrescente o que a pessoa não disse.
+- A ferramenta "celular" só vale se a pessoa falou celular ou telefone, e as da TV, se ela falou da TV. Sem isso, é no computador.
+- Dia e hora falados ("amanhã", "sexta", "às três da tarde") viram data e hora a partir de "Agora".
+- Frase curta que corrige ou continua ("agora com React", "não, no YouTube", "não, no celular"): complete com o "Último pedido" e devolva a ferramenta inteira. Se ele não ajuda a entender, não adivinhe.
 - Pergunta ("quanto está", "qual é") nunca vira ajuste. Não invente números que a pessoa não disse.
 - Procurar um arquivo não é procurar uma tarefa.
 - Só escolha um comando que altera algo se a pessoa pediu isso claramente.
@@ -159,13 +174,16 @@ Regras:
 Comandos:
 ${list}
 
-Moldes para "passos":
-${STEP_FORMS}
+Ferramentas ("?" é opcional; "|" separa os únicos valores aceitos):
+${describeTools()}
 
 Exemplos:
 ${EXAMPLES}
 
-${turns.length ? `Conversa recente, só para contexto:\n${turns.map((t) => JSON.stringify(t)).join('\n')}\n\n` : ''}${answerOnly ? 'Nesta frase a pessoa quer uma explicação: use obrigatoriamente "resposta".\n\n' : ''}Frase: ${JSON.stringify(text)}`;
+Agora: ${weekday(now)}, ${ymd(now)}, ${now.toTimeString().slice(0, 5)}
+Próximos dias: ${nextDays(now)}
+${context ? `Último pedido, só para contexto: ${JSON.stringify(context)}\n` : ''}
+${turns.length ? `Conversa recente, só para contexto:\n${turns.map((t) => JSON.stringify(t)).join('\n')}\n\n` : ''}${answerOnly ? 'Nesta frase a pessoa quer uma explicação: use obrigatoriamente "resposta".\n\n' : ''}${problem ? `Sua resposta anterior foi recusada: ${problem}. Responda de novo, só com o JSON corrigido.\n\n` : ''}Frase: ${JSON.stringify(text)}`;
 }
 
 function buildArgument(kind, value, projectKey) {
@@ -206,13 +224,8 @@ const INVENTED = [
 // eslint-disable-next-line no-control-regex
 const plain = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f-\x9f*_`#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
-/**
- * Confere a resposta da IA. Qualquer coisa fora do combinado é recusada.
- * @param {string} raw - JSON devolvido pela IA
- * @param {{ projectKey?: string }} [opts]
- * @returns {{ match: object }|{ answer: string }|{ steps: string[] }|null}
- */
-export function parseAssistantReply(raw, { projectKey } = {}) {
+/** @returns {object|null} */
+function readReply(raw) {
   let data;
   try {
     // Modelos locais às vezes cercam o JSON com texto ou crases
@@ -220,6 +233,26 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
   } catch {
     return null;
   }
+  // Só a ferramenta, sem o resto em volta: o sentido é claro
+  return data && typeof data === 'object' && !data.tipo && typeof data.tool === 'string' ? { tipo: 'ferramentas', ferramentas: [data] } : data;
+}
+
+/** O que consertar na resposta, para pedir de novo uma vez. @returns {string|null} null se está certa ou se não vale a pena insistir */
+export function replyProblem(raw) {
+  const data = readReply(raw);
+  if (!data || typeof data !== 'object') return 'não era um JSON válido';
+  return data.tipo === 'ferramentas' ? checkCalls(data.ferramentas).problem ?? null : null;
+}
+
+/**
+ * Confere a resposta da IA. Qualquer coisa fora do combinado é recusada.
+ * @param {string} raw - JSON devolvido pela IA
+ * @param {{ projectKey?: string }} [opts]
+ * @returns {{ match: object }|{ answer: string }|{ steps: string[] }|{ tools: { tool: string, args: object }[] }|null}
+ */
+export function parseAssistantReply(raw, { projectKey } = {}) {
+  const data = readReply(raw);
+  if (!data) return null;
   const base = { confidence: 'medium', matchedBy: 'ai' };
 
   if (data?.tipo === 'resposta') {
@@ -234,6 +267,10 @@ export function parseAssistantReply(raw, { projectKey } = {}) {
   if (data?.tipo === 'pesquisa') {
     const query = plain(data.texto, 200);
     return query ? { match: { ...base, intent: 'web-search', argv: ['__search__', query], arg: query, description: 'Pesquisa no Google' } } : null;
+  }
+  if (data?.tipo === 'ferramentas') {
+    const { calls } = checkCalls(data.ferramentas);
+    return calls ? { tools: calls } : null;
   }
   if (data?.tipo === 'passos') {
     const steps = (Array.isArray(data.passos) ? data.passos : []).map((s) => plain(s, 160)).filter(Boolean).slice(0, 4);
@@ -261,13 +298,17 @@ export const describeProviders = (cfg) => (isAssistantEnabled(cfg) ? listProvide
 /**
  * @param {string} text - frase transcrita
  * @param {{ projectKey?: string, signal?: AbortSignal, cfg?: object, providers?: object[] }} [opts]
- * @returns {Promise<({ match: object }|{ answer: string }|{ error: string }) & { provider?: string }|null>} null se a IA não ajudou
+ * @returns {Promise<({ match: object }|{ tools: object[] }|{ answer: string }|{ error: string }) & { provider?: string }|null>} null se a IA não ajudou
  */
 export async function interpretWithAI(text, { projectKey, signal, cfg = {}, providers = listProviders(cfg) } = {}) {
   const safe = sanitizeText(String(text).slice(0, MAX_TEXT)).text;
   const turns = cfg.aiMemory === false ? [] : recentTurns();
-  const ask = async (answerOnly) => {
-    const { text: raw, provider } = await askProviders(providers, buildAssistantPrompt(safe, { turns, answerOnly }), { schema: SCHEMA, signal });
+  const context = cfg.aiMemory === false ? null : contextHints();
+  const ask = async (answerOnly, problem) => {
+    const { text: raw, provider } = await askProviders(providers, buildAssistantPrompt(safe, { turns, answerOnly, context, problem }), { schema: SCHEMA, signal });
+    // Nem todo servidor obedece a um esquema: o erro volta para o modelo, uma vez só
+    const wrong = problem || answerOnly ? null : replyProblem(raw);
+    if (wrong) return ask(false, wrong);
     return { reply: parseAssistantReply(raw, { projectKey }), provider };
   };
 
@@ -279,7 +320,7 @@ export async function interpretWithAI(text, { projectKey, signal, cfg = {}, prov
       if (again?.reply?.answer) ({ reply, provider } = again);
     }
     if (!reply) return null;
-    rememberTurn({ voce: safe, jarvis: reply.answer ?? (reply.steps ? `[${reply.steps.join('; ')}]` : null) ?? `[${reply.match.description}${reply.match.arg ? `: ${reply.match.arg}` : ''}]` });
+    rememberTurn({ voce: safe, jarvis: reply.answer ?? (reply.tools ? JSON.stringify(reply.tools) : null) ?? (reply.steps ? `[${reply.steps.join('; ')}]` : null) ?? `[${reply.match.description}${reply.match.arg ? `: ${reply.match.arg}` : ''}]` });
     return { ...reply, provider };
   } catch (err) {
     if (signal?.aborted) return null;

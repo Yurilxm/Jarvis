@@ -6,6 +6,7 @@ import { dateOf } from '../pc/dates.js';
 import { setSubject, subject } from '../pc/subject.js';
 import { soundKey } from '../workspace/mention.js';
 import { connectNotion, createTask, disconnectNotion, hasNotion, listTasks, setDone, taskHome, TOKENS_URL, trashTask, waitForToken } from './client.js';
+import { drop, peek, put, recall } from '../voice/context.js';
 
 /** "Coloca comprar café no Notion", "marca a tarefa do site como concluída", "apaga ela". */
 const NAME = '(?:mil ?)?(?:notion|nocion|noshion|nochion|nochon|no tion|noxion|motion|notium)';
@@ -15,9 +16,8 @@ const OTHER = /\b(jira|github|branch|pull|agenda|calendario|e-?mails?|lembretes?
 const RECENT_MS = 10 * 60 * 1000;
 const WAIT_MS = 60 * 1000;
 
-let recent = { at: 0 };
 let waiting = null;
-export const forgetNotion = () => { recent = { at: 0 }; waiting = null; };
+export const forgetNotion = () => { drop('tarefa'); waiting = null; };
 
 const tidy = (s) => {
   let t = String(s);
@@ -61,7 +61,7 @@ export function notionRequest(text, { linked = hasNotion, now = Date.now() } = {
   // "Exclui o e-mail do Notion Team" é e-mail; "coloca responder o e-mail no Notion" é tarefa
   if (/\bemails?\b/.test(t) && !/\b(cri|adicion|acrescent|coloc|bot|anot|marc|conclu)\w*\b/.test(t)) return null;
   const named = NOTION.test(t);
-  const close = now - recent.at < RECENT_MS && (subject(now)?.nome ?? 'notion') === 'notion'; // "apaga ela" pode ser da agenda
+  const close = recall('tarefa', now, RECENT_MS) && (subject(now)?.nome ?? 'notion') === 'notion'; // "apaga ela" pode ser da agenda
   if (/\b(instalad\w+|baixad\w+|baix(ar|a|ei)|instal(ar|a|ei)|download|desktop)\b/.test(t)) return null; // é o programa
   if (/\bnao (quero|precisa|apaga|marca|cria)\b/.test(t) || (!named && OTHER.test(t))) return null;
   const rest = said.replace(new RegExp(RAW.source, RAW.flags), ' ').replace(/\s+/g, ' ').trim();
@@ -112,7 +112,7 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
   if (r.acao === 'desistir') return { fala: 'Tudo bem, não mexi em nada.' };
   if (r.acao === 'desligar') return { fala: api.disconnectNotion() ? 'Pronto, apaguei o token deste computador. Para cancelar de vez, exclua também no Notion.' : 'O Notion não estava ligado.' };
   if (r.acao === 'ligar') {
-    if (await api.connectNotion()) { recent = { at: now() }; return { fala: 'Notion ligado. Pergunte: quais são minhas tarefas no Notion?' }; }
+    if (await api.connectNotion()) { put('tarefa', {}, now()); return { fala: 'Notion ligado. Pergunte: quais são minhas tarefas no Notion?' }; }
     if (api.hasNotion()) return { fala: 'O seu Notion já está ligado. Pergunte: quais são minhas tarefas no Notion?' };
   }
   if (r.acao === 'abrir') {
@@ -126,7 +126,7 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
     wait();
     return { fala: HOW_TO };
   }
-  recent = { ...recent, at: now() };
+  put('tarefa', peek('tarefa'), now());
   setSubject('notion', undefined, now());
   if (r.acao === 'situacao') return { fala: 'Sim, o seu Notion está ligado. Eu leio, crio, marco como concluída e apago tarefas.' };
 
@@ -146,13 +146,13 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
       return home ? { pergunta: `Crio “${texto}”${parts.length ? `, ${parts.join(' e ')},` : ''} em ${home.nome}, no Notion?${missing.length ? ` A lista não tem ${missing.join(' nem ')}, então isso fica de fora.` : ''}`, pedido: { ...r, texto, home, prioridade: prioridade || undefined } } : { fala: 'Não achei uma lista de tarefas no seu Notion. Crie uma página chamada Tarefas e peça de novo.' };
     }
     await api.createTask(r.home, texto, undefined, { prazo: r.prazo, prioridade: r.prioridade });
-    recent = { at: now(), texto };
+    put('tarefa', { texto }, now());
     return { fala: `Criei no Notion: ${texto}.` };
   }
 
   let { tarefa } = r;
   if (!tarefa) {
-    const said = PRONOUN.test(normalize(r.texto ?? '')) ? recent.texto : r.texto;
+    const said = PRONOUN.test(normalize(r.texto ?? '')) ? peek('tarefa').texto : r.texto;
     if (!said) return { fala: 'Qual tarefa? Diga o nome dela.' };
     const all = await api.listTasks();
     const pool = r.acao === 'concluir' ? all.filter((x) => !x.feita) : r.acao === 'reabrir' ? all.filter((x) => x.feita) : all;
@@ -167,6 +167,6 @@ export async function runNotion(r, { confirmed = false, open = openWeb, program 
   const { texto } = tarefa;
   if (!confirmed) return { pergunta: { concluir: `Marco “${texto}” como concluída no Notion?`, reabrir: `Reabro “${texto}” no Notion?`, apagar: `Apago “${texto}” do Notion? Ela vai para a lixeira de lá.` }[r.acao], pedido: { ...r, tarefa } };
   if (r.acao === 'apagar') await api.trashTask(tarefa); else await api.setDone(tarefa, r.acao === 'concluir');
-  recent = { at: now(), texto };
+  put('tarefa', { texto }, now());
   return { fala: { concluir: `Marquei como concluída: ${texto}.`, reabrir: `Reabri: ${texto}.`, apagar: `Apaguei: ${texto}. Se quiser de volta, está na lixeira do Notion.` }[r.acao] };
 }

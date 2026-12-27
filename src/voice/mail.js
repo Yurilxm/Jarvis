@@ -12,6 +12,7 @@ import { openWeb } from '../pc/web.js';
 import { fetchFailure, findLocalProject, parseFailure } from '../github/ci-failure.js';
 import { openEmail } from '../painel/cards.js';
 import { saveRequest } from '../workspace/agent-request.js';
+import { drop, put, recall } from './context.js';
 
 /**
  * E-mail por voz ou no painel. O conteúdo é lido e buscado neste computador.
@@ -20,7 +21,6 @@ import { saveRequest } from '../workspace/agent-request.js';
  * só vale com um "sim". Excluir é mandar para a lixeira da conta: nada aqui
  * apaga de vez. Vários de uma vez nunca inclui os importantes nem os com estrela.
  */
-const TOPIC_MS = 10 * 60 * 1000;
 const RESULT_MS = 120 * 1000;
 const SPOKEN_BODY = 500;
 const FOOTER = /^(?:declara[çc][ãa]o de privacidade|pol[íi]tica de privacidade|privacy|cancelar (?:a )?inscri|unsubscribe|as datas s[ãa]o exibidas|voc[êe] (?:est[áa] recebendo|recebeu) (?:este|esse)|todos os direitos|©|copyright)/iu;
@@ -34,10 +34,9 @@ export function essence(text) {
 }
 
 /** O e-mail de que se está falando, para "apaga esse". */
-let topic = { at: 0 };
-export const mailTopic = (now = Date.now()) => (now - topic.at < TOPIC_MS ? topic : null);
-export const forgetMail = () => { topic = { at: 0 }; };
-const talkAbout = (what) => { topic = { ...what, at: Date.now() }; setSubject('email'); };
+export const mailTopic = (now = Date.now()) => recall('email', now);
+export const forgetMail = () => drop('email');
+const talkAbout = (what) => { put('email', what); setSubject('email'); };
 
 const n = (count) => `${count} ${count === 1 ? 'e-mail' : 'e-mails'}`;
 const who = (m) => safeText(m.fromName || m.from, 40);

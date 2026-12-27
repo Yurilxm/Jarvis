@@ -35,6 +35,7 @@ import { buildGreeting } from "../greeting.js";
 import { createVoskListener } from "./listener.js";
 import { createMicrophone, createRecognizer } from "../supervisor.js";
 import { VoiceSession } from "../session.js";
+import { withSharedContext } from "../context-sync.js";
 import { describeProviders, isAssistantEnabled } from "../assistant.js";
 import { WakeSpotter, attachSpotter, findSpotterModel, CHECK_PROMPT, SPOTTER_PROMPT } from "../spotter.js";
 import { getLastProjectPath } from "../../config/preferences.js";
@@ -185,7 +186,7 @@ export async function runVoskWakeLoop(opts = {}) {
       signal,
       prompt: `${readVoiceConfig().whisperPrompt || DEFAULT_WHISPER_PROMPT} ${projectsHint(workspaceProjects())}`.trim(),
     }),
-    handle: (text, stepOpts) => handleText(text, {
+    handle: (text, stepOpts) => withSharedContext(() => handleText(text, {
       ...stepOpts,
       execute: !opts.confirm,
       confirm: opts.confirm,
@@ -193,7 +194,7 @@ export async function runVoskWakeLoop(opts = {}) {
       onOutput: (command, lines) => notifyPanel({ de: "saida", titulo: command, texto: lines.join("\n").slice(0, 4000) }),
       onCards: (itens) => notifyPanel({ de: "avisos", texto: "", itens }),
       hasTerminal: false, // o teclado é do loop; comandos interativos abrem janela
-    }),
+    })),
     retarget,
     amends,
     answerPanel,

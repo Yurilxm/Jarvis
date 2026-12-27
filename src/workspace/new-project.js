@@ -14,7 +14,7 @@ import { workspaceRoot } from './projects.js';
 const THING = 'projeto|aplicativo|app|site|sistema|programa|jogo|bot|api';
 const START = new RegExp(`^(?:cri(?:a|ar|e)|comec(?:a|ar|e)|faz|fazer|faca|mont(?:a|ar|e)|desenvolv(?:e|er|a)|inici(?:a|ar|e)|constru(?:a|ir)) (?:para mim |comigo |ai |aqui )*(?:um |uma |o |a |outro )?(?:novo |nova |meu )?(${THING})\\b`);
 const SMALL = /^(que|com|para|de|da|do|das|dos|um|uma|uns|umas|o|a|os|as|e|em|no|na|meu|minha|meus|minhas|seja|faca|faz|fazer|tenha|tem|possa|funcionalidade|tipo|novo|nova|chamad[oa]|onde|eu|ele|ela|isso|sobre|controle|projeto|app|aplicativo|site|sistema)$/;
-const slug = (s) => normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+export const slug = (s) => normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 
 const LINK = /(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:)[^\s,;"'<>()]+/i;
 const COPIED = /\b(url|link|endereco|repositorio)\b.*\b(que (eu )?(copiei|ta copiad\w|esta copiad\w)|copiad\w)\b|\bcopiei (a |o )?(url|link|endereco)\b/;

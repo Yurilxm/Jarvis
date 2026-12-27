@@ -1,14 +1,13 @@
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { powershell } from './apps.js';
 import { digits } from './dates.js';
+import { drop, put, recall } from '../voice/context.js';
 
 /** Volume do Windows: lê o valor de verdade, então "aumenta 5" soma 5. */
 
-const TOPIC_MS = 3 * 60 * 1000;
-let topic = { at: 0 };
 /** Depois de falar de volume, "só 5" e "eu queria 55" ainda são sobre ele. */
-export const rememberVolume = (sentido, now = Date.now()) => { topic = { at: now, sentido }; };
-export const forgetVolume = () => { topic = { at: 0 }; };
+export const rememberVolume = (sentido, now = Date.now()) => put('volume', { sentido }, now);
+export const forgetVolume = () => drop('volume');
 
 const UP = /\b(aument\w+|sob[ea]|subir|suba|mais alto|levant\w+)\b/;
 const DOWN = /\b(abaix\w+|diminu\w+|baix(a|ar|e)|desc[ea]|descer|mais baixo|reduz\w*)\b/;
@@ -17,7 +16,7 @@ const ASK = /\b(quanto|qual|em que( altura)?|me (fala|fale|diz|diga|informa)|com
 /** @returns {{ acao: 'volume'|'mais'|'menos'|'mudo'|'volume-atual', valor?: number|boolean, depois?: string }|null} */
 export function volumeRequest(text, now = Date.now()) {
   const t = digits(normalize(stripWakeWord(text)).replace(/\b(por cento|porcento)\b/g, ' ').replace(/\s+/g, ' '));
-  const recent = now - topic.at < TOPIC_MS;
+  const recent = recall('volume', now);
   const named = /\bvolume\b/.test(t) || (/\b(som|audio)\b/.test(t) && !/\b(configurac\w+|musica de|driver)\b/.test(t));
   if (/\b(celular|telefone|projeto|codigo|brilho|emails?|vendas|dados)\b/.test(t)) return null;
   if (/^(voce sabe )?como (se |eu |a gente )?\w+(ar|er|ir|o)\b/.test(t)) return null; // quer aprender
@@ -34,7 +33,7 @@ export function volumeRequest(text, now = Date.now()) {
     // "Só 5", "mais 10", "uns 20", logo depois de perguntar quanto
     const bare = t.match(/^(?:(?:nao|sim|entao|eu|quero|so|uns|umas|pode ser|aumenta|bota|coloca|mais|menos|em) )*(\d{1,3})(?: a? ?(mais|menos))?$/);
     if (bare && ok(Number(bare[1]))) {
-      const side = /\bmenos\b/.test(t) ? 'menos' : /\bmais\b/.test(t) ? 'mais' : topic.sentido;
+      const side = /\bmenos\b/.test(t) ? 'menos' : /\bmais\b/.test(t) ? 'mais' : recent.sentido;
       return side ? { acao: side, valor: Number(bare[1]) } : { acao: 'volume', valor: Number(bare[1]) };
     }
     if (ok(to) && /\b(ido|queria|quero|fosse|deixa|coloca|bota|poe|era|fica\w*)\b/.test(t) && !/\b(lembr\w+|alarme|timer|task|tarefa|pr)\b/.test(t)) return { acao: 'volume', valor: to };

@@ -4,6 +4,7 @@ import { nickOf, senderOf } from '../pc/contacts.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { askPhone, panelPhones } from '../painel/link.js';
 import { about, fromPerson, parseNotifications, sayNotifications } from './notifications.js';
+import { drop, peek, put, recall } from '../voice/context.js';
 
 /** O que o computador pode pedir ao aplicativo do celular. Lista fechada. */
 export const PHONE_ACTIONS = new Set(['abrir', 'tocar', 'parar', 'bateria', 'volume', 'lanterna', 'mensagem', 'notificacoes', 'tempo-tela', 'acender', 'ajustes']);
@@ -14,11 +15,9 @@ const SECTIONS = [
   ['data', /\b(data|hora|relogio)\b/], ['idioma', /\b(idioma|lingua|teclado)\b/], ['aplicativos', /\b(apps?|aplicativos?|permiss(ao|oes))\b/], ['sobre', /\b(sobre o (telefone|celular|dispositivo)|versao|sistema)\b/], ['tela', /\b(tela|display|brilho|inatividade|papel de parede)\b/],
 ];
 const FROM_ACTION = { 'tempo-tela': 'tela', volume: 'som', bateria: 'bateria', notificacoes: 'notificacoes' };
-const PHONE_SUBJECT_MS = 3 * 60 * 1000;
 /** O último pedido feito ao celular: "agora entra na opção tela" continua nele. */
-let recent = { at: 0 };
-export const forgetPhone = () => { recent = { at: 0 }; };
-export const phoneSubject = (now = Date.now()) => (recent.acao && now - recent.at < PHONE_SUBJECT_MS ? recent : null);
+export const forgetPhone = () => drop('celular');
+export const phoneSubject = (now = Date.now()) => { const r = recall('celular', now); return r?.acao ? r : null; };
 
 /**
  * "O que é esse Buser, o que está aparecendo?", "essa mensagem do Carlos é o quê?":
@@ -122,14 +121,14 @@ export async function phoneAction({ acao, alvo = '', sobre = '', de = '' }, deps
   const d = { ...DEFAULTS, ...deps };
   if (acao === 'nao-clica') return 'No celular eu abro aplicativos e telas de configuração, mas não clico dentro deles. Diga qual tela você quer, por exemplo: abre as configurações de som do celular.';
   if (acao === 'detalhe') {
-    recent.at = Date.now();
+    put('celular', peek('celular'));
     const list = parseNotifications(await d.send({ acao: 'notificacoes', alvo: 'texto' }));
     if (!list) return 'Para ler o que está escrito, o aplicativo do celular precisa ser atualizado. Nele, toque em Ajustes, Aplicativo e Atualizar.';
     const chosen = about(list, sobre);
     d.cards?.(chosen);
     return sayNotifications(chosen, { detalhe: true });
   }
-  recent = { acao, alvo, at: Date.now() };
+  put('celular', { acao, alvo });
   if (acao === 'abrir') rememberOpen(alvo);
   const order = { acao, alvo };
   // O aplicativo antigo ignora o "texto" e responde só quantas e de quem
@@ -144,7 +143,7 @@ export async function phoneAction({ acao, alvo = '', sobre = '', de = '' }, deps
       if (theirs.length) d.cards?.(theirs);
       answer = theirs.length ? sayNotifications(theirs, { detalhe: true }) : `Não há mensagem de ${nickOf(de) ?? de} nas notificações do celular. Se ela já foi aberta lá, sai da lista.`;
     } else if (list) { if (list.length) d.cards?.(list); answer = sayNotifications(list, { soWhatsApp: alvo === 'whatsapp' }); }
-    if (answer) recent.resposta = answer; // só na memória, para entender "essa do Buser"
+    if (answer) put('celular', { acao, alvo, resposta: answer }); // só na memória, para entender "essa do Buser"
     return answer;
   };
   let answer = await ask();

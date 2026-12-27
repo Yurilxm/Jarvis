@@ -1,5 +1,6 @@
 import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { volumeRequest } from './volume.js';
+import { peek, put, recall } from '../voice/context.js';
 
 /** "Abre o Chrome", "aumenta o volume", "bloqueia o PC": o que fazer no computador. */
 
@@ -27,11 +28,10 @@ export const stripHead = (t) => { for (let p = ''; p !== t;) { p = t; t = t.repl
 
 const LAST_MS = 3 * 60 * 1000;
 const CLOSE_MS = 60 * 60 * 1000; // o jogo aberto há pouco ainda é "ele"
-let lastOpen = { at: 0 };
 /** O último programa aberto, para "não, eu quero no PC". */
-export const rememberOpen = (alvo, now = Date.now()) => { lastOpen = { alvo, at: now }; };
-export const lastOpened = (now = Date.now(), within = LAST_MS) => (now - lastOpen.at < within ? lastOpen.alvo : null);
-export const lastOpenedAt = () => lastOpen.at;
+export const rememberOpen = (alvo, now = Date.now()) => put('programa', { alvo }, now);
+export const lastOpened = (now = Date.now(), within = LAST_MS) => recall('programa', now, within)?.alvo ?? null;
+export const lastOpenedAt = () => peek('programa').at;
 /** Só corrige o lugar: "não, no computador", "era para abrir no PC". */
 const WRONG_PLACE = /^(nao )?((eu )?(quero|queria|quis dizer|falei|disse|era)( (que|para) (voce )?)?( ?(abr\w+|isso))? ?)?(e )?n?[oa] (meu )?(pc|computador)( nao no (celular|telefone))?$/;
 

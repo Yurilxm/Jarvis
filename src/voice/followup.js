@@ -1,3 +1,4 @@
+import { drop, peek, put, recall } from './context.js';
 import { normalize, stripWakeWord } from './intentMatcher.js';
 
 /**
@@ -13,12 +14,10 @@ const BLOCKED = /permiss|permit|\bem ajustes\b|peca de novo|me peca|tente de nov
 const DONE = /\b(permiti\w*|autorizei|liberei|habilitei|ativei|aceitei|dei (a )?permissao|(ja )?(liguei|deixei|fiz|abri|conectei)( (la|isso|ele|aqui|tudo))?)\b/;
 const AGAIN = /^(?:(?:pronto|ta|ok|entao|e|agora|vai|ja|beleza|jarvis) )*(?:(?:tenta|tente|faz|faca|ve|veja|verifica|olha|confere|roda|testa|repete|repita|pode (?:tentar|fazer|ver|repetir|verificar))(?: (?:isso|ai|la|pra mim|para mim))?(?: (?:de novo|outra vez|novamente|agora|mais uma vez))+|de novo|outra vez|mais uma vez)(?: (?:por favor|ai|la|se (?:voce |ja )?(?:consegue|da|foi)(?: ver)?))*$/;
 
-let last = { at: 0 };
-let talk = { at: 0 };
-export const forgetFollowup = () => { last = { at: 0 }; talk = { at: 0 }; };
+export const forgetFollowup = () => drop('pedido', 'conversa');
 
 /** O assunto da última conversa com a IA, para "abre isso no Google". */
-export function noteTalk({ pergunta, assunto, resposta = '' }, now = Date.now()) { talk = { pergunta, assunto, oferta: /pesquis[^.?!]*\?\s*$/i.test(resposta), at: now }; }
+export function noteTalk({ pergunta, assunto, resposta = '' }, now = Date.now()) { put('conversa', { pergunta, assunto, oferta: /pesquis[^.?!]*\?\s*$/i.test(resposta) }, now); }
 const ACCEPTS = /^(?:(?:sim|quero|pode|claro|isso|por favor|ok|pesquisa|pesquise|pesquisar|pode ser|faz isso|vai|pra mim|para mim|jarvis) ?)+$/;
 const ASKED = /^(?:(?:jarvis|e|ent[ãa]o|mas|ah|oi|me (?:fala|diz|explica|conta)|(?:voc[êe] )?sabe(?: me dizer)?|(?:eu )?(?:queria|quero) saber|ser[áa] que|se)[\s,]+)+/iu;
 const IT = '(?:isso|isto|ela|ele|ess[ae] (?:assunto|pergunta|resposta|coisa|pessoa|cara)|(?:sobre|a respeito) (?:isso|ele|ela|dele|dela|disso)|a resposta)';
@@ -29,8 +28,9 @@ const EXTRA = /^(?:(?:tem como|da para|consegue|pode|poderia|quero|queria|voce|q
 
 /** "Tem como você abrir isso no Google?", depois de uma resposta: pesquisa o assunto, não a frase. @returns {{ termo: string, site: string, navegador?: string }|null} */
 export function searchTalk(text, now = Date.now()) {
+  const talk = peek('conversa');
   const about = talk.assunto ?? talk.pergunta?.replace(ASKED, '').replace(/[\s.?!]+$/, '');
-  if (!about || now - talk.at > RECENT_MS || talk.at < last.at) return null;
+  if (!about || now - talk.at > RECENT_MS || talk.at < peek('pedido').at) return null;
   const t = normalize(stripWakeWord(text)).replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!(talk.oferta && ACCEPTS.test(t)) && (!SEE_IT.test(t) || !EXTRA.test(t))) return null;
   const navegador = t.match(/\b(brave|chrome)\b/)?.[1];
@@ -38,8 +38,8 @@ export function searchTalk(text, now = Date.now()) {
 }
 
 /** @param {{ texto: string, intent: string, tipo?: string, resposta?: string }} what */
-export function noteRequest(what, now = Date.now()) { last = { ...what, at: now }; }
-export const lastRequest = (now = Date.now()) => (last.texto && now - last.at < RECENT_MS ? last : null);
+export function noteRequest(what, now = Date.now()) { put('pedido', what, now); }
+export const lastRequest = (now = Date.now()) => { const last = recall('pedido', now); return last?.texto ? last : null; };
 
 /** @returns {string|null} o pedido anterior, se a frase é para tentá-lo de novo */
 export function retryOf(text, now = Date.now()) {

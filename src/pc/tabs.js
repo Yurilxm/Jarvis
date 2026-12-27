@@ -4,6 +4,7 @@ import { powershell } from './apps.js';
 import { readVoiceConfig } from '../voice/config.js';
 import { browserName, openWeb, ownBrowser, rememberTabs } from './web.js';
 import { WINDOW_LIST } from './window-list.js';
+import { drop, recall } from '../voice/context.js';
 
 /**
  * "Fecha as três primeiras abas do Brave", "fecha a aba do YouTube". Usa o botão
@@ -15,14 +16,14 @@ const NUMBERS = { uma: 1, um: 1, duas: 2, dois: 2, tres: 3, quatro: 4, cinco: 5,
 const ORDER = { primeira: 0, segunda: 1, terceira: 2, quarta: 3, quinta: 4, sexta: 5, setima: 6, oitava: 7, nona: 8, decima: 9 };
 const N = `\\d{1,2}|${Object.keys(NUMBERS).join('|')}`;
 const TALK_MS = 2 * 60 * 1000;
-let talk = { at: 0 };
-export const forgetTabs = () => { talk = { at: 0 }; };
+export const forgetTabs = () => drop('abas');
 
 /** @returns {{ acao: 'fechar'|'listar'|'nova', navegador?: string, quais?: object }|null} */
 export function tabsRequest(text, now = Date.now()) {
   const all = normalize(stripWakeWord(String(text))).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const about = /\b(abas?|guias?)\b/.test(all);
-  const going = now - talk.at < TALK_MS;
+  const talk = recall('abas', now, TALK_MS);
+  const going = Boolean(talk);
   if ((!about && !going) || /\bnao\b|\b(planilha|excel|terminal|painel|celular|telefone)\b/.test(all) || all.split(' ').length > 30) return null;
   const navegador = all.match(/\b(brave|chrome|edge|opera)\b/)?.[1] ?? (going ? talk.navegador : undefined);
   const base = navegador ? { navegador } : {};
@@ -118,8 +119,7 @@ export async function runTabs(r, { confirmed = false, drive = driveTabs, open = 
   const abas = [seen.abas].flat();
   const navegador = Object.keys(PROCESS).find((id) => PROCESS[id] === seen.processo);
   const nome = browserName(navegador) ?? 'navegador';
-  talk = { at: now(), navegador };
-  rememberTabs(navegador);
+  rememberTabs(navegador, now());
   if (r.acao === 'listar') return { fala: `O ${nome} tem ${abas.length === 1 ? 'uma aba' : `${abas.length} abas`}: ${abas.slice(0, 10).map((a, i) => `${i + 1}, ${short(a.nome)}`).join('; ')}.` };
   const picked = pickTabs(abas, r.quais);
   if (!picked.length) return { fala: r.quais.nome ? `Não achei uma aba com ${r.quais.nome} no ${nome}.` : `O ${nome} só tem ${abas.length === 1 ? 'uma aba' : `${abas.length} abas`}.` };

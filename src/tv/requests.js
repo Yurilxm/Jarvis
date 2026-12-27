@@ -5,13 +5,13 @@ import { reachTv } from './reach.js';
 import { listTvs, removeTv, saveTv } from './store.js';
 import { device } from './ui.js';
 import { CHANNEL, runWatch, watchRequest } from './watch.js';
+import { drop, peek, put } from '../voice/context.js';
 
 /** "Liga a TV", "abaixa o volume da TV", "abre a Netflix na TV", "procura a TV na rede". */
 const TV = /\b(tv|tevê|teve|televisao|televisor|tv ?box)\b/;
 /** Falou da TV há pouco: "aumenta mais" é o volume dela, não o do computador. */
 const TALK_MS = 5 * 60 * 1000;
-let talk = { at: 0 };
-export const forgetTvTalk = () => { talk = { at: 0 }; };
+export const forgetTvTalk = () => drop('tv');
 const CHANGE = new RegExp(`^(?:coloc|bot|poe|volt|vai|pass|mud|troc|abr)\\w* (?:l[a] )?(?:n?[oa]|pr[oa]|para(?: [oa])?|em) (?:canal )?(?:${CHANNEL.source.slice(2, -3)})(?: \\d+)?$`);
 const NICK = { prime: 'prime video', amazon: 'prime video', disney: 'disney plus', 'disney+': 'disney plus', hbo: 'max', 'hbo max': 'max' };
 
@@ -25,8 +25,8 @@ export function tvRequest(text, now = Date.now()) {
   const raw = stripWakeWord(String(text));
   let t = normalize(stripPoliteness(raw) || raw).replace(/[.!?]+$/, '');
   // Falou do computador ou do celular: o assunto deixou de ser a TV
-  if (/\b(computador|pc|celular|telefone|spotify|navegador|discord|whats\w*)\b/.test(t)) talk = { at: 0 };
-  const near = now - talk.at < TALK_MS && !TV.test(t) && listTvs().length > 0;
+  if (/\b(computador|pc|celular|telefone|spotify|navegador|discord|whats\w*)\b/.test(t)) drop('tv');
+  const near = now - peek('tv').at < TALK_MS && !TV.test(t) && listTvs().length > 0;
   if (near) {
     const s = t.replace(/[,.;:!?]+/g, ' ').replace(/\s+/g, ' ').replace(/^(?:(?:ta|ok|agora|entao|ai|e|nao|isso|sim|pode) )+/, '').replace(/ (?:por favor|(?:pra|para) mim|ai)$/, '').trim();
     if (/^(?:(?:aument|sob[ei]|abaix|baix|diminu)\w*(?: (?:o |um pouco|mais|volume|som|tudo|ate|ao|no|o) ?)*(?:maximo|minimo)?|(?:mais|bem mais) (?:alto|baixo)|(?:ate |no |ao )?(?:o )?maximo)$/.test(s)) t = `${/maximo/.test(s) ? 'aumenta no maximo' : /minimo/.test(s) ? 'abaixa no minimo' : /^(?:abaix|baix|diminu)|mais baixo/.test(s) ? 'abaixa' : 'aumenta'} o volume da tv`;
@@ -79,7 +79,7 @@ const name = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 /** @returns {Promise<{ fala: string, linhas?: string[], titulo?: string }>} */
 export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, connect = connectAdb, save = saveTv, forget = removeTv, reach = (t, o) => reachTv(t, { connect, ...o }), open = device, guess, now = Date.now } = {}) {
-  if (r.acao !== 'como-conectar') talk = { at: now() };
+  if (r.acao !== 'como-conectar') put('tv', {}, now());
   let [tv] = tvs();
   if (r.acao === 'como-conectar') return { fala: `${tv ? `Já controlo ${tv.nome}. Para outra: ` : ''}Primeiro, deixe a TV ligada e no mesmo Wi-Fi do computador. Se for Android, abra Configurações, Sobre, e aperte OK sete vezes em Número da versão. Depois, em Opções do desenvolvedor, ligue a Depuração USB e a de rede. Aí me diga: procura a TV na rede. E, na tela da TV, marque Sempre permitir. Se os sete toques não fizerem nada, o fabricante escondeu essa opção, e aí eu não consigo controlar.`, linhas: STEPS, titulo: 'Conectar a TV' };
   if (r.acao === 'situacao') return { fala: tv ? `Sim. Controlo ${tvs().map((x) => x.nome).join(' e ')}.` : NONE };

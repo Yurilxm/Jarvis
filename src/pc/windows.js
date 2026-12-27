@@ -2,6 +2,7 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { findApp, listApps, powershell } from './apps.js';
 import { lastOpened, stripHead } from './requests.js';
 import { FILL_CODE, WINDOW_LIST } from './window-list.js';
+import { put, recall } from '../voice/context.js';
 
 /** Organiza janelas: "Chrome na esquerda, VS Code na direita". Nunca fecha nada. */
 const PLACE = [
@@ -28,7 +29,6 @@ function spot(s) {
   if (/\b(?:meio|centro)\b/.test(s) && !v && !h) return 'meio';
   return v || h ? `${/\b(?:mais|um pouco|um pouquinho)\b/.test(s) ? 'passo' : 'mover'}-${v || h}` : null;
 }
-let moved = { at: 0 };
 /** "Arrasta o bloco de notas pro meio", "coloca a calculadora em cima na direita", "mais pra esquerda". */
 function moveOne(t, now) {
   const where = t.match(WHERE)?.[0];
@@ -36,13 +36,13 @@ function moveOne(t, now) {
   if (!lugar) return null;
   const rest = t.slice(0, t.length - where.length).trim();
   const verb = MOVES.test(rest) || PUTS.test(rest);
-  if (!verb && !(/^passo-/.test(lugar) && !rest && now - moved.at < 3 * 60 * 1000)) return null;
+  if (!verb && !(/^passo-/.test(lugar) && !rest && recall('janela', now))) return null;
   let alvo = rest.replace(/^(?:.*?\b)?(?:mov\w+|arrast\w+|movimen\w+|empurr\w+|lev[ae]\w*|desloc\w+|pux\w+|colo[cq]\w+|bot[ae]\w*|deix\w+|p[oe]e|ponha|jog\w+|mand[ae]\w*|pass\w*)\b ?/, '')
     .replace(/^(?:ess[ae]|est[ae]|a|aquel[ae]) janel\w+ (?:(?:que )?(?:voce )?(?:acabou de )?abri\w* )?/, '').replace(/^(?:(?:d?[aeo]|meu|minha|janela|programa) )+/, '').trim();
   if (ANY.test(alvo)) alvo = '';
   // "Coloca o Chrome na esquerda" divide a tela, como sempre; aqui, só o que é mover
   if (/^mover-/.test(lugar) && !MOVES.test(rest) && alvo) return null;
-  return alvo.split(' ').length > 4 ? null : { alvo: alvo || (now - moved.at < 3 * 60 * 1000 && moved.alvo) || lastOpened() || '', lugar };
+  return alvo.split(' ').length > 4 ? null : { alvo: alvo || recall('janela', now)?.alvo || lastOpened() || '', lugar };
 }
 
 /** @returns {{ acao: 'organizar', janelas: { alvo: string, lugar: string }[] }|null} */
@@ -51,7 +51,7 @@ export function windowsRequest(text) {
   if (NOT_WINDOW.test(t) || /\bnao\b/.test(t)) return null;
   const plain = t.replace(/[,;:]+/g, ' ').replace(/\s+/g, ' ').replace(/^(?:(?:e|ai|agora|entao|voce|consegue|pode|poderia|tem como|quero|queria|que) )+/, '');
   const list = plain.split(new RegExp(`(?<=\\b${SIDE}) e (?=(?:(?:colo|bot|mov|arrast|deix|p[oe]e|o |a )))`)).map((p, i) => moveOne(i && !PUTS.test(p) && !MOVES.test(p) ? `coloca ${p}` : p, Date.now()));
-  if (list.length <= 4 && list.every(Boolean)) { moved = { at: Date.now(), alvo: list[0].alvo }; return { acao: 'organizar', janelas: list }; }
+  if (list.length <= 4 && list.every(Boolean)) { put('janela', { alvo: list[0].alvo }); return { acao: 'organizar', janelas: list }; }
   // "Agora coloca ele na minha tela": traz para a frente o que acabou de abrir
   const front = t.replace(/\s+(por favor|(?:pra|para) mim|agora)$/, '').match(/^(?:(?:e|ai|agora) )*(?:coloc\w+|bot[ae]\w*|p[oo]e|mostr\w+|deix\w+|tra[zg]\w*|pass\w*|jog\w+) (?:(?:o|a|meu|minha) )*(.+?) (?:aqui )?(?:n?a|pra|para)(?: a)?(?: minha)? (?:tela|frente)(?: (?:pra|para) mim)?$/)?.[1];
   const opened = lastOpened();

@@ -83,6 +83,8 @@ const PAGES = [
   [/\b(atualizac(ao|oes)|update|atualizar o windows)\b/, 'windowsupdate', 'atualizações'], [/\b(data|hora|relogio|fuso)\b/, 'dateandtime', 'data e hora'], [/\b(idioma|regiao)\b/, 'regionlanguage', 'idioma'], [/\b(conta|usuario|senha|login)\b/, 'yourinfo', 'sua conta'],
   [/\b(privacidade)\b/, 'privacy', 'privacidade'], [/\b(seguranca|antivirus|defender)\b/, 'windowsdefender', 'segurança'], [/\b(acessibilidade)\b/, 'easeofaccess', 'acessibilidade'], [/\b(jogos|modo de? jogo|xbox)\b/, 'gaming-gamebar', 'jogos'], [/\b(sobre|sistema)\b/, 'about', 'sistema'],
 ];
+/** Nome da tela → página, para quem já sabe qual quer. */
+export const SETTINGS = Object.fromEntries(PAGES.map(([, pagina, nome]) => [nome.toLowerCase(), pagina]));
 const TOOLS = [[/\bgerenciador de tarefas\b/, 'Taskmgr.exe', 'Gerenciador de Tarefas'], [/\bpainel de controle\b/, 'control.exe', 'Painel de Controle'], [/\bgerenciador de dispositivos\b/, 'devmgmt.msc', 'Gerenciador de Dispositivos']];
 
 const MACHINE = /\b(computador|pc|windows|maquina|notebook)\b/;

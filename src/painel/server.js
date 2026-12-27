@@ -6,6 +6,7 @@ import { PHONE_PORT } from '../phone/adb.js';
 import { findPhone, listPhones, Pairing } from './phones.js';
 import { PHONE_ACTIONS } from '../phone/requests.js';
 import { MARK } from '../phone/notifications.js';
+import { adopt, snapshot } from '../voice/context.js';
 
 /**
  * Servidor do painel. Escuta só em 127.0.0.1, então a rede não o alcança.
@@ -23,6 +24,7 @@ const PHONE_AGE_S = 365 * 24 * 3600;
 const MAX_AUDIO = 4 * 1024 * 1024;
 const TAILNET = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/;
 const MAX_BODY = 16 * 1024;
+const MAX_CONTEXT = 128 * 1024; // vem da escuta, com a chave dela
 const MAX_BASE = 900 * 1024; // 200 KB de texto, com folga para os acentos do JSON
 const HEARTBEAT_MS = 20000;
 const NOTICE_BEAT_MS = 60000;
@@ -195,10 +197,11 @@ export function createPanelServer({ hub, cards, voice, routines, onQuit = () => 
       return json(res, 200, { ok: true });
     }
 
-    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear', '/interno/celular', '/interno/responder'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/interno/mostrar', '/interno/foco', '/interno/janelas', '/interno/parear', '/interno/celular', '/interno/responder', '/interno/contexto'].includes(url.pathname)) {
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
-      const body = await readJson(req);
+      const body = await readJson(req, url.pathname === '/interno/contexto' ? MAX_CONTEXT : undefined);
       if (url.pathname === '/interno/celular') return json(res, 200, { fala: await toPhone(body) });
+      if (url.pathname === '/interno/contexto') { adopt(body.contexto); return json(res, 200, { contexto: snapshot() }); }
       if (url.pathname === '/interno/responder') return json(res, 200, hub.answerSpoken(body.texto));
       if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {
