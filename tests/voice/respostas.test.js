@@ -2,6 +2,7 @@ import { describe, test, expect, jest, beforeAll, afterAll } from '@jest/globals
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SIMPLE_INTENTS } from '../../src/voice/intents.js';
 
 let home;
 let handlers;
@@ -44,15 +45,12 @@ async function say(text, { res = result(), ...opts } = {}) {
 describe('todo comando do catálogo responde por voz', () => {
   const load = async () => (await import('../../src/voice/intents.js')).SIMPLE_INTENTS;
 
-  test('sucesso, erro e saída vazia sempre geram fala', async () => {
-    const silent = new Set(['cancel', 'pause', 'quiet']); // a sessão responde por eles
-    for (const intent of await load()) {
-      if (silent.has(intent.id)) continue;
-      for (const res of [result(), result({ lines: [] }), result({ code: 1, lines: [] })]) {
-        const { spoken } = await say(intent.phrases[0], { res });
-        expect({ id: intent.id, falou: spoken.length > 0 && spoken.every((s) => s.trim()) })
-          .toEqual({ id: intent.id, falou: true });
-      }
+  const silent = new Set(['cancel', 'pause', 'quiet']); // a sessão responde por eles
+  // Um teste por comando: juntos em um só, estouravam o prazo com o computador ocupado
+  test.each(SIMPLE_INTENTS.filter((i) => !silent.has(i.id)).map((i) => [i.id, i]))('%s: sucesso, erro e saída vazia sempre geram fala', async (id, intent) => {
+    for (const res of [result(), result({ lines: [] }), result({ code: 1, lines: [] })]) {
+      const { spoken } = await say(intent.phrases[0], { res });
+      expect({ id, falou: spoken.length > 0 && spoken.every((s) => s.trim()) }).toEqual({ id, falou: true });
     }
   }, 20000);
 

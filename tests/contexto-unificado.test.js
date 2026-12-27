@@ -114,10 +114,12 @@ describe('voz, painel e celular', () => {
   afterAll(async () => { clearPanelLink(); await server.close(); });
 
   /** A escuta é o outro processo: `deLa` é a memória dela, e o painel usa `daqui`. */
+  // De verdade a espera é de 300 ms, para não atrasar a fala. Aqui se testa a troca, não a pressa: com o computador ocupado, ela estourava
+  const troca = async () => deLa.adopt((await exchangeContext(wire(deLa.snapshot()), 15000)).contexto);
   const escuta = async (run = () => {}) => {
-    deLa.adopt((await exchangeContext(wire(deLa.snapshot()))).contexto);
+    await troca();
     const r = await run();
-    deLa.adopt((await exchangeContext(wire(deLa.snapshot()))).contexto);
+    await troca();
     return r;
   };
   const send = (headers, body = { contexto: {} }) => new Promise((resolve, reject) => {
@@ -129,6 +131,21 @@ describe('voz, painel e celular', () => {
   test('pesquisa pedida por voz continua no painel ou no celular', async () => {
     await escuta(() => deLa.put('pesquisa', { url: 'https://x', site: 'youtube', termo: 'curso de hooks' }));
     expect(webRequest('essa mesma pesquisa com TypeScript')).toMatchObject({ acao: 'pesquisar', site: 'youtube', termo: 'curso de hooks TypeScript' });
+  });
+
+  test('painel que demora: a escuta desiste logo e segue só com o que ela sabe', async () => {
+    const slow = http.createServer(() => {}); // aceita e nunca responde
+    await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+    writePanelLink({ ...link, port: slow.address().port });
+    try {
+      expect(await exchangeContext({}, 30)).toBeNull();
+      daqui.put('pesquisa', { termo: 'hooks' });
+      expect(await withSharedContext(async () => daqui.recall('pesquisa')?.termo)).toBe('hooks');
+    } finally {
+      writePanelLink(link);
+      slow.closeAllConnections();
+      await new Promise((r) => slow.close(r));
+    }
   });
 
   test('aplicativo aberto pelo celular é corrigido por voz', async () => {

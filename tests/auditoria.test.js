@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { checkDependencies, cleanEnv, checkHealth, checkPhrases, checkTests, runAudit } from '../src/audit.js';
+import { checkDependencies, cleanEnv, checkHealth, checkPhrases, checkTests, runAudit, testWorkers } from '../src/audit.js';
 import { dataPath } from '../src/config/paths.js';
 import { PanelHub } from '../src/painel/hub.js';
 import { calendarCorrection, calendarRequest, runCalendar } from '../src/pc/calendar.js';
@@ -161,6 +161,18 @@ describe('auditoria', () => {
     const [open] = await checkPhrases({ known: () => false });
     expect(open).toMatchObject({ nivel: 'atencao' });
     expect(open.detalhe).toMatch(/blabla xis/);
+  });
+  test('com o computador ocupado, menos testes por vez, nunca menos testes', async () => {
+    expect(testWorkers({ cpus: 12, freeGb: 16 })).toBe(4);
+    expect(testWorkers({ cpus: 12, freeGb: 1 })).toBe(2);
+    expect(testWorkers({ cpus: 1, freeGb: 8 })).toBe(1);
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aud-'));
+    const argsFor = async (script) => { let args; fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ scripts: { test: script } })); await checkTests({ cwd, npm: 'npm', exec: async (_, a) => { args = a; return { ok: true, saida: '' }; } }); return args; };
+    try {
+      for (const s of ['jest', 'node --experimental-vm-modules node_modules/jest/bin/jest.js']) expect(await argsFor(s)).toEqual(['npm', 'test', '--', expect.stringMatching(/^--maxWorkers=[1-4]$/)]);
+      // Outro programa de teste, ou quem já escolheu: não mexe
+      for (const s of ['node --test', 'vitest run', 'jest --runInBand', 'jest -w 2', 'jest && eslint .', 'node tests/jest-like.js']) expect(await argsFor(s)).toEqual(['npm', 'test']);
+    } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
   });
   test('teste falhando é erro com o nome; sem testes é aviso', async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aud-'));

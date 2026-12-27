@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataPath } from './config/paths.js';
@@ -43,12 +44,20 @@ export function npmCli() {
 const label = (items, part, parts) => (parts.length < 2 ? items : items.map((i) => ({ ...i, titulo: `${i.titulo} (${part.rel || KIND_LABEL[part.kind]})` })));
 const UNKNOWN = 'Não reconheci a linguagem deste projeto';
 
+/**
+ * Quantos testes ao mesmo tempo: sem limite, o Jest usa quase todos os núcleos e, com
+ * o computador ocupado, testes bons estouram o prazo. Nunca roda menos testes, só menos por vez.
+ */
+export const testWorkers = ({ cpus = os.cpus().length, freeGb = os.freemem() / 1024 ** 3 } = {}) => Math.max(1, Math.min(cpus, Math.max(2, Math.min(4, Math.floor(cpus / 3), Math.floor(freeGb / 0.75)))));
+/** Só para um comando simples do Jest que não diga ele mesmo quantos usar. */
+const limitFor = (script, workers) => (/(?:^|[\s/])jest(?:\.js)?(?=\s|$)/.test(script) && !/[;&|]|--maxWorkers|\s-w[\s=]|--runInBand|\s-i(?:\s|$)/.test(script) ? ['--', `--maxWorkers=${workers}`] : []);
+
 async function nodeTests({ cwd, exec, npm }) {
   let scripts;
   try { ({ scripts } = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf-8'))); } catch { return [item('erro', 'O package.json não abre', 'Ele está com erro de escrita')]; }
   if (!scripts?.test || /no test specified/.test(scripts.test)) return [item('atencao', 'Este projeto não tem testes', 'Diga ao agente quais partes não podem quebrar e peça testes para elas')];
   if (!npm) return [item('atencao', 'Não achei o npm para rodar os testes')];
-  const r = await exec(process.execPath, [npm, 'test'], { cwd });
+  const r = await exec(process.execPath, [npm, 'test', ...limitFor(scripts.test, testWorkers())], { cwd });
   if (r.ok) return [item('ok', 'Todos os testes passaram', r.saida.match(/^\s*Tests:?\s+(.+)$/m)?.[1] ?? '')];
   if (r.tempo) return [item('erro', 'Os testes passaram de 4 minutos e foram interrompidos', 'Se o comando de teste fica esperando mudanças (modo watch), use um que termine')];
   if (!fs.existsSync(path.join(cwd, 'node_modules')) && /not recognized|não é reconhecido|not found|Cannot find (module|package)/i.test(r.saida)) return [item('atencao', 'Os testes não rodaram: faltam as dependências', 'Na pasta do projeto: npm ci')];

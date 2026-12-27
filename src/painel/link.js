@@ -53,7 +53,7 @@ export const showInPanel = async (what) => Boolean((await callPanel('/interno/mo
 export const answerPanel = async (texto) => { const r = await callPanel('/interno/responder', { texto }); return r?.respondida ? { aceita: r.aceita, ...(r.corrigida ? { corrigida: true } : {}) } : null; };
 
 /** Troca o contexto recente com o painel, que é o ponto em comum entre voz, painel e celular. @returns {Promise<{ contexto: object }|null>} null sem painel */
-export const exchangeContext = (contexto) => callPanel('/interno/contexto', { contexto }, 300);
+export const exchangeContext = (contexto, waitMs = 300) => callPanel('/interno/contexto', { contexto }, waitMs);
 
 /** Quantas janelas do painel estão abertas. @returns {Promise<number|null>} null se não deu para saber */
 export const panelWindows = async () => (await callPanel('/interno/janelas', {}))?.abertas ?? null;
