@@ -5,17 +5,16 @@ import { driveChat } from './chat-window.js';
 import { doubled, FAMILY, nickKey, nickOf, plainPerson, rememberNick, senderOf, shownNick, spelled, teachRequest } from './contacts.js';
 import { findPerson } from './who.js';
 import { readChat } from './read-chat.js';
-import { readRuntimeVoiceConfig } from '../voice/config.js';
 import { noteFailure } from '../voice/failures.js';
-import { LITERAL, punctuate, writeMessage } from './message-text.js';
+import { cutOrder, joinOrder, LITERAL, looksLikeOrderText, punctuate, writeMessage } from './message-text.js';
 import { MINUTE, spokenHour, when } from './reminders.js';
 import { cancelScheduled, changeScheduled, listScheduled, schedule } from './scheduled-messages.js';
 import { drop, peek, put as keep, recall } from '../voice/context.js';
 
 /**
  * Mensagem e ligação no WhatsApp e no Discord do computador. Nome e texto não
- * vão para a IA. O recado sai direto só quando a própria pessoa disse para quem e
- * o quê, sem dúvida no nome; ligação, imagem, hora marcada e o resto perguntam.
+ * vão para a IA. Nada sai sem um "sim" dado depois de ver para quem, em qual
+ * programa e o texto final (pedido do usuário: um pedido já foi enviado como recado).
  */
 const NAMES = { whatsapp: 'WhatsApp', discord: 'Discord' };
 const APP = /(?<!\p{L})(?:whats\s?app|whats|wpp|zap(?:\s?zap)?|discord)(?!\p{L})/iu;
@@ -63,8 +62,6 @@ let draft = null;
 const RECENT_MS = 10 * 60 * 1000;
 /** O mesmo recado para a mesma pessoa logo em seguida costuma ser eco ou engano. */
 const REPEAT_MS = 5 * 60 * 1000;
-/** Quem prefere sempre confirmar põe "confirmarMensagens": true no voice.json. */
-const asksBeforeSending = () => { try { return readRuntimeVoiceConfig().confirmarMensagens === true; } catch { return false; } };
 /** O último envio pedido, confirmado ou não: "você não enviou" fala dele. */
 const lastSent = () => { const l = peek('envio'); return l.pedido ? l : null; };
 /** Falou-se desta pessoa em outro lugar, como nas notificações do celular: "agora visualiza" é dela. */
@@ -160,6 +157,7 @@ export function chatRequest(text, now = Date.now()) {
   }
   // O recado que já estava pronto (só faltava o nome) não é escrito de novo
   if (!r?.texto || r.acao !== 'enviar' || r.texto === answered) return r;
+  if (!LITERAL.test(String(text))) r.texto = cutOrder(r.texto, marked(text, r.texto) === 'certo');
   const sent = recall('enviada', now);
   // Repetiu para outra pessoa o que acabou de mandar, e o microfone errou um pedaço: vale o texto que já estava certo
   if (sent && !LITERAL.test(String(text)) && !similarNames([sent.nome], r.nome ?? '').hits.length && noisyCopy(sent.texto, r.texto)) return { ...r, texto: sent.texto, partes: sent.partes, fraco: undefined, duvida: r.duvida || flat(sent.texto) !== flat(r.texto) };
@@ -212,7 +210,7 @@ function savedAs(said) {
   return { said: `${said.slice(0, m.index)}${m[1]}${nome}${rest}`, quem: m[3].match(FAMILY)?.[1] };
 }
 /** "Pra Ana. Fala. Oi, vó" e "pra Ana, manda... manda... Oi, vó": o recado começa depois. */
-const stutter = (said) => said.replace(/((?:para|pra|pro|ao)\s+(?:(?:minha|meu|a|o)\s+)?\p{L}[\p{L}' ]{1,40}?)\s*[.,…]+\s*(?:(?:e\s+)?(?:manda|mande|fala|fale|diz|diga|escreve|escreva)\s*[.…,:]+\s*)+(?=\S)/iu, '$1: ');
+const stutter = (said) => said.replace(/((?:para|pra|pro|ao)\s+(?:(?:minha|meu|a|o)\s+)?\p{L}[\p{L}' ]{1,40}?)\s*[.,…?!]+\s*(?:(?:e\s+)?(?:quero que (?:voc[êe] )?)?(?:manda|mande|fala|fale|diz|diga|escreve|escreva)(?:\s+(?:assim|s[óo]|l[áa]|(?:pra|para) (?:ela|ele)))*\s*[.…,:]+\s*)+(?=\S)/iu, '$1: ');
 
 /** "Visualiza a mensagem da minha mãe": entra na conversa e sai, só para tirar a marca de não lida. */
 const VIEW = /\b(?:[vt]i[sz]ualiz\w*|marc\w* (?:.{1,40} )?(?:como|de) (?:lid|vist|visualizad)\w*)\b/;
@@ -277,7 +275,7 @@ function understand(text, now) {
     const r = understand(saved.said, now);
     return r?.nome && saved.quem ? { ...r, apelido: nickKey(saved.quem) } : r;
   }
-  text = stutter(String(text));
+  text = stutter(/["“”]/.test(String(text)) ? String(text) : joinOrder(text));
   const missed = forgotten(text, now);
   if (missed) return missed;
   // "Para o... pro... pra uma pessoa": quem fala procura a palavra
@@ -311,7 +309,7 @@ function understand(text, now) {
     const another = opcoes.length && spelled(said).match(/^(?:[Nn]enhum\p{L}*|[Nn][ãa]o)(?!\p{L}).*?(?<!\p{L})(?:[éeÉE]|[Qq]uero|[Ss]eria|[Pp]rocuro)\s+(?:para |pra |pro |[oa] )*(\p{Lu}[\p{L}'-]*(?:\s+\p{Lu}[\p{L}'-]*){0,2})[.!]?$/u)?.[1];
     if (another) return { ...pedido, nome: another, certo: false };
     if (/^(nao|cancela\w*|deixa( pra la| quieto)?|esquece|nenhum\w*)\b|^para$/.test(t)) return { acao: 'desistir', app: pedido.app };
-    if (falta === 'texto') return { ...pedido, duvida: true, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };
+    if (falta === 'texto') return { ...pedido, limpo: true, texto: bare(tidy(TEXT.at(-1).test(said) ? said.match(TEXT.at(-1))[1] : said)) };
     if (falta === 'nome' && !other && !said.match(POINTED)) {
       const nome = tidy(spelled(plainPerson(`com ${said}`).replace(/^com /, ''))).replace(/\s+(?:é|eh|e) (?:[oa] )?(?:nome d[eo] )?(?:meu )?(?:pr[óo]prio )?contato$/iu, '').replace(/^(?:[oa] )?(?:meu )?contato (?:é|eh|e|chama|se chama)\s+/iu, '').replace(/^(?:(?:o )?nome (?:d[eo]l[ea] |d[eo] contato )?(?:[ée]|est[áa])\s+)/iu, '').replace(/^(?:(?:é|e|para|pra|pro|ao|com|o|a|d[aeo]|manda|liga)\s+)+/iu, '').replace(/[?!.]+$/, '');
       if (nome && !EXCLAIM.test(normalize(nome)) && nome.split(' ').length <= 4 && !NOT_PERSON.test(normalize(nome))) return { ...pedido, nome };
@@ -460,7 +458,7 @@ export function chatCorrection(text, pedido, now = Date.now()) {
   const r = correction(text, pedido, now);
   const novo = r?.pedido.texto;
   if (!novo || novo === pedido.texto) return r;
-  return { ...r, pedido: { ...r.pedido, partes: undefined, texto: LITERAL.test(String(text)) ? novo : punctuate(novo) } };
+  return { ...r, pedido: { ...r.pedido, limpo: true, partes: undefined, texto: LITERAL.test(String(text)) ? novo : punctuate(novo) } };
 }
 
 function correction(text, pedido, now) {
@@ -482,6 +480,9 @@ function correction(text, pedido, now) {
   const later = pedido.acao === 'enviar' && t.split(' ').length <= 10 && /\b(agend\w*|program\w*|so|meia[- ]noite|meio[- ]dia|as \d+|amanha|em \d+)\b/.test(normalize(spokenHour(said))) ? when(normalize(spokenHour(said)), now) : null;
   if (later) return { pedido: { ...pedido, em: later } };
   if (pedido.acao !== 'enviar') return null;
+  // "Manda uma mensagem pro Rafael dizendo…", com nome e tudo: é outro pedido, e não o texto novo deste
+  const whole = understand(text, now);
+  if (/^(enviar|abrir|ligar|gravar|imagem)$/.test(whole?.acao) && whole.nome && ` ${flat(said)} `.includes(` ${flat(whole.nome)} `)) return null;
   const swap = said.match(/^(?:troca|muda|substitui)\p{L}*\s+(?:[oa]\s+)?["“]?(.+?)["”]?\s+(?:por|para|pra)\s+["“]?(.+?)["”]?[.!]?$/iu);
   const spot = swap ? pedido.texto?.toLowerCase().indexOf(swap[1].toLowerCase()) ?? -1 : -1;
   if (spot >= 0) return { pedido: { ...pedido, texto: pedido.texto.slice(0, spot) + swap[2] + pedido.texto.slice(spot + swap[1].length) } };
@@ -493,6 +494,29 @@ function correction(text, pedido, now) {
   // O Whisper põe maiúscula em "Só o Oi": vale a grafia que já estava na pergunta
   const same = novoTexto && pedido.texto?.toLowerCase().indexOf(novoTexto.toLowerCase());
   return novoTexto ? { pedido: { ...pedido, texto: same >= 0 ? pedido.texto.slice(same, same + novoTexto.length) : novoTexto } } : null;
+}
+
+/** A pessoa disse onde o recado começa, ou já respondeu "o que eu escrevo?". */
+const isMarked = (r) => Boolean(r.limpo || r.literal || !r.dito || LITERAL.test(r.dito) || marked(r.dito, r.texto) === 'certo');
+const listed = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0]);
+/** A prévia: destinatário exato, programa e o texto como vai sair. */
+function preview(p) {
+  const others = p.outros?.length ? `Há também ${listed(p.outros.slice(0, 4))}. ` : '';
+  const near = p.falado ? `Não achei “${p.falado}” escrito assim; o mais parecido é ${p.nome}. ` : '';
+  return `${near}${others}Envio para ${p.nome}, no ${NAMES[p.app]}: “${p.partes?.join(' ') === p.texto ? p.partes.join('” e “') : p.texto}”?`;
+}
+/** Com "Há também Ana Lima" na pergunta, "quero a Ana Lima" troca a pessoa. Nunca pode valer como "sim". @returns {{ pergunta: string, pedido: object }|null} */
+export function otherPerson(text, pedido) {
+  if (pedido?.acao !== 'enviar' || !pedido.outros?.length) return null;
+  const said = ` ${flat(text)} `;
+  const hits = pedido.outros.filter((n) => said.includes(` ${flat(n)} `)).sort((a, b) => b.length - a.length);
+  // "A Lima": só o sobrenome, se ele separa um dos outros
+  const own = new Set(flat(pedido.nome).split(' '));
+  const byWord = hits.length ? [] : pedido.outros.filter((n) => flat(n).split(' ').some((w) => w.length > 2 && !own.has(w) && said.includes(` ${w} `)));
+  const nome = hits[0] ?? (byWord.length === 1 ? byWord[0] : null);
+  if (!nome) return null;
+  const novo = { ...pedido, nome, falado: undefined, unico: undefined, apelido: undefined, outros: [pedido.nome, ...pedido.outros].filter((n) => n !== nome) };
+  return { pergunta: preview(novo), pedido: novo };
 }
 
 const moment = (ms) => new Date(ms).toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -526,8 +550,8 @@ const PROBLEM = {
 const OVER = (nome, acao = 'gravar') => `Você está com algo em tela cheia. Abro o WhatsApp por cima${acao === 'gravar' ? ` e ligo a gravação para ${nome}? Assim que abrir, pode falar.` : `, na conversa com ${nome}?`}`;
 
 /** @returns {Promise<{ fala: string }|{ pergunta: string, pedido: object }>} */
-export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now, fromAI = false, direct = false, asks = asksBeforeSending(), person = findPerson, read = readChat } = {}) {
-  const opts = { drive, capture, windows, now, fromAI, asks, person, read };
+export async function runChat(r, { confirmed = false, drive = driveChat, capture = captureFor, windows = process.platform === 'win32', now = Date.now, fromAI = false, person = findPerson, read = readChat } = {}) {
+  const opts = { drive, capture, windows, now, fromAI, person, read };
   let app = NAMES[r.app];
   const saidName = r.nome;
   waiting = null;
@@ -592,14 +616,21 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   }
   // Repetiu o pedido sem o recado, logo depois de não achar a pessoa: vale o que já foi dito, com pergunta
   if (r.acao === 'enviar' && r.nome && !r.texto && draft && !draft.enviado && draft.nome && now() - draft.at < 3 * 60 * 1000 && similarNames([draft.nome], r.nome).hits.length) r = { ...r, texto: draft.texto, duvida: true };
-  if (r.acao === 'enviar' && r.fraco && r.texto && r.dito && !confirmed) {
+  // O que veio da IA ou de outro caminho também passa pela limpeza
+  if (r.acao === 'enviar' && r.texto && !confirmed && !isMarked(r)) { const texto = cutOrder(r.texto); if (texto !== r.texto) r = { ...r, texto, partes: undefined }; }
+  if (r.acao === 'enviar' && (r.fraco || r.texto && !isMarked(r) && looksLikeOrderText(r.texto)) && r.texto && r.dito && !confirmed) {
     const seen = await read(r.dito);
     const rest = { ...r, fraco: false };
     if (/^(abrir|gravar|ver)$/.test(seen?.acao)) return runChat({ ...rest, acao: seen.acao, texto: undefined, partes: undefined, em: undefined }, opts);
     if (seen?.acao === 'enviar' && !seen.recado) return runChat({ ...rest, texto: undefined, partes: undefined }, opts);
     const same = seen?.acao === 'enviar' && normalize(seen.recado) === normalize(r.texto);
     // Sem a IA, ou se ela entendeu outra coisa: mostra o recado e pergunta
-    r = { ...rest, ...(seen?.recado && !same ? { texto: punctuate(seen.recado), partes: undefined } : {}), duvida: r.duvida || !same };
+    r = { ...rest, ...(seen?.recado && !same ? { texto: punctuate(seen.recado), partes: undefined } : {}) };
+  }
+  // Última conferência, também depois do "sim": pedido ao Jarvis nunca sai como recado
+  if (r.acao === 'enviar' && r.texto && !r.literal && !LITERAL.test(r.dito ?? '') && looksLikeOrderText(r.texto, isMarked(r))) {
+    waiting = { at: now(), falta: r.nome ? 'texto' : 'nome', pedido: { ...r, texto: undefined, partes: undefined } };
+    return { fala: r.nome ? `Não enviei nada: “${r.texto}” parece ter um pedaço do seu pedido. Diga só o recado para ${r.nome}.` : `Não enviei nada: “${r.texto}” parece ter um pedaço do seu pedido. Para quem é? Diga o nome.` };
   }
   const written = r.dito && spelled(r.dito) !== r.dito ? normalize(r.nome ?? '') : '';
   if (r.texto) draft = { texto: r.texto, nome: r.nome, at: now() };
@@ -624,6 +655,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
     let { nome } = r;
     let unico = false;
     let ocupado = false;
+    let { outros, falado } = r;
     const knownNick = Boolean(r.apelido || nickOf(saidName ?? ''));
     const recent = spoke();
     const justSpoke = recent.nome && now() - recent.at < RECENT_MS && normalize(recent.nome) === normalize(nome);
@@ -670,11 +702,14 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
         return { fala: `Achei ${names.length}: ${names.join('; ')}. Qual deles? Se não for nenhum, diga como se escreve.` };
       }
       nome = best ?? names[0];
+      outros = names.filter((n) => n !== nome);
+      const wanted = normalize(r.nome).split(' ');
+      falado = !r.apelido && !knownNick && !r.tentou && normalize(r.nome) !== 'eu' && flat(r.nome).replace(/ /g, '') !== flat(nome).replace(/ /g, '') && !wanted.every((w) => normalize(nome).split(/[^\p{L}\p{N}]+/u).includes(w)) ? r.nome : undefined;
       if (res.repetidos?.includes(nome)) return failed({ estado: 'repetido' });
       unico = true;
       ocupado = res.ocupado === true;
     }
-    const pedido = { ...r, nome, certo: true, ...(unico ? { unico } : {}) };
+    const pedido = { ...r, nome, certo: true, ...(unico ? { unico, outros, falado } : {}) };
     if (r.acao === 'gravar' && ocupado && !r.porCima) return { pergunta: OVER(nome), pedido: { ...pedido, porCima: true } };
     // Abrir não altera nada. A gravação só começa depois de o Jarvis se calar, para a voz dele não entrar no áudio
     if (r.acao === 'gravar') return { fala: `Vou ligar a gravação para ${nome}. Pode falar assim que eu me calar, e depois clique em enviar.`, gravar: pedido };
@@ -689,12 +724,9 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
       const out = recall('enviada', now(), REPEAT_MS);
       const repeated = out && out.app === r.app && out.nome === nome && flat(out.texto) === flat(r.texto);
       // O que já saiu continua guardado como enviado: um "não" aqui não apaga isso
-      if (repeated) return { pergunta: `Já enviei “${out.texto}” para ${nome} às ${clock(out.em)}. Envio de novo?`, pedido };
+      if (repeated) return { pergunta: `Já enviei “${out.texto}” para ${nome}, no ${app}, às ${clock(out.em)}. Envio de novo?`, pedido: { ...pedido, limpo: true } };
       keep('envio', { pedido, enviado: false }, now());
-      // Pediu com todas as letras, para alguém sem dúvida: manda. Na dúvida, pergunta
-      const sure = r.dito && !r.duvida && !fromAI && !asks && (r.certo || knownNick || justSpoke || normalize(nome) === normalize(saidName));
-      if (sure) return { ...(await runChat(pedido, { confirmed: true, direct: true, drive, capture, windows, now })) };
-      return { pergunta: `Envio para ${nome}, no ${app}: “${r.partes?.join(' ') === r.texto ? r.partes.join('” e “') : r.texto}”?`, pedido };
+      return { pergunta: preview(pedido), pedido: { ...pedido, limpo: true } };
     }
     r = pedido;
   }
@@ -730,7 +762,7 @@ export async function runChat(r, { confirmed = false, drive = driveChat, capture
   if (r.acao === 'ver') return { fala: res.depois === true ? `Entrei na conversa com ${r.nome}, mas o ${app} ainda mostra mensagem não lida.` : res.antes === false ? `Entrei na conversa com ${r.nome}, mas não havia mensagem nova.` : `Pronto, visualizei a mensagem de ${r.nome} e saí da conversa.` };
   if (r.acao === 'gravar') return { fala: '' };
   if (r.acao === 'abrir') return { fala: `Abri a conversa com ${r.nome} no ${app}.` };
-  if (r.acao === 'enviar') return { fala: direct ? `Enviei para ${r.nome}: “${parts.join('” e “')}”.` : `Enviei para ${r.nome}.` };
+  if (r.acao === 'enviar') return { fala: `Enviei para ${r.nome}.` };
   if (r.acao === 'imagem') return { fala: `Enviei a imagem para ${r.nome}.` };
   return { fala: `Chamando ${r.nome}.` };
 }

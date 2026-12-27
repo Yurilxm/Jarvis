@@ -743,7 +743,7 @@ Por voz, no painel ou pelo celular:
 
 **Nomes que se escrevem diferente.** "Felipe com dois L's" vira Fellipe, e "nenhum desses, é o…" troca a pessoa e mantém o recado.
 
-**Mensagens sem confirmação à toa.** "Manda pro meu irmão que eu cheguei" envia na hora e conta o que mandou. O Jarvis ainda pergunta quando o nome é parecido com outro, quando o recado foi dito em outra frase, quando é repetição ou ideia da IA, e sempre em ligação, imagem e hora marcada. Para confirmar tudo, ponha `"confirmarMensagens": true` no `voice.json`.
+**Mensagem só sai depois do seu "sim".** "Manda pra Ana, por favor. Fala: oi, tudo bem?" mostra antes para quem vai, em qual programa e o texto exato, já sem o "por favor" e o "fala". Se houver outra Ana, ele avisa, e basta dizer "quero a Ana Lima". Se o texto ainda parecer um pedido ao Jarvis, ele não envia e pede só o recado.
 
 Se ele ouvir "tchau" com uma pergunta em aberto, confere antes de encerrar. "Desligar" encerra a conversa.
 

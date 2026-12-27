@@ -103,7 +103,9 @@ describe('hora de jogar', () => {
 describe('Ana é a Ana Exemplo, e a avó está salva como Ana', () => {
   const open = async (frase) => {
     const drive = jest.fn(async (app, o) => (o.op === 'buscar' ? { estado: 'ok', nomes: ['Ana', 'Ana Exemplo'] } : { estado: 'ok' }));
-    await runChat({ ...chatRequest(frase), dito: frase }, { drive, windows: true, asks: false, read: async () => null });
+    const opts = { drive, windows: true, read: async () => null };
+    const r = await runChat({ ...chatRequest(frase), dito: frase }, opts);
+    if (r.pergunta) await runChat(r.pedido, { ...opts, confirmed: true });
     return drive.mock.calls.findLast(([, o]) => o.op !== 'buscar')?.[1].nome;
   };
   beforeEach(() => { forgetChat(); rememberNick('Ana', 'Ana Exemplo'); rememberNick('avó', 'Ana'); });

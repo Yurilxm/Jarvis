@@ -129,6 +129,8 @@ export class PanelHub extends EventEmitter {
   answerSpoken(text, now = Date.now()) {
     const message = this.pending?.message;
     if (!message || now - message.em > SPOKEN_ANSWER_MS) return { respondida: false };
+    // "Quero a Ana Lima" troca a pessoa, e não é um "sim" para a Ana
+    if (!this.busy && this.pending.match && retarget(String(text ?? '').slice(0, 200), this.pending.match)) return { respondida: this.say(String(text).slice(0, 200)), aceita: false, corrigida: true };
     const aceita = parseConfirmation(String(text ?? '').slice(0, 200), message.texto);
     if (aceita === false && !this.busy && this.pending.match && amends(text, this.pending.match)) {
       const waiting = { match: this.pending.match, question: message.texto };

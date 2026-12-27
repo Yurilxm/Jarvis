@@ -58,6 +58,9 @@ const PUT = '(?:coloc\\w+|bot[ae]\\w*|p[oo]e|ponha|traz\\w*|traga|mostr\\w+|deix
 const PUT_PANEL = new RegExp(`^${POLITE}${PUT} ${THE_PANEL}(?: aqui)? ${ON_SCREEN}${REST}`);
 /** "Coloca na minha tela agora", sem dizer o quê. */
 const PUT_HERE = new RegExp(`^${POLITE}${PUT}(?: (?:ele|isso|aqui))* ${ON_SCREEN}${REST}`);
+/** A mesma frase sem nada aberto há pouco: só resta perguntar se é o painel. */
+const JUST_HERE = new RegExp(`^${POLITE}${PUT}(?: aqui)? ${ON_SCREEN}${REST}`);
+export const putsSomething = (text) => variants(text).some((s) => JUST_HERE.test(s));
 const CLOSE_PANEL = new RegExp(`^${POLITE}(?:fech\\w+|tir\\w+|escond\\w+) ${THE_PANEL}(?: d[ae](?: minha)? tela)?${REST}`);
 /** Fecha só a janela do painel: a escuta continua. */
 export const closesPanel = (text) => variants(text).some((s) => CLOSE_PANEL.test(s));
@@ -236,7 +239,7 @@ const MAX_STEPS = 4;
 
 /** A frase vira um comando pronto, sem precisar da IA? */
 export function isKnown(text, opts) {
-  if (opensPanel(text) || closesPanel(text) || localRequest(text, opts) || webRequest(text) || pcRequest(text)) return true;
+  if (opensPanel(text) || putsSomething(text) || closesPanel(text) || localRequest(text, opts) || webRequest(text) || pcRequest(text)) return true;
   const m = matchIntent(text);
   return Boolean(m.intent) && m.matchedBy !== 'keyword';
 }

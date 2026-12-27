@@ -49,14 +49,17 @@ describe('o recado é escrito como a pessoa escreveria', () => {
 
   test('duas perguntas vão em duas mensagens, e ele conta as duas', async () => {
     const drive = jest.fn(async (_, o) => ({ estado: 'ok', nomes: o.op === 'buscar' ? ['irmão'] : undefined }));
-    const { fala } = await runChat({ ...chatRequest(REAL), dito: REAL }, { drive, windows: true, asks: false });
+    const { pergunta, pedido } = await runChat({ ...chatRequest(REAL), dito: REAL }, { drive, windows: true });
+    expect(pergunta).toBe('Envio para irmão, no WhatsApp: “E aí, mano, tudo bem?” e “Que horas você vai voltar?”?');
+    const { fala } = await runChat(pedido, { drive, windows: true, confirmed: true });
     expect(drive.mock.calls.filter(([, o]) => o.op === 'enviar').map(([, o]) => o.texto)).toEqual(['E aí, mano, tudo bem?', 'Que horas você vai voltar?']);
-    expect(fala).toBe('Enviei para irmão: “E aí, mano, tudo bem?” e “Que horas você vai voltar?”.');
+    expect(fala).toBe('Enviei para irmão.');
   });
   test('se a segunda não sair, ele diz qual saiu', async () => {
     let n = 0;
     const drive = async (_, o) => (o.op === 'buscar' ? { estado: 'ok', nomes: ['irmão'] } : { estado: n++ ? 'nao-confirmou' : 'ok' });
-    expect((await runChat({ ...chatRequest(REAL), dito: REAL }, { drive, windows: true, asks: false })).fala).toBe('Enviei para irmão: “E aí, mano, tudo bem?”. Mas “Que horas você vai voltar?” eu não consegui confirmar.');
+    const { pedido } = await runChat({ ...chatRequest(REAL), dito: REAL }, { drive, windows: true });
+    expect((await runChat(pedido, { drive, windows: true, confirmed: true })).fala).toBe('Enviei para irmão: “E aí, mano, tudo bem?”. Mas “Que horas você vai voltar?” eu não consegui confirmar.');
   });
   test('sem saber se "ele" é quem recebe, pergunta', () => expect(chatRequest('Fala pro Carlos que ele chegou')).toMatchObject({ duvida: true }));
 });

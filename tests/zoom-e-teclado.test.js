@@ -14,11 +14,12 @@ test('atalhos do celular: só os da lista', () => {
 describe('"E aí, mano. Tranquilo?"', () => {
   beforeEach(forgetChat);
   const drive = jest.fn(async (_, o) => ({ estado: 'ok', nomes: o.op === 'buscar' ? ['Bruno'] : undefined }));
-  const go = async (t) => { const r = chatRequest(t); return runChat({ ...r, dito: t }, { drive, windows: true, asks: false }); };
+  const go = async (t) => { const r = chatRequest(t); return runChat({ ...r, dito: t }, { drive, windows: true }); };
   test.each(['Fala aí, aí, mano. Tranquilo?', 'Fala e aí, mano. Tranquilo?', 'Fala I aí, mano. Tranquilo?'])('%s', (said) =>
     expect(chatRequest(`Manda mensagem pro Bruno pra mim, por favor. ${said}`)).toMatchObject({ nome: 'Bruno', partes: ['E aí, mano', 'Tranquilo?'] }));
   test('"você esqueceu o e aí" oferece mandar o que faltou, para a mesma pessoa', async () => {
-    expect((await go('Manda mensagem pro Bruno falando tranquilo?')).fala).toMatch(/^Enviei para Bruno/);
+    const { pedido } = await go('Manda mensagem pro Bruno falando tranquilo?');
+    expect((await runChat(pedido, { drive, windows: true, confirmed: true })).fala).toMatch(/^Enviei para Bruno/);
     const r = await go('Você esqueceu o "I aí". Fala "I aí, mano". Aí embaixo era o "Tranquilo".');
     expect(r.pergunta).toBe('Envio para Bruno, no WhatsApp: “E aí, mano”?');
   });

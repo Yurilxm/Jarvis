@@ -28,9 +28,9 @@ import { dictating, dictationRequest } from "../pc/dictation.js";
 import { draftRequest } from "../pc/draft.js";
 import { calendarCorrection } from '../pc/calendar.js';
 import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
-import { chatCorrection, chatRequest } from "../pc/chat.js";
+import { chatCorrection, chatRequest, otherPerson } from "../pc/chat.js";
 import { routineEnd, routineRequest, routineSteps, routineTitle } from "./routines.js";
-import { isKnown, localAction, localRequest, rulesFor, closesPanel, notePanel, opensPanel, wantsInFront, splitChat, splitSteps } from "./local.js";
+import { isKnown, localAction, localRequest, rulesFor, closesPanel, notePanel, opensPanel, putsSomething, wantsInFront, splitChat, splitSteps } from "./local.js";
 import { settle } from "./self-correct.js";
 import { drop, put, recall } from "./context.js";
 import { toolMatch } from "./tools.js";
@@ -179,6 +179,9 @@ function confirmQuestion(match) {
  */
 export function retarget(text, pending, projects = workspaceProjects()) {
   if (pending.run) return null; // e-mails: não há outro alvo
+  // "Quero a Ana Lima", com a pergunta aberta para Ana: troca a pessoa e pergunta de novo
+  const other = pending.local?.tipo === "conversa" ? otherPerson(text, pending.local.pedido) : null;
+  if (other) return { question: other.pergunta, match: { ...pending, pergunta: other.pergunta, local: { ...pending.local, pedido: other.pedido } } };
   const { project, text: rest } = findMention(text, projects);
   if (!project || pending.project?.path === project.path) return null;
   if (tokenize(rest).some((t) => !/^(pode|sim|nao|quero|claro|ok|isso|eh|la|faz|certo|confirmo)$/.test(t))) return null;
@@ -219,10 +222,15 @@ function saidMessage(step, said = "") {
 const STREAMING = /^(netflix|twitch|kick|prime ?video|disney|max|globoplay|crunchyroll|paramount)$/;
 const chosenSite = (site, said) => !STREAMING.test(site ?? "") || normalize(said).includes(site) || (site === "kick" && /\b(kik|quick|kique|kiki)\b/.test(normalize(said))) || recall("pesquisa")?.site === site || normalize(recall("programa")?.alvo ?? "") === site;
 
+const CHAT_ORDER = /\b(mand(a|e|ar)|envi(a|e|ar)|escrev(e|a|er)|respond(e|a|er)|avis(a|e|ar)|fal(a|e|ar)|diz|diga|dizer|pergunt(a|e|ar)|lig(a|ue|ar)|cham(a|e|ar)|telefon(a|e|ar)|agend(a|e|ar)|mensagem|recado|chamada|ligacao)\b/;
+const APP_ORDER = /\b(abr(e|a|ir)|fech(a|e|ar)|inici(a|e|ar)|rod(a|e|ar)|execut(a|e|ar)|entr(a|e|ar)|coloc(a|ar)|coloque|bot(a|e|ar)|encerr(a|e|ar)|quero|jogar)\b/;
 /** O que a IA propõe precisa ter sido dito: "desligar" não é o computador, e "A Cabana no minuto 25" não é um lembrete. */
 function grounded(pc, local, said = "") {
   const t = normalize(said);
   if (/^(desligar|reiniciar)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG && /\b(computador|pc|maquina|windows|notebook)\b/.test(t);
+  // Quem conta que "tá em call no Discord" não pediu para mandar mensagem nem para abrir nada
+  if (local?.tipo === "conversa" && tokenize(said).length > LONG) return CHAT_ORDER.test(t);
+  if (/^(abrir|fechar)$/.test(pc?.acao ?? "") && tokenize(said).length > LONG) return APP_ORDER.test(t);
   if (/^(fechar-tudo|fechar-terminal)$/.test(pc?.acao ?? "")) return tokenize(said).length <= LONG;
   if (local?.tipo === "lembrete" && /^(criar|quando)$/.test(local.pedido.acao)) return /\b(lembr\w*|avis\w*|alarme|timer|despert\w*|cronometr\w*|temporizador|esquec\w*|cham[ae]\w*|acord\w*|um toque)\b/.test(t);
   return true;
@@ -777,6 +785,8 @@ async function route(text, opts) {
   const local = explained || extension || phone || panel ? null : localRequest(said, { project, projects: opts.projects ?? workspaceProjects(), fromPhone: opts.fromPhone });
   // A IA não dita texto no computador nem mexe nas rotinas
   if (opts.fromAI && /^(ditado|rotina|jogar|saindo)$/.test(local?.tipo ?? "")) return { action: "unknown" };
+  // "Coloca na minha tela agora", sem nada aberto há pouco: pergunta, em vez de não entender
+  if (!opts.fromAI && !explained && !extension && !phone && !panel && !local && !project && putsSomething(said)) return { action: "confirm", question: "Coloco o painel na sua tela? Se for outra coisa, diga o nome do programa.", match: { ...matchIntent("abre o painel"), argv: [...matchIntent("abre o painel").argv, "--frente"] } };
   const site = explained || extension || phone || panel || local ? null : webRequest(said);
   const asked = explained || extension || phone || site || panel || local ? null : pcRequest(said);
   // Uma conversa comprida não desliga nem fecha tudo por palpite da IA

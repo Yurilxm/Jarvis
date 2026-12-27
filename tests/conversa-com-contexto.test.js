@@ -68,8 +68,7 @@ const nicks = () => dataPath('contatos.json');
 const voice = () => dataPath('voice.json');
 let log;
 const base = process.env.JARVIS_AI_BASE_URL;
-// Aqui se testa quem prefere confirmar sempre; o envio direto está em fluxo-da-conversa.test.js
-beforeEach(() => { forgetChat(); fs.writeFileSync(voice(), '{"confirmarMensagens":true}'); fs.rmSync(nicks(), { force: true }); log = jest.spyOn(console, 'log').mockImplementation(() => {}); process.env.JARVIS_AI_BASE_URL = 'http://127.0.0.1:1/v1'; });
+beforeEach(() => { forgetChat(); fs.rmSync(nicks(), { force: true }); log = jest.spyOn(console, 'log').mockImplementation(() => {}); process.env.JARVIS_AI_BASE_URL = 'http://127.0.0.1:1/v1'; });
 afterEach(() => { fs.rmSync(voice(), { force: true }); log.mockRestore(); if (base === undefined) delete process.env.JARVIS_AI_BASE_URL; else process.env.JARVIS_AI_BASE_URL = base; });
 
 describe.each([['no painel e no celular', PANEL], ['por voz', VOICE]])('conversa real %s', (_, talk) => {

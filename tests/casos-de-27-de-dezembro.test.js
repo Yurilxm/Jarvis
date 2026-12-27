@@ -97,9 +97,9 @@ describe('2. sair da conta do Discord', () => {
 describe('3. recibo, conferência e repetição no WhatsApp', () => {
   test('o mesmo recado de novo pergunta, com a hora do primeiro, e o "não" não apaga o recibo', async () => {
     const w = world();
-    await w.say('Manda uma mensagem pro Rafael dizendo: Isso');
+    await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'sim');
     for (let i = 0; i < 2; i++) {
-      expect(await w.say('Manda uma mensagem pro Rafael dizendo: isso.')).toMatch(/^Já enviei “Isso” para Rafael às \d\d:\d\d\. Envio de novo\?$/);
+      expect(await w.say('Manda uma mensagem pro Rafael dizendo: isso.')).toMatch(/^Já enviei “Isso” para Rafael, no WhatsApp, às \d\d:\d\d\. Envio de novo\?$/);
       await w.say('não');
     }
     expect(w.sent).toHaveLength(1);
@@ -108,20 +108,20 @@ describe('3. recibo, conferência e repetição no WhatsApp', () => {
 
   test('outro texto, ou outra pessoa, sai normalmente', async () => {
     const w = world();
-    await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'Manda uma mensagem pro Rafael dizendo: Beleza', 'Manda uma mensagem pra Ana dizendo: Beleza');
+    await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'sim', 'Manda uma mensagem pro Rafael dizendo: Beleza', 'sim', 'Manda uma mensagem pra Ana dizendo: Beleza', 'sim');
     expect(w.sent).toEqual([['Rafael', 'Isso'], ['Rafael', 'Beleza'], ['Ana', 'Beleza']]);
   });
 
   test.each(['Verifica se realmente vc respondeu.', 'vê se a mensagem foi enviada', 'confere se você mandou mesmo', 'você respondeu o Rafael?', 'qual foi a última mensagem que você mandou?'])('%s: olha a conversa e responde', async (frase) => {
     const w = world();
-    expect(await w.say('Manda uma mensagem pro Rafael dizendo: Isso', frase)).toMatch(/^Enviei sim, às .*Rafael.*“Isso”/);
+    expect(await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'sim', frase)).toMatch(/^Enviei sim, às .*Rafael.*“Isso”/);
     expect(w.sent).toHaveLength(1);
   });
 
   test('diz a verdade quando não dá para conferir', async () => {
     const w = world({ visto: false, achou: false });
     expect(await w.say('Verifica se realmente vc respondeu')).toMatch(/^Não enviei nenhuma mensagem/);
-    expect(await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'verifica se você respondeu')).toMatch(/não está à vista/);
+    expect(await w.say('Manda uma mensagem pro Rafael dizendo: Isso', 'sim', 'verifica se você respondeu')).toMatch(/não está à vista/);
     expect(await w.say('você respondeu a Ana?')).toMatch(/^Não enviei nada para Ana.*Rafael/);
     expect(await w.say('ele já leu?')).toMatch(/não consigo ver/);
     expect(await w.say('apaga a mensagem que você enviou')).toMatch(/não apago mensagens/);
@@ -137,8 +137,12 @@ describe('3. recibo, conferência e repetição no WhatsApp', () => {
     await w.say('bom dia para todos aqui');
     expect(cards).toEqual([]);
     await w.say('Manda uma mensagem pro Rafael dizendo: Isso');
+    const before = cards.length;
+    await w.say('sim');
+    expect(cards.length).toBe(before + 1); // saiu agora
     await w.say('visualiza a mensagem da Ana');
-    expect(cards).toEqual(['mensagens', 'mensagens']);
+    expect(cards.length).toBe(before + 2);
+    expect(new Set(cards)).toEqual(new Set(['mensagens']));
   });
 
   test('o que a escuta enviou, em outro processo, também atualiza o painel', async () => {
@@ -173,7 +177,7 @@ describe('3. recibo, conferência e repetição no WhatsApp', () => {
 });
 
 describe('4. "essa mesma mensagem"', () => {
-  const start = async (w) => { await w.say(`Manda uma mensagem pro Rafael dizendo: ${FIRST}`); expect(w.sent.map((s) => s[1]).join(' ')).toBe(FIRST); };
+  const start = async (w) => { await w.say(`Manda uma mensagem pro Rafael dizendo: ${FIRST}`, 'sim'); expect(w.sent.map((s) => s[1]).join(' ')).toBe(FIRST); };
 
   test("vai igual, letra por letra, para o Felipe com dois L's", async () => {
     const w = world();
@@ -190,6 +194,8 @@ describe('4. "essa mesma mensagem"', () => {
     await start(w);
     const before = w.sent.length;
     await w.say(frase);
+    expect(w.sent).toHaveLength(before);
+    await w.say('sim');
     expect(w.sent.slice(before).map((s) => s[1]).join(' ')).toBe(FIRST);
     expect(w.sent.at(-1)[0]).toBe('Ana');
   });
@@ -216,13 +222,12 @@ describe('4. "essa mesma mensagem"', () => {
     expect(await w.say('manda essa mesma mensagem pra Ana')).toBe('O que eu escrevo para Ana?');
     forgetChat();
     await start(w);
-    await w.say('manda essa mensagem pra Ana: chego já');
+    await w.say('manda essa mensagem pra Ana: chego já', 'sim');
     expect(w.sent.at(-1)).toEqual(['Ana', 'Chego já']);
   });
 
   test('"troca X por Y" muda só o pedaço', async () => {
     const w = world();
-    fs.writeFileSync(dataPath('voice.json'), '{"confirmarMensagens":true}');
     expect(await w.say('Manda uma mensagem pra Ana dizendo: vai jogar? Stone', 'troca Stone por estou on')).toMatch(/jogar\? estou on/i);
   });
 

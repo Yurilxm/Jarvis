@@ -27,7 +27,7 @@ describe('WhatsApp e Discord', () => {
     expect((await go(chatRequest('Felipe Souza'), drive)).pergunta).toContain('Felipe Souza');
     // Falado, "Felipe" é igual a "Fellipe": procura outras grafias
     const other = jest.fn(async (app, o) => ({ estado: 'ok', nomes: o.termos.includes('Fe') ? ['Fellipe', 'Fellipe Lima', 'Fernanda', 'Você e Felícia'] : [] }));
-    expect((await go(r, other)).pergunta).toBe('Envio para Fellipe, no WhatsApp: “Oi”?');
+    expect((await go(r, other)).pergunta).toBe('Não achei “Felipe” escrito assim; o mais parecido é Fellipe. Há também Fellipe Lima. Envio para Fellipe, no WhatsApp: “Oi”?');
     expect(similarNames(['Vitor Hugo', 'Thiago', 'Ana Paula', 'Mariana'], 'Victor').hits).toEqual(['Vitor Hugo']);
     expect(similarNames(['Ana Paula', 'Mariana'], 'Ana').hits).toEqual(['Ana Paula']);
     // Nome exato entre vários não precisa perguntar

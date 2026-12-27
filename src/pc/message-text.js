@@ -14,6 +14,41 @@ const TELLING = re(`${L}(?:diz|dig|fal|avis|cont|escrev|respond)\\p{L}*(?:\\s+[\
 /** Entre aspas ou "exatamente": vai como a pessoa disse. */
 export const LITERAL = /["“”]|\b(exatamente (isso|assim|como|o que|desse jeito)|letra por letra|do jeito que eu)\b/i;
 
+/**
+ * O pedido ao Jarvis não faz parte do recado. "Manda mensagem pra Ana, por favor.
+ * Fala. Oi, tudo bem?" já saiu inteiro para uma pessoa de verdade.
+ */
+const PLEASE = '(?:por favor|por gentileza|por obs[ée]quio|(?:faz|fazendo) (?:um |o )?favor|se (?:voc[êe] )?puder|jarvis)';
+const SAY = '(?:fal[ae]|diz|diga|escrev[ae]|mand[ae]|envi[ae]|digit[ae]|coloc[ae]|coloque|bota)';
+const SAY_FILL = '(?:\\s+(?:assim|s[óo]|l[áa]|a[íi]|isso|o seguinte|(?:pra|para) (?:ela|ele)))*';
+const TOLD = re(`:|["“”]|${L}(?:dizendo|falando|escrevendo|perguntando|avisando|desejando|escrit[oa])${R}`);
+/** Antes de procurar o recado: tira o "por favor" entre o pedido e o "fala", e junta o "Fala." solto ao que vem depois. */
+export function joinOrder(said) {
+  const s = String(said).replace(re(`[\\s,]+${PLEASE}\\s*,?(?=\\s+(?:para|pra|pro|ao)\\s+(?:[oa]\\s+)?(?:\\p{Lu}|minha|meu))`, 'gu'), '');
+  const m = s.match(re(`[\\s,.!?…]+(?:${PLEASE}[\\s,.!?…]+)+(?=(?:e\\s+)?(?:quero que (?:voc[êe] )?)?${SAY}${R})`));
+  return m?.index > 0 && !TOLD.test(s.slice(0, m.index)) ? `${s.slice(0, m.index)}. ${s.slice(m.index + m[0].length)}` : s;
+}
+/** Tira do começo do recado o que ainda é pedido. @param {boolean} sure a pessoa marcou onde o recado começa ("dizendo", dois-pontos) */
+export function cutOrder(texto, sure = false) {
+  let s = String(texto).trim();
+  for (let before; before !== s;) {
+    before = s;
+    s = s.replace(re(`^${PLEASE}[\\s,.!?…]+(?=${SAY}${R})`), '')
+      .replace(re(`^${SAY}${SAY_FILL}\\s*[.:…!?]+\\s*(?=\\S)`), '');
+    if (!sure) s = s.replace(re(`^${PLEASE}\\s*[,.!?…]+\\s*(?=\\S)`), '').replace(re(`^${SAY}${SAY_FILL}\\s*,\\s*(?=\\S)(?!(?:mano|mana|cara|amig[oa]|irm[ãa]o?|m[ãa]e|pai)${R})`), '');
+  }
+  return s === String(texto).trim() ? String(texto) : upper(s);
+}
+/** O texto ainda tem jeito de pedido? Assim ele não pode ser enviado. Marcado pela pessoa, "manda o documento" é recado. */
+export function looksLikeOrderText(texto, sure = false) {
+  return String(texto).split(/(?<=[.!?…])\s+/u).some((part) => {
+    const s = part.trim().replace(/[.!?…,:]+$/u, '');
+    if (re(`^(?:${SAY}${SAY_FILL}|jarvis)$`).test(s) || re('^jarvis\\s*,|,\\s*jarvis$').test(s)) return true;
+    if (re(`${L}(?:mand|envi)\\p{L}*\\s+(?:uma?\\s+|a\\s+|essa\\s+)?(?:mensagem|msg|recado)\\s+(?:l[áa]\\s+)?(?:para|pra|pro|ao)${R}`).test(s)) return true;
+    return !sure && re(`^(?:e\\s+|ent[ãa]o\\s+)?(?:${PLEASE}$|${PLEASE},?\\s+${SAY}${R}|${SAY}${R}|(?:tem como|voc[êe] (?:consegue|pode|poderia)|(?:eu )?quero que voc[êe])\\s+(?:voc[êe]\\s+)?(?:mand|envi|escrev|fal|diz|avis)\\p{L}*)`).test(s);
+  });
+}
+
 /** Como chamar quem é da família. */
 const CALL_AS = { irmao: 'E aí, mano', irma: 'Oi, mana', mae: 'Oi, mãe', pai: 'Oi, pai', avo: 'Oi', vo: 'Oi' };
 const HE = /^(irmao|pai|tio|primo|filho|marido|namorado|sogro|cunhado|sobrinho|padrasto|amigo)$/;

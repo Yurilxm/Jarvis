@@ -77,13 +77,17 @@ describe('repetir o último pedido', () => {
 
 describe('mensagem pedida com todas as letras', () => {
   const enviadas = () => drive.mock.calls.filter(([, o]) => o.op === 'enviar').map(([, o]) => [o.nome, o.texto]);
-  test('contato certo: envia sem perguntar e conta o que mandou', async () => {
+  test('mesmo com o contato certo, mostra a prévia e só envia com o "sim"', async () => {
     rememberNick('irmao', 'Yvo');
     const say = talk();
-    expect((await say('manda mensagem pro meu irmão dizendo cheguei')).action).toBe('done');
+    const yes = async (r) => { expect(r.action).toBe('confirm'); return say('', { confirmed: r.match }); };
+    const first = await say('manda mensagem pro meu irmão dizendo cheguei');
+    expect(first.question).toBe('Envio para Yvo, no WhatsApp: “Cheguei”?');
+    expect(enviadas()).toEqual([]);
+    await yes(first);
     expect(enviadas()).toEqual([['Yvo', 'Cheguei']]);
-    expect(said.at(-1)).toBe('Enviei para Yvo: “Cheguei”.');
-    await say('Tá, agora manda lá pra ele. Você é um bundão.');
+    expect(said.at(-1)).toBe('Enviei para Yvo.');
+    await yes(await say('Tá, agora manda lá pra ele. Você é um bundão.'));
     expect(enviadas().at(-1)).toEqual(['Yvo', 'Você é um bundão.']);
     // Mudou "ele é" para "você é": confere antes
     expect((await say('tem como você mandar que ele é um cara legal?')).question).toBe('Envio para Yvo, no WhatsApp: “Você é um cara legal.”?');
@@ -94,7 +98,7 @@ describe('mensagem pedida com todas as letras', () => {
     expect((await say('manda mensagem pro Ivo dizendo cheguei')).action).toBe('confirm');
     forgetChat();
     const again = talk();
-    await again('manda mensagem pro Yvo dizendo oi');
+    await again('', { confirmed: (await again('manda mensagem pro Yvo dizendo oi')).match });
     expect((await again('manda mensagem pro Yvo dizendo oi')).action).toBe('confirm'); // o mesmo recado, de novo
     forgetChat();
     const other = talk();

@@ -73,9 +73,9 @@ describe('ordem ao Jarvis nunca vira recado', () => {
     const s = 'manda mensagem pra minha mãe. Chego às nove';
     const r = { ...chatRequest(s), dito: s };
     expect(r.fraco).toBe(true);
-    const go = (read) => { const drive = phone(); return run(r, drive, { read }).then((x) => ({ ...x, ops: drive.mock.calls.map(([, o]) => o.op) })); };
+    const go = (read) => { forgetChat(); const drive = phone(); return run(r, drive, { read }).then((x) => ({ ...x, ops: drive.mock.calls.map(([, o]) => o.op) })); };
     expect((await go(async () => null)).pergunta).toMatch(/Envio para Marisa.*Chego às nove/);
-    expect((await go(async () => ({ acao: 'enviar', recado: 'Chego às nove' }))).ops).toEqual(['buscar', 'enviar']);
+    expect((await go(async () => ({ acao: 'enviar', recado: 'Chego às nove' }))).ops).toEqual(['buscar']); // confere com a pessoa antes
     expect((await go(async () => ({ acao: 'abrir', recado: '' }))).ops).toEqual(['buscar', 'abrir']);
     expect((await go(async () => ({ acao: 'enviar', recado: '' }))).fala).toMatch(/O que eu escrevo/);
   });
