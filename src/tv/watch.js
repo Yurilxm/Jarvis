@@ -880,15 +880,16 @@ export function whereRequest(said, { near = false, hasTv = listTvs().length > 0 
 /** "Coloca no episódio que eu parei de Black Clover", "coloca lá o episódio que eu parei, quero assistir". @returns {{ acao: 'continuar', retomar: true, nome?: string }|null} */
 export function resumeRequest(said, { near = false, hasTv = listTvs().length > 0, known = knownTitles } = {}) {
   const t = said.replace(/[,.;:!?]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!hasTv || t.split(' ').length > 25 || /\b(nao|projeto|codigo|livro|podcast|celular|computador|jogo|tarefa|netflix|spotify|you ?tube|musica|relatorio|texto|conversa|lembr\w+|avis\w+)\b/.test(t)) return null;
+  if (!hasTv || t.split(' ').length > 25 || /\b(nao|projeto|codigo|livro|podcast|celular|computador|jogo|tarefa|netflix|spotify|you ?tube|musica|relatorio|texto|conversa|lembr\w+|avis\w+|pc|navegador|chrome|brave|site|internet|prime|disney|hbo|globoplay|curso|aulas?|leitura|pagina|documento|planilha|branch|estudos?|trabalho|ditado|rascunho|anotac\w+|video)\b/.test(t)) return null;
   const verb = /^(?:(?:entao|agora|ai|e|ah|ta|ok|voce|pode|consegue|eu quero que voce|quero que voce) )*(?:coloc\w+|bot(?:a|ar|e|o)|poe|por|abr\w+|continu\w+|retom\w+|toc(?:a|ar|que)|solt\w+|volt\w+|entr\w+|vai|quero (?:continuar|assistir|ver))\b/;
   const mine = /\b(?:(?:que|de|do|em|n[oa]|la|ali)? ?onde|que|em que|de que) (?:eu |a gente |nos )?(?:parei|parou|paramos|tinha parado|estava|tava|fiquei)\b/;
   if (!verb.test(t) || !mine.test(t)) return null;
   const episode = /\b(?:episodio|capitulo)\b/.test(t);
   let nome = t.replace(PLACE, ' ').replace(verb, ' ').replace(mine, ' ').replace(/\b(?:(?:eu )?quero (?:assistir|ver|continuar)|por favor|(?:pra|para) mim|(?:n?[oa] )?(?:mesmo )?(?:ultimo )?(?:episodio|capitulo)|onde)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  for (let old = ''; old !== nome;) { old = nome; nome = nome.replace(/^(?:e|la|ai|ali|em|n[oa]s?|d[eoa]s?|o|a|que|eu|agora|assistindo|assistir|serie|anime|filme|desenho)(?: |$)/, '').replace(/(?:^| )(?:e|la|ai|em|n[oa]s?|d[eoa]s?|o|a|que|eu|agora|mesmo|assistindo|serie|anime|filme)$/, '').trim(); }
+  for (let old = ''; old !== nome;) { old = nome; nome = nome.replace(/^(?:e|la|ai|ali|em|n[oa]s?|d[eoa]s?|os?|as?|que|eu|agora|assistindo|assistir|serie|anime|filme|desenho)(?: |$)/, '').replace(/(?:^| )(?:e|la|ai|em|n[oa]s?|d[eoa]s?|os?|as?|que|eu|agora|mesmo|assistindo|serie|anime|filme)$/, '').trim(); }
   if (nome.split(' ').length > 7) return null;
-  const seen = nome && known().some((k) => sameTitle(nome, k));
+  // "Coloca onde eu parei nos Originais": quem tem TV assiste nela, a não ser que diga outro lugar
+  const seen = nome && (/\bonde\b/.test(t) || known().some((k) => sameTitle(nome, k)));
   if (!episode && !near && !TV_WORD.test(t) && !seen && !/\b(?:assistir|assistindo|serie|anime|filme|desenho)\b/.test(t)) return null;
   return { acao: 'continuar', retomar: true, ...(nome ? { nome } : {}) };
 }

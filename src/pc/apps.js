@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { editDistance, normalize } from '../voice/intentMatcher.js';
+import { editDistance, normalize, oneSlip } from '../voice/intentMatcher.js';
 import { noteOpened } from './opened.js';
 import { WINDOW_LIST } from './window-list.js';
 import { notePower, pendingPower } from './shutdown.js';
@@ -100,6 +100,13 @@ export function findApp(said, list) {
     return d <= Math.floor(a.length / 5) ? { app, s: 3 + d } : null;
   }).filter(Boolean).sort((x, y) => x.s - y.s);
   return scored.filter((x) => x.s === scored[0].s).map((x) => x.app);
+}
+
+/** Nome falado com uma letra errada → a janela aberta com esse nome. Só se for uma só: fechar o errado seria pior. @param {{ nome: string }[]} open @returns {string|null} */
+export function closestOpen(said, open) {
+  const want = normalize(said).split(' ').filter((w) => w.length >= 5);
+  const hits = new Set(open.map((w) => String(w.nome ?? '')).filter((n) => want.length && !TOO_BROAD.test(normalize(n)) && want.every((w) => normalize(n).split(/[^a-z0-9]+/).some((h) => h.length >= 5 && oneSlip(w, h)))));
+  return hits.size === 1 ? [...hits][0] : null;
 }
 
 const GAME_URI = /^(?:(steam|com\.epicgames\.launcher):\/\/[\w%./?=&:-]+|notion:\/\/www\.notion\.so\/[\w/]*)$/i;

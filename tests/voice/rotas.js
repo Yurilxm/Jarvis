@@ -5,6 +5,10 @@
  * comando. "ia" é o que nenhuma regra deve pegar.
  */
 export const ROTAS = [
+  // reais, 27/12: sair da conta e fechar com letra trocada
+  ['conversa:discord:sair', 'Desligar da minha conta do Discord por favor', 'encerra a sessão do Discord'],
+  ['conversa:whatsapp:conferir', 'Verifica se realmente vc respondeu.', 'vê se a mensagem foi enviada'],
+  ['pc:fechar', 'Fecha o chorme', 'fecha o discrod'],
   // reais, 25/12 à noite: como a pessoa está salva, dito no meio do pedido
   ['conversa:whatsapp:enviar', 'Manda uma mensagem pra minha avó. No contato dela tá salvado Bia. Fala. Oi, vó. Tudo bem?', 'Entra no WhatsApp, manda uma mensagem pra minha avó, o nome do contato dela tá escrito Bia, manda... manda... Oi, avó, tudo bem?'],
   // reais, 25/12 no fim da tarde: navegador, abas, nomes do painel, várias IAs e áudio

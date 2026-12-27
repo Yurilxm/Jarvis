@@ -386,6 +386,14 @@ export function editDistance(a, b) {
   return row[b.length];
 }
 
+/** Uma letra trocada, a mais, a menos ou fora de lugar: "chorme", "discrod". */
+export function oneSlip(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (editDistance(a, b) <= 1) return true;
+  const i = [...a].findIndex((c, k) => c !== b[k]);
+  return a.length === b.length && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+}
+
 /**
  * Última tentativa: a frase inteira é quase igual a uma do catálogo
  * ("conselar" → "cancelar"). Só frases inteiras e com até um quarto das letras

@@ -27,6 +27,7 @@ const SLOTS = {
   tarefa: [10 * MIN, 'texto'],
   pessoa: [10 * MIN, 'app nome'],
   envio: [10 * MIN, 'em pedido enviado'], // o último recado, para "você não enviou"
+  enviada: [30 * MIN, 'em app nome texto partes visto'], // o último recado que saiu mesmo: "essa mesma mensagem", recibo e repetição
   reacao: [5 * MIN, 'nome'],
   celular: [3 * MIN, 'acao alvo resposta'],
   tv: [5 * MIN, ''],

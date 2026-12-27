@@ -2,7 +2,7 @@ import { notionRequest, notionWaits, runNotion } from '../notion/requests.js';
 import { ciRequest, ciStatus } from '../github/ci-status.js';
 import { calendarRequest, calendarWaits, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
-import { forgetChat, noteChatPerson, runChat } from '../pc/chat.js';
+import { chatRequest, forgetChat, noteChatPerson, reactRequest, runChat } from '../pc/chat.js';
 import { nickOf } from '../pc/contacts.js';
 import { notifyPanel } from '../painel/link.js';
 import { dictationRequest, runDictation } from '../pc/dictation.js';
@@ -229,8 +229,9 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
   return { action: 'done', aside: tipo === 'testes' || INFO.has(pedido.acao) };
 }
 
-const VERB = '(?:abr|fech|aument|abaix|diminu|paus|toc[ao]|pesquis|procur|bloque|trav|deslig|minimiz|mostr|lig[aue]|tir[ae]|coloc|entr|me lembr|me avis|rod[ae]|faz|ach[ae]|verific|esvazi|apag|suspend|list)\\p{L}*';
-const JOIN = new RegExp(`\\s*(?:[,;.]\\s*(?:e\\s+)?(?:depois|tamb[eé]m|a[ií])?|(?<![\\p{L}])(?:e depois|e tamb[eé]m|e a[ií]|depois|e))\\s+(?=(?:(?:depois|tamb[eé]m)\\s+)?${VERB})`, 'giu');
+const VERBS = 'abr|fech|aument|abaix|diminu|paus|toc[ao]|pesquis|procur|bloque|trav|deslig|minimiz|mostr|lig[aue]|tir[ae]|coloc|entr|me lembr|me avis|rod[ae]|faz|ach[ae]|verific|esvazi|apag|suspend|list';
+const joiner = (verbs) => new RegExp(`\\s*(?:[,;.]\\s*(?:e\\s+)?(?:depois|tamb[eé]m|a[ií])?|(?<![\\p{L}])(?:e depois|e tamb[eé]m|e a[ií]|depois|e))\\s+(?=(?:(?:depois|tamb[eé]m)\\s+)?(?:${verbs})\\p{L}*)`, 'giu');
+const JOIN = joiner(VERBS);
 const MAX_STEPS = 4;
 
 /** A frase vira um comando pronto, sem precisar da IA? */
@@ -243,6 +244,39 @@ export function isKnown(text, opts) {
 /** "Abre o meu telefone e abre o WhatsApp e abre o Discord no PC": depois de falar do celular, o resto é nele, até dizer que é no computador. */
 const PHONE_FIRST = /^.{0,30}?\b(?:abr\p{L}*|entr\p{L}*|peg\p{L}*|desbloque\p{L}*|vai|acess\p{L}*)\s+(?:n?o\s+)?(?:meu\s+)?(?:telefone|celular)\s*(?:,|e|,\s*e)\s+(?=abr|entr|inici)/iu;
 const HERE = /\b(pc|computador|notebook)\b/i;
+
+const JOIN_ANY = joiner(`${VERBS}|bot[ae]|visualiz|curt|reag|mand|envi|respond|marc|assist|continu|volt`);
+/** Continua falando da mesma conversa: "entra nela e marca como lida" é um pedido só. */
+const SAME_CHAT = /\b(?:mensage(?:m|ns)|conversa|recado|lid[oa]s?|vist[oa]s?|nela|nele|cora[cç]\w*|joinha|maozinha|ris\w*|carinha|like|curt\w*|reag\w*)\b/;
+/**
+ * "Visualiza a mensagem do Rafael e coloca onde eu parei nos Originais": a conversa é um pedido,
+ * o resto é outro. Só com visualizar e reagir, que não levam texto; um recado vai até o fim da frase.
+ * @returns {string[]} vazio se é um pedido só
+ */
+export function splitChat(text, opts) {
+  const said = stripWakeWord(String(text)).trim();
+  if (/["“”:]/.test(said)) return [];
+  const cuts = [...said.matchAll(JOIN_ANY)];
+  const starts = [0, ...cuts.map((m) => m.index + m[0].length)];
+  const ends = [...cuts.map((m) => m.index), said.length];
+  const tidy = (s) => s.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '');
+  const out = [];
+  let first = null;
+  for (const [i, from] of starts.entries()) {
+    const part = tidy(said.slice(from, ends[i]));
+    const chat = chatRequest(part);
+    const light = /^(ver|reagir)$/.test(chat?.acao);
+    if (!first) {
+      if (!light && (chat || !isKnown(part, opts) || /\b(whats\w*|zap|discord)\b/i.test(part))) return []; // "abre o WhatsApp e visualiza…" é um pedido só
+      if (light) first = chat;
+      out.push(part);
+    } else if (chat?.acao === 'enviar') { out.push(tidy(said.slice(from))); break; }
+    else if (SAME_CHAT.test(normalize(part)) && !(light && chat.nome && chat.nome !== first.nome)) {
+      if (first.acao === 'ver' && first.nome && reactRequest(`${part} na mensagem de ${first.nome}`)) out.push(`${part} na mensagem de ${first.nome}`);
+    } else out.push(part);
+  }
+  return first && out.length > 1 && out.length <= MAX_STEPS ? out : [];
+}
 
 /** "Fecha o Chrome e aumenta o volume": um pedido por vez. @returns {string[]} vazio se é um pedido só */
 export function splitSteps(text, opts) {

@@ -162,6 +162,7 @@ export function createPanelServer({ hub, cards, voice, routines, onQuit = () => 
   hub.on('limpo', () => broadcast('limpar', {}));
   hub.on('saindo', (e) => broadcast('saindo', e));
   hub.on('emails', (e) => broadcast('emails', e));
+  hub.on('cartao', (e) => broadcast('cartao', e));
   hub.on('ocupado', () => broadcast('status', status()));
   voice.on('status', () => broadcast('status', status()));
   const heartbeat = setInterval(() => {
@@ -201,7 +202,7 @@ export function createPanelServer({ hub, cards, voice, routines, onQuit = () => 
       if (origin || !sameToken(req.headers['x-jarvis-token'], eventToken)) throw new HttpError(403, 'Não autorizado.');
       const body = await readJson(req, url.pathname === '/interno/contexto' ? MAX_CONTEXT : undefined);
       if (url.pathname === '/interno/celular') return json(res, 200, { fala: await toPhone(body) });
-      if (url.pathname === '/interno/contexto') { adopt(body.contexto); return json(res, 200, { contexto: snapshot() }); }
+      if (url.pathname === '/interno/contexto') { adopt(body.contexto); hub.noteChat?.(); return json(res, 200, { contexto: snapshot() }); }
       if (url.pathname === '/interno/responder') return json(res, 200, hub.answerSpoken(body.texto));
       if (url.pathname === '/interno/parear') return json(res, 200, pairing.start());
       if (url.pathname === '/interno/janelas') {

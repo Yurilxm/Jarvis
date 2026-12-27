@@ -248,6 +248,7 @@ export async function runPainel(args) {
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
   voice.on('status', ({ voz }) => { if (voz === 'escutando' || voz === 'transcrevendo') hush(); });
+  hub.on('cartao', () => inbox.soon());
   hub.on('mensagem', (m) => { if (m.de === 'voce') hush(); });
   const tellNow = (titulo, texto, inteiro = texto) => {
     hub.add('jarvis', inteiro, { aviso: true });

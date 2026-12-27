@@ -30,7 +30,7 @@ import { calendarCorrection } from '../pc/calendar.js';
 import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineEnd, routineRequest, routineSteps, routineTitle } from "./routines.js";
-import { isKnown, localAction, localRequest, rulesFor, closesPanel, notePanel, opensPanel, wantsInFront, splitSteps } from "./local.js";
+import { isKnown, localAction, localRequest, rulesFor, closesPanel, notePanel, opensPanel, wantsInFront, splitChat, splitSteps } from "./local.js";
 import { settle } from "./self-correct.js";
 import { drop, put, recall } from "./context.js";
 import { toolMatch } from "./tools.js";
@@ -214,6 +214,10 @@ function saidMessage(step, said = "") {
   const spoken = words(texto);
   return words(nome).every((w) => heard.has(w)) && spoken.filter((w) => heard.has(w)).length >= spoken.length * 0.6;
 }
+
+/** Netflix e companhia só abrem com o nome dito agora ou no pedido anterior: "coloca onde eu parei" não escolhe um serviço pela pessoa. */
+const STREAMING = /^(netflix|twitch|kick|prime ?video|disney|max|globoplay|crunchyroll|paramount)$/;
+const chosenSite = (site, said) => !STREAMING.test(site ?? "") || normalize(said).includes(site) || (site === "kick" && /\b(kik|quick|kique|kiki)\b/.test(normalize(said))) || recall("pesquisa")?.site === site || normalize(recall("programa")?.alvo ?? "") === site;
 
 /** O que a IA propõe precisa ter sido dito: "desligar" não é o computador, e "A Cabana no minuto 25" não é um lembrete. */
 function grounded(pc, local, said = "") {
@@ -612,18 +616,44 @@ const PROJECT_QUESTION = /^((e|eh|abre|abrir|abra|mostra|mostrar|ver|entra|entra
 const ASKS_INFO = /^(?:quais|qual|quant|o que|que horas|me fal|fala|diz|le |lê )/i;
 const quietFor = (step, speak) => (t, o) => (ASKS_INFO.test(step) || /(?<!\p{L})não(?!\p{L})/iu.test(t) ? speak(t, o) : Promise.resolve(true));
 
+/** "Não" a uma parte: conta também o que ficou por fazer. */
+export const refusal = (match) => {
+  const rest = (match?.depois ?? []).filter((s) => typeof s === "string");
+  return rest.length ? `Tudo bem, não fiz isso nem o resto: ${rest.map((s) => `“${s}”`).join(" e ")}.` : "Tudo bem, não fiz nada.";
+};
+/** "Manda um oi pra ele", "pesquisa lá": só faz sentido se a parte anterior deu certo. */
+const DEPENDS = /\b(nele|nela|dele|dela|ele|ela|la|isso)\b/;
+
+/** @param {object} opts - `cada`: partes independentes, ditas pela pessoa; uma que falha não impede as outras */
 async function runSteps(steps, opts) {
   const { confirmed: _c, ...rest } = opts;
   let result = { action: "none" };
+  const failed = [];
+  const say = opts.speak || speakAndWait;
   for (const [i, step] of steps.entries()) {
     if (opts.signal?.aborted) return { action: "cancelled" };
+    if (opts.cada && failed.at(-1) === steps[i - 1] && failed.length && DEPENDS.test(normalize(step))) {
+      failed.push(step);
+      await say(`Não fiz “${step}”, porque dependia da parte anterior.`);
+      continue;
+    }
     // Ferramenta pedida pela IA: já é a ação, sem frase para entender de novo
     result = typeof step === "object" ? await perform(step, { ...rest, fromAI: true }) : await handleText(step, { ...rest, single: true, ...(opts.brief ? { speak: quietFor(step, opts.speak || speakAndWait) } : {}) });
-    if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI, ...(opts.brief ? { curto: true } : {}) } };
+    if (result.action === "confirm") return { ...result, match: { ...result.match, depois: steps.slice(i + 1), daIA: opts.fromAI, ...(opts.cada ? { cada: true } : {}), ...(opts.brief ? { curto: true } : {}) } };
+    if (result.action !== "done" && opts.cada && result.action !== "cancelled") {
+      failed.push(step);
+      if (result.action === "unknown" || result.action === "none") await say(`Não entendi esta parte: “${step}”.`);
+      continue;
+    }
     if (result.action !== "done") {
       if (result.action === "unknown" || result.action === "none") await (opts.speak || speakAndWait)(`Parei nesta parte: ${step.description ?? step}.`);
       return result.action === "cancelled" ? result : { ...result, action: "error" };
     }
+  }
+  if (failed.length) {
+    const made = steps.length - failed.length;
+    if (steps.length > 1) await say(`${made ? `Fiz ${made} de ${steps.length} partes.` : "Não consegui fazer nenhuma das partes."} ${made ? `Faltou: ${failed.map((s) => `“${s}”`).join(" e ")}.` : ""}`.trim());
+    return { ...result, action: "error" };
   }
   return result;
 }
@@ -645,6 +675,7 @@ function planTools(calls, said, { fromPhone, projects = workspaceProjects() }) {
   try {
     return calls.map((call) => {
       const { emProjeto, ...match } = toolMatch(call, { said, fromPhone, projects, findProject });
+      if (!chosenSite(match.request?.site ?? (match.request?.alvo && normalize(match.request.alvo)), said)) throw new Error(`${call.tool}: a pessoa não escolheu esse serviço`);
       if (!grounded(match.request, match.local, said)) throw new Error(`${call.tool}: a pessoa não pediu isso`);
       return emProjeto ? inProject({ ...match, said }, emProjeto) : { ...match, said };
     });
@@ -669,9 +700,9 @@ async function route(text, opts) {
   if (!opts.confirmed && !opts.pending && !opts.mailRequest && !dictating()) text = settle(text);
   if (opts.mailRequest) return executeIntent({ intent: "email-lixeira", argv: ["__mail__", "lixeira"], request: opts.mailRequest, description: "Pedido sobre e-mail" }, opts);
   if (opts.confirmed) {
-    const { depois, daIA, curto, ...accepted } = opts.confirmed;
+    const { depois, daIA, curto, cada, ...accepted } = opts.confirmed;
     const result = await executeIntent(accepted, { ...opts, confirmed: accepted });
-    return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA, brief: curto }) : result;
+    return depois?.length && result.action === "done" ? runSteps(depois, { ...opts, fromAI: daIA, brief: curto, cada }) : result;
   }
   // "É Fellipe com dois L": corrige a pergunta em aberto em vez de virar outro assunto
   const event = opts.pending?.local?.tipo === "agenda" ? calendarCorrection(text, opts.pending.local.pedido) : null;
@@ -695,6 +726,8 @@ async function route(text, opts) {
   }
   const noting = opts.fromAI ? null : draftRequest(text) ?? notesRequest(text);
   if (noting) return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido: noting, descricao: "Escreve enquanto você fala" }, description: "Escreve enquanto você fala" }, opts);
+  const mixed = opts.single || opts.fromAI ? [] : splitChat(text, { fromPhone: opts.fromPhone });
+  if (mixed.length) return runSteps(mixed, { ...opts, cada: true });
   // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada: no máximo propõe, e a pessoa confirma
   const chat = opts.fromAI && !saidMessage(text, opts.dito) ? null : chatRequest(text);
   if (chat) return executeIntent({ intent: "local", argv: ["__local__", "conversa"], local: { tipo: "conversa", pedido: { ...chat, dito: text }, descricao: "Conversa no WhatsApp ou Discord" }, description: "Conversa no WhatsApp ou Discord" }, opts);
@@ -709,7 +742,7 @@ async function route(text, opts) {
       return { ...result, intent: result.intent ?? "rotina" };
     }
     const steps = splitSteps(text, { fromPhone: opts.fromPhone });
-    if (steps.length) return runSteps(steps, opts);
+    if (steps.length) return runSteps(steps, { ...opts, cada: true });
   }
 
   const projectKey = getProjectConfig("jira.projectKey") || undefined;

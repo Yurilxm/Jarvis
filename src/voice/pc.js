@@ -1,4 +1,4 @@
-import { browserTabs, closeApp, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
+import { browserTabs, closeApp, closestOpen, closeWindow, closeWindows, openWindows, pendingPower, terminalTabs, terminalWindows, findApp, findFolder, frontWindow, launchApp, listApps, lockScreen, mediaKey, openFolder, power, showDesktop } from '../pc/apps.js';
 import { normalize } from './intentMatcher.js';
 import { lastOpened, rememberOpen } from '../pc/requests.js';
 import { runVolume, systemVolume } from '../pc/volume.js';
@@ -105,7 +105,10 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
     }
     const [app] = findApp(r.alvo, await d.listApps());
     const names = [...new Set([app?.nome, r.alvo].filter(Boolean))];
-    for (const name of names) {
+    const tries = [...names, null]; // por último, o que está aberto com nome quase igual
+    for (const one of tries) {
+      const name = one ?? closestOpen(r.alvo, await Promise.resolve(d.openWindows()).catch(() => []) ?? []);
+      if (!name || (one === null && names.includes(name))) continue;
       const n = await d.closeApp(name);
       if (n === 'aberto') return say(`Pedi para fechar o ${capital(name)}, mas ele continua aberto. Veja se está perguntando algo.`);
       if (n) return say(`Fechei o ${capital(name)}.`);

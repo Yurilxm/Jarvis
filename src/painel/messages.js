@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { createLineProcess } from '../pc/line-process.js';
 import { parseNotifications } from '../phone/notifications.js';
 import { handsOff } from '../utils/hands-off.js';
+import { recall } from '../voice/context.js';
+import { normalize } from '../voice/intentMatcher.js';
 
 /**
  * Cartão "Mensagens". Quantas: o número que o WhatsApp e o Discord já põem no
@@ -36,7 +38,7 @@ const EACH_MS = 30000; // o celular é perguntado menos vezes, para poupar bater
 const AGAIN_MS = [3000, 10000]; // leu no computador: a notificação de lá some alguns segundos depois
 
 /** @returns {(force?: boolean) => Promise<{ whatsapp: number|null, discord: number|null, celular: boolean, pessoas: object[] }>} */
-export function createMessagesCard({ toPhone, count = process.platform === 'win32' && !handsOff() ? createCounter() : async () => null, now = Date.now } = {}) {
+export function createMessagesCard({ toPhone, sent = () => recall('enviada'), count = process.platform === 'win32' && !handsOff() ? createCounter() : async () => null, now = Date.now } = {}) {
   let line; let list = null; let askedAt = -Infinity; let again = []; let asking = null;
   const askPhone = () => {
     askedAt = now();
@@ -55,8 +57,14 @@ export function createMessagesCard({ toPhone, count = process.platform === 'win3
     else if (changed || due || now() - askedAt > (list ? EACH_MS : EACH_MS / 2)) askPhone(); // a resposta entra na próxima volta
     const counts = parseCounts(line);
     // Nada por ler no computador: a notificação que sobrou no celular é antiga
-    return { ...counts, celular: Boolean(list), pessoas: senders(list).filter((q) => q.app !== 'whatsapp' || counts.whatsapp !== 0) };
+    const last = sent();
+    const enviada = last ? { app: last.app, para: last.nome, texto: String(last.texto ?? '').slice(0, 200), em: last.em, conferida: last.visto === true } : null;
+    // Respondida pelo Jarvis: não fica como se ainda esperasse resposta
+    const answered = (q) => enviada && q.app === enviada.app && normalize(q.de) === normalize(enviada.para) && enviada.em >= q.em;
+    return { ...counts, celular: Boolean(list), ...(enviada ? { enviada } : {}), pessoas: senders(list).filter((q) => (q.app !== 'whatsapp' || counts.whatsapp !== 0) && !answered(q)) };
   };
+  /** O Jarvis acabou de enviar ou visualizar: pergunta ao celular já, e de novo quando a notificação de lá some. */
+  card.soon = () => { again = [now(), ...AGAIN_MS.map((ms) => now() + ms)]; };
   card.stop = () => count.stop?.();
   return card;
 }

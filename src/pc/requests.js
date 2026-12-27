@@ -1,4 +1,4 @@
-import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
+import { normalize, oneSlip, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { volumeRequest } from './volume.js';
 import { peek, put, recall } from '../voice/context.js';
 
@@ -22,6 +22,13 @@ const ALL = /^(?:tudo|(?:todos )?(?:os )?(?:meus )?(?:programas|aplicativos|apps
 
 const clean = (s) => { let t = s.trim(); for (let p = ''; p !== t;) { p = t; t = t.replace(TAIL, '').trim(); } return t; };
 
+/** Programas que se pede a toda hora, para "chorme" e "discrod" virarem o nome certo. */
+const COMMON = ['chrome', 'firefox', 'discord', 'whatsapp', 'spotify', 'telegram', 'youtube', 'netflix', 'valorant', 'notion', 'outlook', 'thunderbird', 'photoshop', 'obsidian', 'steam', 'brave', 'opera', 'excel'];
+const letters = (w) => [...w].sort().join('');
+/** Nome curto só aceita letras fora de ordem: "grave" não é Brave. @param {string} name */
+export const fixProgram = (name) => name.split(' ').map((w) => (w.length < 5 || COMMON.includes(w) ? w
+  : COMMON.find((c) => c[0] === w[0] && oneSlip(w, c) && (Math.min(w.length, c.length) >= 6 || (c.length > 5 && w.length === 5) || letters(w) === letters(c))) ?? w)).join(' ');
+
 /** O que se diz antes do pedido: "tá, você consegue agora…". */
 const HEAD = /^(ta bom|ta|ok|entao|agora|ai|beleza|certo|bom|olha|escuta|sim|por favor|faz (um|o) favor( para mim)?|voce|(consegue|pode|poderia|da para|tem como)( me)?|(eu )?(quero|queria|gostaria|preciso)( que voce| que| de)?|me)\s+/;
 export const stripHead = (t) => { for (let p = ''; p !== t;) { p = t; t = t.replace(HEAD, ''); } return t; };
@@ -42,7 +49,7 @@ const stops = (t) => t.split(' ').length <= 25 && !OTHER_THING.test(t.replace(/^
 /** "Fecha o Google pra mim. O Chrome", "fecha o Discord e o WhatsApp": os nomes, na ordem. */
 function closingList(text) {
   const after = stripWakeWord(String(text)).match(/(?<!\p{L})(?:fech|encerr)\p{L}*\s+(.+)$/iu)?.[1] ?? '';
-  const parts = after.split(/[.,;]+\s*|\s+e\s+(?=[oa]s?\s)/iu).map((p) => lead(clean(normalize(p)))).filter((p) => p && !/^(por favor|obrigad[oa]|valeu|(para|pra) mim)$/.test(p));
+  const parts = after.split(/[.,;]+\s*|\s+e\s+(?=[oa]s?\s)/iu).map((p) => fixProgram(lead(clean(normalize(p))))).filter((p) => p && !/^(por favor|obrigad[oa]|valeu|(para|pra) mim)$/.test(p));
   if (parts.some((p) => p.split(' ').length > 3 || NOT_APP.test(p))) return [];
   // "O Google. O Chrome": é o mesmo programa, dito duas vezes
   const names = parts.map((p) => (/^(google|chrome)$/.test(p) ? 'google chrome' : p));
@@ -79,6 +86,10 @@ export function pcRequest(text) {
   // "Agora fecha ele": o que acabou de abrir, não a janela da frente (um jogo põe a dele por cima)
   const mine = lastOpened(Date.now(), CLOSE_MS);
   if (mine && /^(?:(?:agora|e|entao|ai|pode) )*(?:fech|encerr)\w* (?:ele|ela|isso)(?: (?:pra mim|para mim|ai|agora|por favor))*$/.test(t.replace(/[.,!?]/g, ''))) return { acao: 'fechar', alvo: normalize(mine), claro: true };
+  // "Agora fecha", sem dizer o quê: o programa que acabou de abrir, se nada mais novo (painel, TV) virou o assunto
+  const bare = plain.replace(/[.,!?]/g, '').replace(/ (?:pra mim|para mim|por favor|ai)$/, '');
+  const newer = Math.max(peek('painel').at, peek('tv').at) > lastOpenedAt();
+  if (!newer && (mine && /^(?:(?:ta|ok|certo|e|ai|entao) )*(?:(?:agora|ja) (?:voce )?(?:pode )?|(?:voce )?pode )(?:fech|encerr)(?:a|ar|e)(?: agora)?$|^(?:fech|encerr)(?:a|ar|e) agora$/.test(bare) || lastOpened() && /^(?:fech|encerr)(?:a|ar|e)$/.test(bare))) return { acao: 'fechar', alvo: normalize(mine), claro: true };
   // "Verifica para mim e abre ele": o último programa citado
   if (lastOpened() && /(^|\be )abr\w+ (ele|ela|isso)( (pra|para) mim| ai| la| agora)?$/.test(t)) return pcRequest(`abre ${lastOpened()}`);
   if (stops(plain)) return { acao: 'nao-desligar' };
@@ -100,7 +111,7 @@ export function pcRequest(text) {
   const m = t.match(/^(abre|abrir|abra|abri|inicia|iniciar|executa|executar|joga|jogar|entra|entrar|fecha|fechar|feche|encerra|encerrar)\s+(?:(?:n[oa]|em)\s+)?(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas)\s+)*(.+)$/);
   if (!m) return null;
   const closing = /^(fech|encerr)/.test(m[1]);
-  let rest = lead(clean(m[2]));
+  let rest = fixProgram(lead(clean(m[2])));
   if (closing) {
     const all = rest.match(ALL);
     if (all) return { acao: 'fechar-tudo', menos: all[1] ? all[1].split(/\s+e\s+/).map((s) => lead(clean(s))) : [], claro: true };

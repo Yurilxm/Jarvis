@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { NoiseMeter, createWindower, voiceLevel } from "./capture.js";
 import { rmsLevel } from "./wav.js";
-import { buildListSpeech } from "./handlers.js";
+import { buildListSpeech, refusal } from "./handlers.js";
 import { normalize, stripWakeWord } from "./intentMatcher.js";
 import { soundsLikeBye } from "./followup.js";
 import { isCall } from "./called.js";
@@ -451,9 +451,10 @@ export class VoiceSession {
         }
         if (answer === true) confirmed = pendingAction;
         else waiting = { match: pendingAction, question: this.question };
+        const refused = pendingAction;
         pendingAction = null; // sem um "sim" claro, a ação é esquecida
         if (answer === false) {
-          await this.say("Tudo bem, não fiz nada.");
+          await this.say(refusal(refused));
           continue;
         }
       }

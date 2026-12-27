@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { amends, openInWindow, handleText, retarget } from '../voice/handlers.js';
+import { amends, openInWindow, handleText, refusal, retarget } from '../voice/handlers.js';
 import { describeResult } from '../voice/tts-summaries.js';
 import { runJarvisCommand } from '../voice/runner.js';
 import { parseConfirmation } from '../voice/session.js';
 import { parseVoicePauseDuration, pauseVoice, spokenDuration } from '../voice/state.js';
-import { dropAll } from '../voice/context.js';
+import { dropAll, peek } from '../voice/context.js';
 
 const MAX_MESSAGES = 100;
 const MAX_TEXT = 4000;
@@ -13,6 +13,9 @@ const MAX_NOTICES = 20;
 const MAX_OUTPUT_LINES = 200;
 /** Um "sim" falado só vale para pergunta recente: depois disso, a pessoa já está em outro assunto. */
 const SPOKEN_ANSWER_MS = 3 * 60 * 1000;
+
+/** Muda a cada recado enviado, conversa visualizada ou reação. */
+const chatMark = () => ['enviada', 'pessoa', 'reacao'].map((s) => peek(s).at).join();
 
 /**
  * Conversa do painel. O que é digitado passa pelo mesmo handleText da voz:
@@ -38,6 +41,15 @@ export class PanelHub extends EventEmitter {
     this.pending = null;
     this.leaving = new Set(); // e-mails confirmados que ainda estão saindo
     this.mailQueue = Promise.resolve();
+    this.chatMark = chatMark();
+  }
+
+  /** Enviou, visualizou ou reagiu, aqui ou pela escuta: o cartão "Mensagens" se atualiza na hora. */
+  noteChat() {
+    const mark = chatMark();
+    if (mark === this.chatMark) return;
+    this.chatMark = mark;
+    this.emit('cartao', { dados: 'mensagens' });
   }
 
   /** @param {'voce'|'jarvis'|'saida'|'leitura'} de */
@@ -109,7 +121,7 @@ export class PanelHub extends EventEmitter {
     if (accepted && start) start();
     else if (accepted && /^(lixeira|mover)$/.test(match.run?.tipo)) this._moveMail(match);
     else if (accepted) this._run('', match);
-    else if (!heard) this.add('jarvis', 'Tudo bem, não fiz nada.');
+    else if (!heard) this.add('jarvis', refusal(match));
     return true;
   }
 
@@ -251,6 +263,7 @@ export class PanelHub extends EventEmitter {
     } catch {
       this.add('jarvis', 'Aconteceu um erro ao executar o comando. O detalhe está no terminal.');
     } finally {
+      this.noteChat();
       this.busy = false;
       this.emit('ocupado', false);
     }
