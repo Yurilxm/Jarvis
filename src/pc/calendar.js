@@ -21,6 +21,8 @@ const HINT = /\b(compromissos?|eventos?|consulta|reuniao|encontro|entrevista|ani
 /** Não ajuda a achar o compromisso. */
 const EMPTY = /^(\w{1,2}|quero|queria|voce|que|para|pra|por|favor|meu|minha|uma|esse|essa|isso|dela|dele|ela|ele|esta|este|tenho|tem|agenda|calendario|google|compromissos?|eventos?|amanha|hoje|dia|feira|jarvis|pode|consegue|entao|agora|tudo|bem|sim|nao|mim|la|ali|esta|lembrete|marcad\w+|apag\w*|exclu\w*|delet\w*|cancel\w*|remov\w*|desmarc\w*|elimin\w*|tir[ae]\w*)$/;
 let waiting = null;
+/** Perguntou "qual deles?": entender uma frase agora gasta a pergunta. */
+export const calendarWaits = () => Boolean(waiting);
 const HOME = 'https://calendar.google.com/calendar/r';
 const SETTINGS = 'https://calendar.google.com/calendar/r/settings';
 

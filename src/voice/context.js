@@ -68,6 +68,12 @@ export function snapshot(now = Date.now()) {
   return Object.fromEntries([...memory].filter(([slot, { at }]) => now - at < SLOTS[slot][0]));
 }
 
+/** Roda sem deixar marca: serve para perguntar às regras o que elas entenderiam. */
+export function untouched(run) {
+  const before = new Map(memory);
+  try { return run(); } finally { memory.clear(); for (const [k, v] of before) memory.set(k, v); }
+}
+
 const plain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 /** Junta o contexto do outro processo: em cada assunto vale o mais recente. @returns {number} quantos mudaram */

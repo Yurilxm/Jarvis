@@ -18,7 +18,6 @@ const DEFAULT_SESSION_TIMEOUT_MS = 15000;
 /** Depois de atender, espera pouco por outro pedido: com o microfone aberto por meio minuto, a conversa da pessoa com os outros virava pedido. */
 const FOLLOW_UP_MS = 8000;
 const QUESTION_MS = 20000;
-const NOTES_MS = 150000; // anotando, a pessoa para para pensar
 const KEPT_MAX = 3000;
 const DEFAULT_COMMAND_MAX_MS = 25000; // 12 s cortava perguntas no meio
 const MAX_EMPTY_TURNS = 3;
@@ -122,7 +121,7 @@ export class VoiceSession {
    * }} deps
    */
   constructor(deps) {
-    this.deps = { window: { open() {}, close() {} }, chime() {}, log() {}, onMessage() {}, micBusy: async () => false, dictating: () => false, takingNotes: () => false, pollMs: POLL_MS, tailMs: SPEECH_TAIL_MS, ...deps };
+    this.deps = { window: { open() {}, close() {} }, chime() {}, log() {}, onMessage() {}, micBusy: async () => false, dictating: () => false, takingNotes: () => false, dictationLeft: () => QUESTION_MS, unwritten: () => null, pollMs: POLL_MS, tailMs: SPEECH_TAIL_MS, ...deps };
     this.running = false;
     this.endReason = null;
     this.noise = new NoiseMeter();
@@ -136,7 +135,7 @@ export class VoiceSession {
     this.resumePending = false;
     this.micError = null;
     this.bargeIn = new BargeInDetector();
-    this.kept = []; // anotando: o que foi dito enquanto a frase anterior era escrita
+    this.kept = []; // ditando ou anotando: o que foi dito enquanto a frase anterior era escrita
     this.barge = null; // áudio de quem interrompeu, à espera de ser ouvido
     this.hearing = null;
   }
@@ -167,7 +166,7 @@ export class VoiceSession {
 
     mic.on("data", (chunk) => {
       if (this.capturing) return; // a captura lê o microfone direto
-      if (this.deps.takingNotes()) { if (this.status === "falando") this.kept = []; else if (this.kept.length < KEPT_MAX) this.kept.push(chunk); }
+      if (this.deps.dictating()) { if (this.status === "falando") this.kept = []; else if (this.kept.length < KEPT_MAX) this.kept.push(chunk); }
       if (this.mode !== "cancel") measure(chunk); // a própria voz não é ruído de fundo
       this.hearing?.(chunk);
       recognizer.write(chunk);
@@ -404,14 +403,17 @@ export class VoiceSession {
       if (served && shared && !asking && !this.barge) break;
       const { asked } = this;
       this.asked = null;
-      const heard = asked ? this._typed(asked) : await this._listen(cfg, deps.takingNotes() ? NOTES_MS : asking ? QUESTION_MS : served || shared ? FOLLOW_UP_MS : DEFAULT_SESSION_TIMEOUT_MS);
+      const heard = asked ? this._typed(asked) : await this._listen(cfg, deps.dictating() ? Math.max(1000, deps.dictationLeft()) : asking ? QUESTION_MS : served || shared ? FOLLOW_UP_MS : DEFAULT_SESSION_TIMEOUT_MS);
       if (!this.running || heard.end) {
+        const left = this.running && deps.unwritten();
+        if (left) { await this.say(left, { bargeIn: false }); break; }
         if (heard.farewell && this.running && !shared) await this._farewell();
         break;
       }
 
       if (heard.stopped) continue; // "para" calou a fala; continua ouvindo
       if (!heard.text) {
+        if (deps.dictating()) continue; // ruído não encerra o ditado: quem encerra é o prazo
         // Ruído ou transcrição vazia. Sem limite, um ambiente barulhento
         // manteria a sessão aberta para sempre.
         if (++emptyTurns >= MAX_EMPTY_TURNS) {
@@ -596,13 +598,14 @@ export class VoiceSession {
     this._setStatus("escutando");
     const over = this.barge;
     const notes = deps.takingNotes();
-    const kept = notes && this.kept.length ? this.kept : null;
+    const typing = deps.dictating();
+    const kept = typing && this.kept.length ? this.kept : null;
     this.kept = [];
     this._dropBarge();
     try {
       if (this.micError) throw this.micError;
       capture = await deps.capture(deps.mic, SAMPLE_RATE, {
-        startTimeoutMs: notes ? waitMs : cfg.sessionTimeoutMs ?? waitMs,
+        startTimeoutMs: typing ? waitMs : cfg.sessionTimeoutMs ?? waitMs,
         maxDurationMs: notes ? 60000 : cfg.commandMaxMs ?? DEFAULT_COMMAND_MAX_MS,
         silenceMs: notes ? 1600 : cfg.commandSilenceMs ?? 1100,
         threshold: cfg.voiceThreshold,
@@ -612,7 +615,7 @@ export class VoiceSession {
         ...(cfg.vozDePerto ? CLOSE_ONLY : {}),
         ...(over ? { preRoll: Buffer.concat(over) } : kept ? { preRoll: Buffer.concat(kept) } : {}),
       });
-      if (notes && capture.rest?.length) this.kept = [...capture.rest];
+      if (typing && capture.rest?.length) this.kept = [...capture.rest];
     } catch (err) {
       if (err.code === "aborted") return { end: true };
       deps.log(`Erro ao escutar: ${err.message}`);

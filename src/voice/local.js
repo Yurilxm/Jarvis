@@ -1,6 +1,6 @@
-import { notionRequest, runNotion } from '../notion/requests.js';
+import { notionRequest, notionWaits, runNotion } from '../notion/requests.js';
 import { ciRequest, ciStatus } from '../github/ci-status.js';
-import { calendarRequest, runCalendar } from '../pc/calendar.js';
+import { calendarRequest, calendarWaits, runCalendar } from '../pc/calendar.js';
 import { openFolder } from '../pc/apps.js';
 import { forgetChat, noteChatPerson, runChat } from '../pc/chat.js';
 import { nickOf } from '../pc/contacts.js';
@@ -15,7 +15,7 @@ import { runScreen, screenRequest } from '../pc/screen-control.js';
 import { runSystem, systemRequest } from '../pc/system.js';
 import { volumeRequest } from '../pc/volume.js';
 import { runTabs, tabsRequest } from '../pc/tabs.js';
-import { dropAll, put, recall } from './context.js';
+import { dropAll, put, recall, untouched } from './context.js';
 import { webRequest } from '../pc/web.js';
 import { runWindows, windowsRequest } from '../pc/windows.js';
 import { phoneAction, phoneRequest } from '../phone/requests.js';
@@ -25,6 +25,7 @@ import { favoriteRequest, runFavorite } from '../pc/favorites.js';
 import { chatGptRequest, runChatGpt } from '../pc/chatgpt.js';
 import { forgetPlay, playRequest, runPlay } from '../pc/play.js';
 import { gameRequest, runGame } from '../pc/games.js';
+import { draftRequest } from '../pc/draft.js';
 import { notesRequest } from '../pc/notes.js';
 import { forgetLeaving, leavingRequest, runLeaving } from '../pc/leaving.js';
 import { countRequest, runCount } from '../workspace/count.js';
@@ -33,6 +34,7 @@ import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
 import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
+import { mailRequest } from '../email/requests.js';
 import { hearingRequest, setHearing } from './hearing.js';
 import { findRoutine, routineRequest, runRoutineRequest } from './routines.js';
 
@@ -67,37 +69,66 @@ const panelIsTopic = (now = Date.now()) => (recall('painel', now)?.at ?? 0) > la
 /** O Whisper escreve "pairel", "painéu", "panel". */
 const panelWord = (t) => t.split(' ').map((w) => (w.length >= 5 && w.length <= 7 && w !== 'papel' && editDistance(w, 'painel') <= 1 ? 'painel' : w === 'paineu' ? 'painel' : w)).join(' ');
 
+/** Quem entende cada pedido. A ordem é o desempate: a primeira que casar vence. */
+const RULES = [
+  ['chatgpt', 'Exclui conversas do ChatGPT', (said) => chatGptRequest(said)],
+  ['limpar', 'Limpa a conversa', (said) => (clearsChat(said) ? { acao: 'limpar' } : null)],
+  ['saindo', 'Desliga a TV e cuida do computador', (said) => (findRoutine('saindo de casa') ? null : leavingRequest(said))],
+  ['jogar', 'Prepara tudo para jogar', (said) => playRequest(said)],
+  ['escuta', 'Ajusta a escuta', (said) => hearingRequest(said)],
+  ['ditado', 'Escreve enquanto você fala', (said) => draftRequest(said) ?? notesRequest(said)],
+  ['notas', 'Escreve no Bloco de Notas', (said) => notepadRequest(said)],
+  ['tv', 'Controla a TV', (said) => tvRequest(said)],
+  ['abas', 'Cuida das abas do navegador', (said) => tabsRequest(said)],
+  ['jogo', 'Mexe nos menus do jogo', (said) => gameRequest(said)],
+  ['favorito', 'Abre um favorito do Chrome', (said, { project }) => favoriteRequest(said, { project })],
+  ['contagem', 'Conta os projetos da pasta', (said) => countRequest(said)],
+  ['projeto-novo', 'Cria um projeto e abre o agente', (said) => newProjectRequest(said)],
+  ['base', 'Sua base de contexto', (said) => contextRequest(said)],
+  ['ditado', 'Digita o que você falar', (said) => dictationRequest(said)],
+  ['rotina', 'Suas rotinas', (said) => routineRequest(said)],
+  ['notion', 'Tarefas no Notion', (said) => notionRequest(said)],
+  ['agenda', 'Google Agenda', (said) => calendarRequest(said)],
+  ['lembrete', 'Lembrete', (said) => reminderRequest(said)],
+  ['celular', 'Faz algo no celular', (said, { fromPhone }) => phoneRequest(said, { fromPhone })],
+  ['testes', 'Situação dos testes no GitHub', (said, { project, projects, topic }) => ciRequest(said, { project: project ?? findAnywhere(stripWakeWord(said), projects), failure: topic?.falha })],
+  ['disco', 'Mostra o que mais ocupa o disco', (said) => diskRequest(said)],
+  ['tela', 'Mexe na janela que está na frente', (said) => screenRequest(said)],
+  ['janelas', 'Organiza as janelas', (said) => windowsRequest(said)],
+  ['sistema', 'Informações e ajustes do computador', (said, { project }) => (project ? null : systemRequest(said))],
+  ['arquivo', 'Procura um arquivo', (said, { project }) => (project ? null : fileRequest(said))],
+];
+
 /** @returns {{ tipo: string, pedido: object, descricao: string }|null} */
 export function localRequest(said, { project, projects = [], fromPhone = false } = {}) {
-  const make = (tipo, pedido, descricao) => (pedido ? { tipo, pedido, descricao } : null);
-  const topic = mailTopic();
-  const gpt = chatGptRequest(said);
-  if (gpt) return make('chatgpt', gpt, 'Exclui conversas do ChatGPT');
-  return (clearsChat(said) ? make('limpar', { acao: 'limpar' }, 'Limpa a conversa') : null)
-    ?? make('saindo', findRoutine('saindo de casa') ? null : leavingRequest(said), 'Desliga a TV e cuida do computador')
-    ?? make('jogar', playRequest(said), 'Prepara tudo para jogar')
-    ?? make('escuta', hearingRequest(said), 'Ajusta a escuta')
-    ?? make('ditado', notesRequest(said), 'Escreve enquanto você fala')
-    ?? make('notas', notepadRequest(said), 'Escreve no Bloco de Notas')
-    ?? make('tv', tvRequest(said), 'Controla a TV')
-    ?? make('abas', tabsRequest(said), 'Cuida das abas do navegador')
-    ?? make('jogo', gameRequest(said), 'Mexe nos menus do jogo')
-    ?? make('favorito', favoriteRequest(said, { project }), 'Abre um favorito do Chrome')
-    ?? make('contagem', countRequest(said), 'Conta os projetos da pasta')
-    ?? make('projeto-novo', newProjectRequest(said), 'Cria um projeto e abre o agente')
-    ?? make('base', contextRequest(said), 'Sua base de contexto')
-    ?? make('ditado', dictationRequest(said), 'Digita o que você falar')
-    ?? make('rotina', routineRequest(said), 'Suas rotinas')
-    ?? make('notion', notionRequest(said), 'Tarefas no Notion')
-    ?? make('agenda', calendarRequest(said), 'Google Agenda')
-    ?? make('lembrete', reminderRequest(said), 'Lembrete')
-    ?? make('celular', phoneRequest(said, { fromPhone }), 'Faz algo no celular')
-    ?? make('testes', ciRequest(said, { project: project ?? findAnywhere(stripWakeWord(said), projects), failure: topic?.falha }), 'Situação dos testes no GitHub')
-    ?? make('disco', diskRequest(said), 'Mostra o que mais ocupa o disco')
-    ?? make('tela', screenRequest(said), 'Mexe na janela que está na frente')
-    ?? make('janelas', windowsRequest(said), 'Organiza as janelas')
-    ?? (project ? null : make('sistema', systemRequest(said), 'Informações e ajustes do computador'))
-    ?? (project ? null : make('arquivo', fileRequest(said), 'Procura um arquivo'));
+  const about = { project, projects, fromPhone, topic: mailTopic() };
+  for (const [tipo, descricao, read] of RULES) {
+    const pedido = read(said, about);
+    if (pedido) return { tipo, pedido, descricao };
+  }
+  return null;
+}
+
+/**
+ * Todas as regras que entenderiam a frase, na ordem em que valem. Só pergunta: não
+ * faz nada nem mexe no que se lembra. Com uma escolha em aberto na agenda ou no
+ * Notion não pergunta, porque ler a frase gastaria a escolha.
+ * @returns {string[]}
+ */
+export function rulesFor(said, { project, projects = [], fromPhone = false } = {}) {
+  if (calendarWaits() || notionWaits()) return [];
+  return untouched(() => {
+    const about = { project, projects, fromPhone, topic: mailTopic() };
+    const m = matchIntent(said);
+    return [...new Set([
+      ...(closesPanel(said) || (!project && opensPanel(said)) ? ['painel'] : []),
+      ...RULES.filter(([, , read]) => read(said, about)).map(([tipo]) => tipo),
+      ...(webRequest(said) ? ['site'] : []),
+      ...(pcRequest(said) ? ['computador'] : []),
+      ...(mailRequest(said, { project, recent: Boolean(about.topic) }) ? ['email'] : []),
+      ...(m.intent && m.matchedBy === 'phrase' && !/^(painel|painel-close|web-search)$/.test(m.intent) ? [`comando:${m.intent}`] : []),
+    ])];
+  });
 }
 
 const INFO = new Set(['info', 'listar', 'ler']);
@@ -165,8 +196,8 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     if (pergunta) return ask(pergunta, novo);
     await speak(fala);
   } else if (tipo === 'ditado') {
-    const { fala } = await runDictation(pedido, { fromKeyboard, ...deps.ditado });
-    if (fala) await speak(fala);
+    const { fala } = await runDictation(pedido, { fromKeyboard, ...(onOutput ? { mostrar: (linhas) => onOutput('Rascunho', linhas) } : {}), ...deps.ditado });
+    if (fala) await speak(fala, { maxChars: 6000 });
     return { action: 'done', ...(fala ? {} : { silent: true }) };
   } else if (tipo === 'disco') {
     await speak('Vou medir as pastas. Leva alguns segundos.', { bargeIn: false });

@@ -19,7 +19,7 @@ async function until(check, ms = 3000) {
 const aborted = () => Object.assign(new Error('cancelado'), { code: 'aborted' });
 
 /** Sessão completa com microfone, reconhecedor, Whisper e TTS falsos. */
-function setup({ phrases = [], handle, speak, capture, transcribe, config = {} } = {}) {
+function setup({ phrases = [], handle, speak, capture, transcribe, config = {}, deps = {} } = {}) {
   const mic = Object.assign(new EventEmitter(), { start: jest.fn(), stop: jest.fn() });
   const recognizer = Object.assign(new EventEmitter(), {
     start: jest.fn(), stop: jest.fn(), write: jest.fn(), setMode: jest.fn(),
@@ -51,6 +51,7 @@ function setup({ phrases = [], handle, speak, capture, transcribe, config = {} }
     },
     pollMs: 5,
     tailMs: 0,
+    ...deps,
   });
   return { session, mic, recognizer, spoken, statuses, pause, send: (c) => { control = c; } };
 }
@@ -310,4 +311,38 @@ test('consulta no meio de uma pergunta: responde e pergunta de novo; o sim ainda
   await until(() => accepted.length === 1);
   expect(accepted[0]).toBe(pending);
   expect(ctx.spoken.filter((t) => t === 'Abro o agente?')).toHaveLength(2);
+});
+
+describe('ditado na escuta', () => {
+  const dictate = (extra = {}) => {
+    const waits = [];
+    let left = 90000;
+    let turn = 0;
+    const ctx = setup({
+      config: { sessionTimeoutMs: 30000 },
+      capture: async (_m, _r, o) => { waits.push(o); turn++; if (turn <= 5) return { hadVoice: true, path: 'inexistente.wav', rest: turn === 1 ? [Buffer.from('ab')] : [] }; left = 0; return { hadVoice: false, path: null }; },
+      transcribe: async () => (turn === 5 ? 'texto' : ''),
+      handle: async () => ({ action: 'done', silent: true }),
+      deps: { dictating: () => left > 0, dictationLeft: () => left, ...extra },
+    });
+    return { ctx, waits };
+  };
+
+  test('espera o prazo do ditado, e não os 20 s da pergunta; ruído não encerra e o áudio que sobrou não se perde', async () => {
+    const { ctx, waits } = dictate();
+    start(ctx);
+    await wake(ctx);
+    await until(() => ctx.spoken.includes('tchau'));
+    expect(waits).toHaveLength(6); // quatro transcrições vazias seguidas não encerraram
+    expect(waits.every((o) => o.startTimeoutMs === 90000)).toBe(true);
+    expect(waits[1].preRoll).toEqual(Buffer.from('ab'));
+  });
+
+  test('acabou com texto por escrever: diz onde ele ficou em vez de só se despedir', async () => {
+    const { ctx } = dictate({ unwritten: () => 'Guardei o rascunho.' });
+    start(ctx);
+    await wake(ctx);
+    await until(() => ctx.spoken.includes('Guardei o rascunho.'));
+    expect(ctx.spoken).not.toContain('tchau');
+  });
 });

@@ -13,6 +13,12 @@ const SECRET = /\b(senhas?|passwords?|tokens?|chaves?|secret|segredo|credencia\w
 /** Código comprido, com letras e números, ou muitos algarismos seguidos: pode ser chave, documento ou telefone. */
 const CODE = /(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{16,}|(?:\d[ .-]?){8,}/;
 
+/** O valor de um segredo está no texto, e não só o assunto: "a senha é…", "token: …", um número comprido. "Trocar a senha amanhã" pode ir. */
+export function looksSecret(value) {
+  const text = String(value ?? '');
+  return CODE.test(text) || sanitizeText(text).removed > 0 || new RegExp(`${SECRET.source}[^.!?]{0,40}(?:\\d|[:=]|\\b(?:eh?|sao|sera)\\b)`).test(text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+}
+
 /** @returns {string|undefined} o valor, ou nada se parecer segredo */
 function safe(value) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);

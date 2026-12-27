@@ -366,6 +366,7 @@ Criado automaticamente por `jarvis voz --setup` e `jarvis voz --config`. Edite m
 | `whisperThreads` | Threads de CPU para o whisper | `4` |
 | `commandMaxMs` | Tempo máximo de gravação de um comando | `12000` |
 | `commandSilenceMs` | Silêncio (em ms) para encerrar a gravação | `1100` |
+| `dictationIdleMs` | Silêncio (em ms) para encerrar o modo ditado | `90000` |
 | `sessionTimeoutMs` | Duração da sessão após wake word (em ms) | `30000` |
 | `voiceOutputMode` | `same-terminal`, `new-tab`, `new-window` ou `session-window` | `session-window` |
 | `greetOnWake` | Fala saudação/despedida na ativação/encerramento | `true` |
@@ -802,6 +803,9 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 8 passos |
 | "Modo ditado" … "fim do ditado" | Escreve o que você fala onde o cursor estiver |
 | "Digita: bom dia, tudo bem?" | Escreve só essa frase |
+| "Modo rascunho" … "pode colar" | Guarda o que você fala e só escreve quando você pedir. Entende "pensando bem, tira essa parte", "apaga a última frase", "troca quinta por sexta", "deixa mais formal" e "desfaz" |
+| "Lê o rascunho", "mostra o rascunho" | Lê em voz alta ou põe no painel |
+| "Cola o rascunho", "continua o rascunho" | Usa o último rascunho, até meia hora depois |
 | "Modo anotar" … "pode parar" | Você vai falando e ele vai escrevendo no Bloco de Notas. A IA separa a anotação do pensamento em voz alta; "tira isso" corrige |
 | "Coloca a calculadora em cima na direita", "mais pra esquerda" | Move a janela sem mudar o tamanho |
 | "Chrome na esquerda, VS Code na direita" | Divide a tela entre programas abertos |
@@ -810,7 +814,7 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 
 Para ligar a agenda, no computador: Google Agenda → Configurações → sua agenda → **Endereço secreto no formato iCal** → copiar. Depois diga "liga a minha agenda". Quem tem esse endereço lê a agenda: ele fica só em `~/.jarvis-dev/agenda.json`. Os compromissos não vão para a IA.
 
-O ditado não aperta Enter, não vai para a IA e para sozinho após 90 segundos em silêncio. Passo de rotina que pede confirmação continua pedindo.
+O ditado não aperta Enter, não vai para a IA e para sozinho após 90 segundos em silêncio (`dictationIdleMs` em `voice.json`, de 10000 a 600000). Ele só escreve na janela em que começou: com outra na frente, guarda e escreve quando você voltar. No modo rascunho, a IA lê o que você fala e o texto do rascunho, menos o que parece senha ou documento. Ele fica só na memória e, ao colar, volta para a janela em que começou; para outra, clique nela e diga "cola aqui". Passo de rotina que pede confirmação continua pedindo.
 
 ### Base de contexto e projeto novo
 
@@ -853,7 +857,7 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 
 ### IA na voz
 
-Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para a IA, que escolhe um comando, pede uma ou mais ações de uma lista fechada, sugere uma pesquisa ou responde em voz alta. Para entender "e por quê?", vão junto até 3 trocas dos últimos 5 minutos: o que você falou e o que a IA respondeu, nunca o resultado de um comando. Para entender "agora com React" ou "não, no celular", vão também o termo da última pesquisa, o programa, o aparelho e o nome do projeto, se não parecerem uma senha. O que você pediu por voz, no painel ou no celular vale nos três. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`). `"aiMemory": false` envia só a frase atual, sem nada disso.
+Quando nenhuma frase pronta serve, o texto da frase (nunca o áudio, e-mails ou resultados) vai para a IA, que escolhe um comando, pede uma ou mais ações de uma lista fechada, sugere uma pesquisa ou responde em voz alta. Para entender "e por quê?", vão junto até 3 trocas dos últimos 5 minutos: o que você falou e o que a IA respondeu, nunca o resultado de um comando. Para entender "agora com React" ou "não, no celular", vão também o termo da última pesquisa, o programa, o aparelho e o nome do projeto, se não parecerem uma senha. O que você pediu por voz, no painel ou no celular vale nos três. Se a IA falhar e sobrar só um palpite, o Jarvis pergunta em vez de fazer. Consultas rodam direto; o que altera algo pergunta antes e só segue com um "sim" claro. Em `~/.jarvis-dev/voice.json`, `"aiFallback": false` desliga e `"aiModel"` troca o modelo (padrão: `gemini-flash-lite-latest`). `"aiMemory": false` envia só a frase atual, sem nada disso.
 
 Para não depender da cota do Gemini, configure um servidor próprio compatível com a API da OpenAI (proxy, LiteLLM, Ollama, LM Studio, NIM):
 

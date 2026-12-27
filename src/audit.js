@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataPath } from './config/paths.js';
 import { listFailures } from './voice/failures.js';
+import { listCollisions } from './voice/collisions.js';
 import { continuesTalk } from './voice/followup.js';
 import { knownVulnerabilities, listPackages, SEVERITY_PT } from './audit/dependencies.js';
 import { checkDjango, checkRepository } from './audit/repository.js';
@@ -155,10 +156,15 @@ export async function checkHealth({ parts } = {}) {
 }
 
 /** @param {{ cwd: string, quick?: boolean }} opts @returns {Promise<{ grupos: { titulo: string, itens: object[] }[], resumo: string }>} */
-export async function runAudit({ cwd, quick = false, checks = { checkHealth, checkPhrases, checkTests, checkDependencies, checkSecrets, checkProject } }) {
+/** Só informa: disputar é comum, e quase sempre vence a regra certa. */
+export const checkCollisions = async ({ list = listCollisions() } = {}) => [list.length
+  ? item('ok', `${list.length} ${list.length === 1 ? 'disputa' : 'disputas'} entre regras, para conferir`, list.slice(0, 12).map((c) => `${c.venceu} venceu ${c.tambem.join(', ')} (${c.vezes}x)${c.frase ? `: “${c.frase}”` : ''}`).join('\n'))
+  : item('ok', 'Nenhuma frase disputada por duas regras')];
+
+export async function runAudit({ cwd, quick = false, checks = { checkHealth, checkPhrases, checkCollisions, checkTests, checkDependencies, checkSecrets, checkProject } }) {
   const own = path.resolve(cwd) === JARVIS;
   const plan = [
-    ...(own ? [['Saúde do Jarvis', checks.checkHealth], ['Pedidos que falharam', checks.checkPhrases]] : []),
+    ...(own ? [['Saúde do Jarvis', checks.checkHealth], ['Pedidos que falharam', checks.checkPhrases], ...(checks.checkCollisions ? [['Regras em disputa', checks.checkCollisions]] : [])] : []),
     ...(quick ? [] : [['Testes', checks.checkTests]]),
     ['Segurança', async (o) => (await Promise.all([checks.checkDependencies(o), checks.checkSecrets(o)])).flat()],
     ...(checks.checkProject ? [['Projeto', checks.checkProject]] : []),

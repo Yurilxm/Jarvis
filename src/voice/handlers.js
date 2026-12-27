@@ -25,14 +25,16 @@ import { pcAction } from "./pc.js";
 import { notesRequest } from "../pc/notes.js";
 import { leavingRequest } from "../pc/leaving.js";
 import { dictating, dictationRequest } from "../pc/dictation.js";
+import { draftRequest } from "../pc/draft.js";
 import { calendarCorrection } from '../pc/calendar.js';
 import { looksLikeOrder, noteFailure, watchPhrase } from './failures.js';
 import { chatCorrection, chatRequest } from "../pc/chat.js";
 import { routineEnd, routineRequest, routineSteps, routineTitle } from "./routines.js";
-import { isKnown, localAction, localRequest, closesPanel, notePanel, opensPanel, wantsInFront, splitSteps } from "./local.js";
+import { isKnown, localAction, localRequest, rulesFor, closesPanel, notePanel, opensPanel, wantsInFront, splitSteps } from "./local.js";
 import { settle } from "./self-correct.js";
 import { drop, put, recall } from "./context.js";
 import { toolMatch } from "./tools.js";
+import { noteCollision } from "./collisions.js";
 import { contextHints } from "./context-hints.js";
 import { openWeb, rememberWeb, webAction, webRequest } from "../pc/web.js";
 import { saveRequest } from "../workspace/agent-request.js";
@@ -167,7 +169,7 @@ function inProject(match, project) {
 
 function confirmQuestion(match) {
   const what = (match.description || match.argv.join(" ")).replace(/\s*\(.*\)\s*$/, "") + (match.arg ? `, ${match.arg}` : "") + (match.project ? `, no projeto ${match.project.name}` : "");
-  return `Entendi: ${what}. Posso fazer?`;
+  return match.palpite ? `Não tenho certeza. Seria: ${what}?` : `Entendi: ${what}. Posso fazer?`;
 }
 
 /**
@@ -691,7 +693,7 @@ async function route(text, opts) {
     const pedido = dictationRequest(text)?.acao === "parar" ? { acao: "parar" } : { acao: "digitar", texto: text, continuo: true };
     return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido, descricao: "Ditado" }, description: "Ditado" }, opts);
   }
-  const noting = opts.fromAI ? null : notesRequest(text);
+  const noting = opts.fromAI ? null : draftRequest(text) ?? notesRequest(text);
   if (noting) return executeIntent({ intent: "local", argv: ["__local__", "ditado"], local: { tipo: "ditado", pedido: noting, descricao: "Escreve enquanto você fala" }, description: "Escreve enquanto você fala" }, opts);
   // Mensagem para alguém: o texto pode ter qualquer palavra, então vem antes dos comandos. A IA não envia nada: no máximo propõe, e a pessoa confirma
   const chat = opts.fromAI && !saidMessage(text, opts.dito) ? null : chatRequest(text);
@@ -778,6 +780,13 @@ async function route(text, opts) {
     return { action: "done", intent: "project-unknown" };
   }
 
+  // Duas regras para a mesma frase: a ordem decide, e a disputa fica anotada para a auditoria
+  if (!opts.fromAI && !explained && !extension && !phone && !mention.unknown && match.intent && match.matchedBy !== "keyword") {
+    const winner = local?.tipo ?? (site ? "site" : pc ? "computador" : mail ? "email" : panel ? "painel" : `comando:${match.intent}`);
+    const dispute = noteCollision(said, [winner, ...rulesFor(said, { project, projects: opts.projects ?? workspaceProjects(), fromPhone: opts.fromPhone })]);
+    if (dispute) dim(`[voz] Regras em disputa: ${dispute.venceu} venceu ${dispute.tambem.join(", ")}`);
+  }
+
   // Em frase comprida, uma palavra-chave não diz nada: "tenho dois arquivos" não é Jira
   if ((match.matchedBy === "keyword" && tokenize(text).length > LONG) || offJira(match, text)) match = { intent: null };
   // "Como eu crio um projeto?" quer explicação; e uma frase pronta perdida no meio de outra é só palpite
@@ -823,9 +832,16 @@ async function route(text, opts) {
       await speak(NO_ACTION);
       return { action: "done", intent: "ai-answer" };
     }
+    const guess = match.intent ? match : null;
     if (reply?.match && !farFetched(reply.match, said)) match = reply.match;
     else if (reply?.match) match = { intent: null };
     else if (project && !match.intent) match = matchIntent("detalhes do projeto");
+    // Sobrou só a palavra-chave: a IA falhou ou não viu pedido nenhum. Palpite não roda sozinho
+    if (guess && match === guess) {
+      const forMe = opts.fromPhone || opts.fromKeyboard || looksLikeOrder(text) || /\?\s*$/.test(text) || (reply?.error && tokenize(text).length <= 6);
+      match = forMe ? { ...guess, palpite: true } : { intent: null };
+      if (forMe) noteFailure(text, "só um palpite");
+    }
     if (reply?.error) {
       dim("[voz] IA indisponível: " + reply.error);
       if (!match.intent) {
@@ -835,6 +851,8 @@ async function route(text, opts) {
     }
   }
 
+  // Sem a IA (desligada, ou uma palavra só), o palpite que só mostra continua valendo; o que altera algo pergunta
+  if (match.matchedBy === "keyword" && needsConfirmation({ ...match, matchedBy: "ai" })) match = { ...match, palpite: true };
   if (match.intent && target && !match.request) match = inProject(match, target);
 
   if (!match.intent) {
@@ -876,7 +894,7 @@ async function perform(match, opts) {
   } else if (!opts.execute) {
     dim("  (modo simulacao - use --run para executar o comando de verdade)");
     return { action: "none", intent: match.intent };
-  } else if (needsConfirmation(opts.fromAI ? { ...match, matchedBy: "ai" } : match)) {
+  } else if (match.palpite || needsConfirmation(opts.fromAI ? { ...match, matchedBy: "ai" } : match)) {
     const question = confirmQuestion(match);
     const hasTerminal = opts.hasTerminal ?? Boolean(process.stdin.isTTY);
     if (!hasTerminal) return { action: "confirm", intent: match.intent, match, question };

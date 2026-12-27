@@ -102,6 +102,8 @@ export const ROTAS = [
   ['ditado:comecar', 'digita o que eu falar', 'modo ditado'],
   ['ditado:digitar', 'digita: bom dia, tudo bem?'],
   ['janelas:organizar', 'Agora você consegue arrastar essa janela que você abriu do bloco de notas para o meio da minha tela?', 'coloca a calculadora em cima na direita', 'coloca o PowerShell embaixo na esquerda e a calculadora no meio'],
+  ['ditado:rascunho', 'modo rascunho', 'começa um rascunho', 'cola o rascunho', 'lê o rascunho', 'continua o rascunho'],
+  ['ia', 'o que é um rascunho?', 'escreve um rascunho de discurso sobre amizade'],
   ['ditado:anotar', 'modo anotar', 'Eu vou falando e você vai escrevendo lá no bloco de notas'],
   ['saindo:saindo', 'tô saindo de casa', 'Jarvis, estou saindo de casa', 'vou sair de casa rapidinho'],
   ['ia', 'a reunião foi no meio da tarde'],

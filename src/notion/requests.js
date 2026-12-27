@@ -17,6 +17,7 @@ const RECENT_MS = 10 * 60 * 1000;
 const WAIT_MS = 60 * 1000;
 
 let waiting = null;
+export const notionWaits = () => Boolean(waiting);
 export const forgetNotion = () => { drop('tarefa'); waiting = null; };
 
 const tidy = (s) => {

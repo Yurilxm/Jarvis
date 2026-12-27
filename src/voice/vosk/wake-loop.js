@@ -1,4 +1,4 @@
-import { dictating, stopDictation, takingNotes } from "../../pc/dictation.js";
+import { dictating, dictationLeft, stopDictation, takingNotes, unwritten } from "../../pc/dictation.js";
 import { micBusy } from "../mic-use.js";
 import path from "node:path";
 import process from "node:process";
@@ -201,6 +201,8 @@ export async function runVoskWakeLoop(opts = {}) {
     micBusy,
     dictating,
     takingNotes,
+    dictationLeft,
+    unwritten,
     onEnd: stopDictation, // conversa nova não começa digitando
     onWake: () => openTogetherInBackground({ cfg: readVoiceConfig() }),
     speak: speakTextControllable,
