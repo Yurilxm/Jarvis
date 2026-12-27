@@ -134,7 +134,7 @@ O aplicativo abre direto no controle da TV. Na primeira vez:
 1. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em **Procurar a TV**.
 2. Na televisão, marque **Sempre permitir** e confirme com o controle.
 
-Depois é só abrir: dá para ver a tela, usar os botões, escrever ou tocar em **Falar**. O reconhecimento de voz é o do Android. Para ir direto à TV com o computador ligado, segure o ícone do Jarvis e escolha **TV**. A TV Box atende um aparelho por vez: se o computador acabou de usá-la, espere um minuto. Ligar a TV Box desligada só funciona pelo controle dela.
+Depois é só abrir: dá para ver a tela, usar os botões, escrever ou tocar em **Falar**. O reconhecimento de voz é o do Android. Para ir direto à TV com o computador ligado, toque em **TV** no alto do painel, ou segure o ícone do Jarvis e escolha **TV**. A TV Box atende um aparelho por vez: o aplicativo pede a vez e o computador a solta na hora; se ele estiver no meio de um pedido, o celular entra assim que acabar. Ao sair da tela da TV, ela volta para o computador em alguns segundos. Vale da versão 1.10.5 em diante, com o painel atualizado. Ligar a TV Box desligada só funciona pelo controle dela.
 
 ## Configurações do celular
 
