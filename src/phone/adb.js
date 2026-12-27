@@ -40,6 +40,43 @@ export function usingTv(ip, { run = runAdb } = {}) {
   };
   later(TV_IDLE_MS);
 }
+
+/**
+ * A vez de cada um. O celular fala direto com a TV; quando abre a tela dela, pede
+ * a vez, e o computador solta na hora. Um pedido em andamento termina antes.
+ * Fica em arquivos porque o painel, a voz e o terminal são processos separados.
+ */
+export const LENT_MS = 90000; // o celular renova a cada 45 s; se sumir, a TV volta sozinha
+const WORK_MS = 2 * 60000; // pedido que caiu no meio não segura a TV para sempre
+const ageOf = (name) => { try { return Date.now() - fs.statSync(dataPath(name)).mtimeMs; } catch { return Infinity; } };
+const touch = (name) => { try { fs.mkdirSync(path.dirname(dataPath(name)), { recursive: true }); fs.writeFileSync(dataPath(name), ''); } catch { /* só perde a vez */ } };
+const clear = (name) => { try { fs.rmSync(dataPath(name), { force: true }); } catch { /* vence sozinho */ } };
+export const phoneHasTv = () => ageOf('tv-com-celular') < LENT_MS;
+
+let working = 0;
+/** Um pedido da pessoa na TV: o celular espera ele acabar. */
+export async function tvWork(run) {
+  working += 1;
+  touch('tv-trabalhando');
+  try { return await run(); } finally { working -= 1; if (!working) clear('tv-trabalhando'); }
+}
+const boxesOf = (tvs) => tvs().filter((t) => t.tipo === 'adb').map((t) => `${t.ip}:5555`);
+/** @returns {Promise<{ estado: 'livre'|'trabalhando' }>} */
+export async function lendTv({ run = runAdb, tvs = listTvs } = {}) {
+  if (ageOf('tv-trabalhando') < WORK_MS) return { estado: 'trabalhando' };
+  touch('tv-com-celular'); // antes de soltar: ninguém aqui a pega de volta no meio
+  for (const box of boxesOf(tvs)) await run(['disconnect', box]).catch(() => {}); // já estava solta
+  return { estado: 'livre' };
+}
+export const returnTv = () => { clear('tv-com-celular'); return { estado: 'livre' }; };
+/** O processo que ligou à TV pode ter fechado antes de soltá-la, e o adb a segura para sempre: quem fica aberto confere. @returns {Promise<number>} quantas soltou */
+export async function dropIdleTv({ run = runAdb, tvs = listTvs } = {}) {
+  const boxes = boxesOf(tvs);
+  if (!boxes.length || Date.now() - lastUse() < TV_IDLE_MS + 5000 || ageOf('tv-trabalhando') < WORK_MS) return 0;
+  const held = parseDevices(await run(['devices'])).filter((d) => boxes.includes(d.serial));
+  for (const { serial } of held) await run(['disconnect', serial]).catch(() => {});
+  return held.length;
+}
 const tvOf = (args) => (args[0] === '-s' || args[0] === 'connect' ? args[1].match(/^(\d+\.\d+\.\d+\.\d+):5555$/)?.[1] : null);
 
 export const runAdb = (args, timeout = 15000) => new Promise((resolve, reject) => {

@@ -3,6 +3,8 @@ import { pedir } from '../../ponte.js';
 
 export const findAdb = () => 'adb';
 export const usingTv = () => {};
+export const phoneHasTv = () => false; // é ele mesmo
+export const tvWork = (fazer) => fazer();
 let ultimo = 'sem-resposta';
 export async function runAdb(args, ms = 15000) {
   if (args[0] === 'connect') { ultimo = await pedir('ligar', args[1].split(':')[0]); return ''; }

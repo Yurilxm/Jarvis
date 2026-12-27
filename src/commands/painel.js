@@ -41,7 +41,7 @@ import { dueToken } from '../notion/client.js';
 import { sendDue } from '../pc/scheduled-messages.js';
 import { dueReminders } from '../pc/reminders.js';
 import { speakTextControllable } from '../voice/sound.js';
-import { linkCable } from '../phone/adb.js';
+import { dropIdleTv, lendTv, linkCable, returnTv } from '../phone/adb.js';
 import { routineCards } from '../voice/routines.js';
 import { VoiceLink } from '../painel/voice.js';
 import { openUrl } from '../voice/open-url.js';
@@ -207,6 +207,7 @@ export async function runPainel(args) {
     appFile: () => { try { return fs.readFileSync(APK); } catch { return null; } },
     tap: pointer,
     tv: createTvScreen(),
+    tvTurn: { lend: () => lendTv(), back: returnTv },
     cards: { ...cards, sistemas: async (force) => ({ ...(await cards.sistemas(force)), desatualizado: codeStamp() !== stamp }) },
     projectDetails: async (nome) => {
       const project = listWorkspace().find((p) => p.name === nome);
@@ -247,6 +248,8 @@ export async function runPainel(args) {
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
   cable();
   const cableTimer = setInterval(cable, CABLE_MS);
+  // Ninguém mexe na TV há um minuto: solta, para o celular entrar direto
+  const tvTimer = setInterval(() => dropIdleTv().catch(() => {}), 30 * 1000);
   voice.on('status', ({ voz }) => { if (voz === 'escutando' || voz === 'transcrevendo') hush(); });
   hub.on('cartao', () => inbox.soon());
   hub.on('mensagem', (m) => { if (m.de === 'voce') hush(); });
@@ -296,6 +299,7 @@ export async function runPainel(args) {
   clearInterval(routine);
   clearInterval(keepTimer);
   clearInterval(cableTimer);
+  clearInterval(tvTimer);
   clearInterval(reminders);
   clearInterval(agenda);
   clearInterval(messages);

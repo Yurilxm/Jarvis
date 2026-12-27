@@ -344,6 +344,9 @@
     $('encerrar').hidden = true;
     $('esconder').hidden = true;
     $('tela').textContent = 'Ver a tela';
+    // O controle da TV do próprio aplicativo, que fala direto com ela
+    $('tv-direto').hidden = !window.JarvisApp?.abrirTv;
+    $('tv-direto').onclick = () => window.JarvisApp.abrirTv();
     $('falar').hidden = false;
     if (window.JarvisApp?.abriuParaFalar?.()) $('falar').click();
   }

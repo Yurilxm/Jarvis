@@ -1,4 +1,4 @@
-import { runAdb } from '../phone/adb.js';
+import { phoneHasTv, runAdb } from '../phone/adb.js';
 import { remoteFor } from './remote.js';
 import { isHomeIp } from './store.js';
 
@@ -19,6 +19,7 @@ const roku = async (ip, route, get = fetch) => { if (!(await get(`http://${ip}:8
 /** Liga este computador à TV. Na primeira vez, ela pergunta se pode. @returns {Promise<'pronta'|'permitir'|'sem-resposta'>} */
 export async function connectAdb(ip, { run = runAdb } = {}) {
   if (!isHomeIp(ip)) throw new Error('Endereço inválido.');
+  if (phoneHasTv()) return 'com-celular'; // ela atende um por vez, e agora é a vez dele
   await run(['connect', `${ip}:5555`], 8000).catch(() => '');
   const line = String(await run(['devices']).catch(() => '')).split(/\r?\n/).find((l) => l.startsWith(`${ip}:5555`)) ?? '';
   return /\tdevice\b/.test(line) ? 'pronta' : /unauthorized/.test(line) ? 'permitir' : 'sem-resposta';

@@ -61,6 +61,36 @@ class Conexao(private val contexto: Context) {
     fun chave(origem: String): String? =
         CookieManager.getInstance().getCookie(origem)?.split(";")?.map { it.trim() }?.firstOrNull { it.startsWith("jarvis_celular=") }
 
+    /**
+     * A TV atende um por vez: pede ao computador que a solte, ou avisa que já pode pegá-la de volta.
+     * @return "livre", "trabalhando" (ele está terminando um pedido) ou null se nenhum computador respondeu
+     */
+    fun vezNaTv(devolver: Boolean): String? {
+        for (origem in listOfNotNull(Endereco.CABO, rede)) {
+            val chave = chave(origem) ?: continue
+            try {
+                val pedido = URL("$origem/api/tv-vez").openConnection() as HttpURLConnection
+                pedido.requestMethod = "POST"
+                pedido.doOutput = true
+                pedido.connectTimeout = 2500
+                pedido.readTimeout = 6000
+                pedido.instanceFollowRedirects = false
+                pedido.setRequestProperty("Cookie", chave)
+                pedido.setRequestProperty("Origin", origem)
+                pedido.setRequestProperty("Content-Type", "application/json")
+                try {
+                    pedido.outputStream.use { it.write("{\"devolver\":$devolver}".toByteArray()) }
+                    if (pedido.responseCode == 200) return org.json.JSONObject(pedido.inputStream.bufferedReader().use { it.readText() }).optString("estado")
+                } finally {
+                    pedido.disconnect()
+                }
+            } catch (e: Exception) {
+                // este caminho não respondeu: tenta o outro
+            }
+        }
+        return null
+    }
+
     /** O Tailscale aparece no Android como uma VPN. */
     fun tailscaleLigado(): Boolean {
         val redes = contexto.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

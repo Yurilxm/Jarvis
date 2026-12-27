@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { findAdb, runAdb } from '../phone/adb.js';
+import { findAdb, phoneHasTv, runAdb, tvWork } from '../phone/adb.js';
 import { connectAdb, KEYS } from './control.js';
 import { reachTv } from './reach.js';
 import { isHomeIp, listTvs } from './store.js';
@@ -14,6 +14,7 @@ import { onVideo, runWatch, skip } from './watch.js';
  */
 export const NO_TV = 'A TV ainda não está ligada ao Jarvis. Na TV Box, ligue a Depuração USB nas Opções do desenvolvedor. Depois diga: procura a TV na rede.';
 const ASKING = 'A TV está perguntando se este computador pode controlá-la. Na tela dela, marque Sempre permitir e confirme.';
+const WITH_PHONE = 'A TV está com o celular agora. Ela volta para cá alguns segundos depois de você sair da tela da TV no aplicativo.';
 const GONE = 'A TV não respondeu. Veja se ela está ligada e na mesma rede.';
 
 const shoot = (serial) => new Promise((resolve, reject) => {
@@ -59,11 +60,11 @@ export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = sho
     let tv = box();
     if (!tv) throw new Error(NO_TV);
     // Parado, o computador solta a TV para o celular: liga de novo antes de usar
-    if (ready !== tv.ip || Date.now() - used > 45000) {
+    if (ready !== tv.ip || Date.now() - used > 45000 || phoneHasTv()) {
       const found = await reach(tv);
       const state = found.estado;
       tv = found.tv;
-      if (state !== 'pronta') throw new Error(state === 'permitir' ? ASKING : GONE);
+      if (state !== 'pronta') throw new Error(state === 'permitir' ? ASKING : state === 'com-celular' ? WITH_PHONE : GONE);
       ready = tv.ip;
       size = null;
     }
@@ -116,7 +117,7 @@ export function createTvScreen({ tvs = listTvs, connect = connectAdb, shot = sho
   async function touch(p) {
     const id = await serial();
     const tela = open(id.split(':')[0], { run });
-    if (p?.episodio !== undefined) return p.episodio === 1 || p.episodio === -1 ? runWatch({ acao: 'episodio', passo: p.episodio }, tela) : false;
+    if (p?.episodio !== undefined) return p.episodio === 1 || p.episodio === -1 ? tvWork(() => runWatch({ acao: 'episodio', passo: p.episodio }, tela)) : false;
     if (!size && p?.x !== undefined) await ver();
     const lines = tvInput(p, size);
     if (!lines) return false;

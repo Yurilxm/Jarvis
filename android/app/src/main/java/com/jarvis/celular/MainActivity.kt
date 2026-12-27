@@ -77,8 +77,9 @@ class MainActivity : Activity() {
             override fun calar() { voz?.stop() }
             override fun temComputador() = preferencias.contains("mac")
             override fun ligarComputador() = Acordar.enviar(preferencias.getString("mac", null) ?: "", preferencias.getString("difusao", null) ?: "")
-            override fun abrirPainel() { usandoTv = false; procurar() }
-            override fun opcoes() { usandoTv = false; preferirOpcoes = true; desconectado() }
+            override fun vezNaTv(devolver: Boolean) = ligacao.vezNaTv(devolver)
+            override fun abrirPainel() { usandoTv = false; telaTv.sair(); procurar() }
+            override fun opcoes() { usandoTv = false; telaTv.sair(); preferirOpcoes = true; desconectado() }
         })
         voz = TextToSpeech(this) { resultado ->
             val idioma = if (resultado == TextToSpeech.SUCCESS) voz?.setLanguage(Locale.forLanguageTag("pt-BR")) else null
@@ -109,10 +110,13 @@ class MainActivity : Activity() {
     /** Atalho "TV", ao segurar o ícone: vai direto à televisão, com o computador ligado ou não. */
     private fun abrirTv(pedido: Intent): Boolean {
         if (pedido.action != TV) return false
+        irParaTv()
+        return true
+    }
+    private fun irParaTv() {
         preferirOpcoes = false
         desconectado()
         procurar()
-        return true
     }
 
     override fun onNewIntent(novo: Intent) {
@@ -407,6 +411,10 @@ class MainActivity : Activity() {
         /** Baixa do próprio computador; quem confirma a instalação é a pessoa, na tela do Android. */
         @JavascriptInterface
         fun atualizar() = runOnUiThread { origem?.let { Atualizacao.buscar(this@MainActivity, it) } }
+
+        /** Botão "TV" do painel: o controle daqui, que fala direto com ela. */
+        @JavascriptInterface
+        fun abrirTv() = runOnUiThread { irParaTv() }
 
         /** A página está pronta: foi aberta para falar? */
         @JavascriptInterface

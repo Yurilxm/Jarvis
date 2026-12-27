@@ -1,6 +1,7 @@
 import { normalize, stripPoliteness, stripWakeWord } from '../voice/intentMatcher.js';
 import { APPS, connectAdb, sendTv } from './control.js';
 import { discover } from './discover.js';
+import { tvWork } from '../phone/adb.js';
 import { reachTv } from './reach.js';
 import { listTvs, removeTv, saveTv } from './store.js';
 import { device } from './ui.js';
@@ -19,6 +20,8 @@ const NICK = { prime: 'prime video', amazon: 'prime video', disney: 'disney plus
 const HOW = /\b(etapas?|passos?|passo a passo|instru\w+|tutorial|como (que )?(eu |a gente |se |faco|faz)|(o )?que (e que )?(eu )?(tenho que|preciso|devo|precisa)( fazer)?|(ensina|explica)\w*)\b/;
 const LINKING = /\b(conect\w*|conex\w+|configur\w+|control\w+|pare(ar|ia|amento)|acess\w+|vincul\w+|lig(ar|a|o) .*\b(voce|jarvis|em voce|contigo)|depuracao)\b/;
 const NOT_LINK = /\b(celular|cabo|hdmi|video ?game|fone|caixa de som|projetos?|e-?mails?|commit|agenda|notion|wi ?fi)\b/;
+
+export const WITH_PHONE = 'O celular está controlando a TV agora, e ela só atende um por vez. Saia da tela da TV no aplicativo, que em alguns segundos eu volto a mexer nela.';
 
 /** @returns {{ acao: 'como-conectar'|'tecla'|'abrir'|'procurar'|'situacao', tecla?: string, vezes?: number, app?: string }|null} */
 export function tvRequest(text, now = Date.now()) {
@@ -108,12 +111,12 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
     const found = await reach(tv, { force: true });
     const state = found.estado;
     tv = found.tv;
-    if (state !== 'pronta') return { fala: state === 'permitir' ? ALLOW : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
-    return { fala: await runWatch(r.pedido, open(tv.ip), { guess }) };
+    if (state !== 'pronta') return { fala: state === 'permitir' ? ALLOW : state === 'com-celular' ? WITH_PHONE : `${tv.nome} não respondeu. Veja se está ligada e no mesmo Wi-Fi.` };
+    return { fala: await tvWork(() => runWatch(r.pedido, open(tv.ip), { guess })) };
   }
   if (r.desconhecido) return { fala: `Na TV, sei abrir: ${Object.keys(APPS).map(name).join(', ')}.` };
   const what = r.acao === 'abrir' ? { app: r.app } : r.acao === 'volume' ? { valor: r.valor } : { tecla: r.tecla, vezes: r.vezes };
-  let estado = await send(tv, what);
+  let estado = await tvWork(() => send(tv, what));
   if (estado === 'sem-resposta' && tv.tipo === 'adb') {
     const found = await reach(tv, { force: true });
     if (found.tv.ip !== tv.ip) { tv = found.tv; estado = found.estado === 'pronta' ? await send(tv, what) : found.estado; }
@@ -125,6 +128,7 @@ export async function runTv(r, { tvs = listTvs, send = sendTv, find = discover, 
   if (estado === 'ok' && r.tecla === 'ligar' && tv.tipo === 'adb') return { fala: 'A TV Box está pronta. A televisão liga pelo controle dela.' };
   if (estado === 'ok') return { fala: r.acao === 'abrir' ? `Abri ${name(r.app)} na TV.` : SAID[r.tecla] };
   if (estado === 'permitir') return { fala: ALLOW };
+  if (estado === 'com-celular') return { fala: WITH_PHONE };
   if (estado === 'sem-app') return { fala: `Não achei ${name(r.app)} nessa TV.` };
   return { fala: `${tv.nome} não respondeu. ${r.tecla === 'ligar' ? 'Muitos aparelhos desligam a rede quando dormem: ligue pelo controle desta vez.' : 'Veja se está ligada e no mesmo Wi-Fi.'}` };
 }

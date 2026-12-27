@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
  */
 @SuppressLint("SetJavaScriptEnabled")
 class TelaTv(private val tela: Activity, private val pagina: WebView, private val pedidos: Pedidos) {
-    interface Pedidos { fun falar(texto: String); fun calar(); fun ligarComputador(): Boolean; fun abrirPainel(); fun opcoes(); fun temComputador(): Boolean }
+    interface Pedidos { fun falar(texto: String); fun calar(); fun ligarComputador(): Boolean; fun abrirPainel(); fun opcoes(); fun temComputador(): Boolean; fun vezNaTv(devolver: Boolean): String? }
 
     private val tv = TvPorRede(tela.applicationContext)
     private val fila = Executors.newCachedThreadPool()
@@ -46,11 +46,13 @@ class TelaTv(private val tela: Activity, private val pagina: WebView, private va
     }
 
     fun mostrar() { if (!carregada) { carregada = true; pagina.loadUrl("https://$CASA/index.html") } else avisar("window.voltou?.()") }
-    /** Fora da frente por um minuto, solta a TV: ela atende um de cada vez, e o computador pode precisar. */
-    private val soltar = Runnable { fila.execute { tv.desligar() } }
-    fun naFrente(sim: Boolean) { pagina.removeCallbacks(soltar); if (!sim && carregada) pagina.postDelayed(soltar, 60000) }
+    /** Fora da frente por alguns segundos, solta a TV e avisa o computador: ela atende um de cada vez. */
+    private val soltar = Runnable { fila.execute { tv.desligar(); pedidos.vezNaTv(true) } }
+    fun naFrente(sim: Boolean) { pagina.removeCallbacks(soltar); if (!sim && carregada) pagina.postDelayed(soltar, 15000) }
+    /** Foi para o painel ou para as opções: a TV fica livre já, senão a do painel não abriria. */
+    fun sair() { if (carregada) { avisar("window.saiu?.()"); pagina.removeCallbacks(soltar); soltar.run() } }
     fun computador(achado: Boolean) { temPc = achado; avisar("window.computador?.($achado)") }
-    fun fechar() { tv.desligar(); fila.shutdownNow(); pagina.destroy() }
+    fun fechar() { pagina.removeCallbacks(soltar); if (carregada) kotlin.concurrent.thread { tv.desligar(); pedidos.vezNaTv(true) }; fila.shutdownNow(); pagina.destroy() }
     private fun avisar(js: String) = tela.runOnUiThread { if (!tela.isDestroyed) pagina.evaluateJavascript(js, null) }
     private fun responder(id: Int, valor: String?) = avisar("window.resposta($id, ${if (valor == null) "null" else JSONObject.quote(valor)})")
 
@@ -60,6 +62,7 @@ class TelaTv(private val tela: Activity, private val pagina: WebView, private va
         @JavascriptInterface fun ligar(id: Int, ip: String) = fila.execute { responder(id, tv.ligar(ip)) }
         @JavascriptInterface fun comando(id: Int, ip: String, texto: String, ms: Int) = fila.execute { responder(id, tv.comando(ip, texto, ms.toLong().coerceIn(500, 60000))) }
         @JavascriptInterface fun carregou() = avisar("window.computador?.($temPc)")
+        @JavascriptInterface fun vez(id: Int) = fila.execute { responder(id, pedidos.vezNaTv(false)) }
         @JavascriptInterface fun procurar(id: Int) = fila.execute { responder(id, JSONArray(tv.procurar()).toString()) }
         @JavascriptInterface fun falar(texto: String) = pedidos.falar(texto)
         @JavascriptInterface fun calar() = pedidos.calar()

@@ -12,14 +12,29 @@ let ocupado = false;
 
 // ─── Achar a TV ───────
 
-const ESTADO = { ocupada: 'O computador está usando a TV agora, e ela só atende um por vez. Use o painel do computador ou espere um minuto.', permitir: 'A TV está perguntando se este celular pode controlá-la. Na tela dela, marque Sempre permitir e confirme.', 'sem-resposta': 'A TV não está respondendo. O roteador pode ter trocado o endereço dela. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em Procurar a TV.' };
+const ESTADO = { ocupada: 'Outro aparelho está com a TV, e ela só atende um por vez. Se for o computador, ele a solta sozinho em até um minuto. Continuo tentando.', esperando: 'O computador está terminando um pedido na TV. Já entro, não precisa fazer nada.', permitir: 'A TV está perguntando se este celular pode controlá-la. Na tela dela, marque Sempre permitir e confirme.', 'sem-resposta': 'A TV não está respondendo. O roteador pode ter trocado o endereço dela. Com a TV Box ligada e o celular no Wi-Fi de casa, toque em Procurar a TV.' };
 // Com cabo e Wi-Fi juntos, o cabo responde pelo endereço do Wi-Fi e o celular fala com a entrada errada
 const DUAS_REDES = 'Não achei a TV. Se a TV Box estiver com o cabo de rede e o Wi-Fi ligados ao mesmo tempo, deixe só um dos dois e procure de novo.';
+/** Liga à TV; se ela está com o computador, pede a vez e entra. */
+let vezEm = 0;
+const pedirVez = () => { vezEm = Date.now(); return pedir('vez'); };
+async function ligar(ip) {
+  let estado = await pedir('ligar', ip);
+  if (estado === 'pronta' && Date.now() - vezEm > 45000) pedirVez(); // já entrou: só avisa o computador
+  if (estado !== 'ocupada') return estado;
+  const pc = await pedirVez();
+  if (pc === 'trabalhando') return 'esperando';
+  for (let i = 0; i < 3 && pc === 'livre' && estado === 'ocupada'; i++) {
+    await new Promise((r) => setTimeout(r, 600));
+    estado = await pedir('ligar', ip);
+  }
+  return estado;
+}
 let procurou = false;
 let pronta = false;
 async function achar(procurar = false) {
   const [tv] = listTvs();
-  let estado = tv ? await pedir('ligar', tv.ip) : 'sem-resposta';
+  let estado = tv ? await ligar(tv.ip) : 'sem-resposta';
   // Só procura na rede quando a pessoa toca no botão: ela pode estar no Wi-Fi de outro lugar
   if (estado === 'sem-resposta' && procurar) {
     const guardar = (ip) => { localStorage.setItem('tv.json', '[]'); saveTv({ nome: 'TV Box', ip, tipo: 'adb' }); };
@@ -27,9 +42,9 @@ async function achar(procurar = false) {
     let ocupada = null;
     procurou = true;
     for (const ip of achadas) {
-      estado = await pedir('ligar', ip);
-      if (estado === 'ocupada') ocupada ??= ip;
-      if (estado === 'sem-resposta' || estado === 'ocupada') continue;
+      estado = await ligar(ip);
+      if (/^(ocupada|esperando)$/.test(estado)) ocupada ??= ip;
+      if (/^(sem-resposta|ocupada|esperando)$/.test(estado)) continue;
       guardar(ip);
       break;
     }
@@ -39,7 +54,7 @@ async function achar(procurar = false) {
   const antes = pronta;
   pronta = estado === 'pronta';
   if (pronta) procurou = false;
-  if (!pronta) dizer(estado === 'sem-resposta' && procurou ? DUAS_REDES : ESTADO[estado] ?? ESTADO['sem-resposta'], estado !== 'permitir');
+  if (!pronta) dizer(estado === 'sem-resposta' && procurou ? DUAS_REDES : ESTADO[estado] ?? ESTADO['sem-resposta'], !/^(permitir|esperando)$/.test(estado));
   else if (!antes) dizer('TV conectada. Fale, escreva ou use os botões.');
   $('tela').hidden = !pronta;
   $('procurar').hidden = estado !== 'sem-resposta';
@@ -68,9 +83,11 @@ async function foto(aparelho) {
   return { length: base64.length, png: base64, readUInt32BE: (i) => new DataView(bytes.buffer).getUint32(i) };
 }
 const tela = createTvScreen({ shot: foto });
+let fora = false; // a pessoa foi para o painel
 async function mostrar() {
-  if (document.visibilityState === 'visible') {
+  if (!fora && document.visibilityState === 'visible') {
     try {
+      if (pronta && Date.now() - vezEm > 45000) pedirVez(); // enquanto está aberta, a TV continua daqui
       if (procurando || (!pronta && !await achar())) { setTimeout(mostrar, 3000); return; }
       const nova = await tela.ver();
       $('tela').src = nova.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(nova.svg)}` : `data:image/png;base64,${nova.png}`;
@@ -147,6 +164,7 @@ window.computador = (achado) => {
   $('opcoes').hidden = achado;
   $('pc').textContent = achado ? 'O computador está ligado.' : 'O computador está desligado. A TV funciona daqui.';
 };
-window.voltou = () => {};
+window.voltou = () => { fora = false; };
+window.saiu = () => { fora = true; pronta = false; };
 mostrar();
 window.JarvisTv.carregou();

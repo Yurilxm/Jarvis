@@ -63,7 +63,18 @@ export function stripPoliteness(text) {
  * @returns {string}
  */
 export function normalize(text) {
-  return String(text || '')
+  const raw = String(text || '');
+  const known = seen.get(raw);
+  if (known !== undefined) return known;
+  const plain = simplify(raw);
+  if (raw.length <= 200) { if (seen.size >= 4000) seen.clear(); seen.set(raw, plain); }
+  return plain;
+}
+
+/** As mesmas frases do catálogo são comparadas a cada pedido: metade do tempo de entender era refazer esta conta. */
+const seen = new Map();
+const simplify = (text) => {
+  return text
     .toLowerCase()
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
@@ -73,7 +84,7 @@ export function normalize(text) {
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-}
+};
 
 /**
  * Palavras de ligacao em PT-BR que nao carregam intencao. Ignoradas

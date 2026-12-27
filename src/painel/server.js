@@ -108,7 +108,7 @@ async function readJson(req, max = MAX_BODY) {
  *   voice: { status: () => object, on: Function, off: Function, command: (action: string) => object },
  * }} deps
  */
-export function createPanelServer({ hub, cards, voice, routines, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, tv = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
+export function createPanelServer({ hub, cards, voice, routines, onQuit = () => {}, readEmail = () => null, projectAction = () => null, startAI = async () => {}, projectDetails = async () => null, command = () => null, readme = () => null, info = () => ({ projeto: '', ia: '' }), remoteHost = () => null, hear = null, appFile = () => null, update = () => false, screen = null, tap = null, tv = null, tvTurn = null, saveText = null, voices = null, compress = compressSpeech, onPhones = () => {}, pairing = new Pairing() }) {
   const accessToken = newToken();
   const eventToken = newToken();
   const streams = new Map(); // resposta → celular, ou null para a janela deste computador
@@ -367,6 +367,11 @@ export function createPanelServer({ hub, cards, voice, routines, onQuit = () => 
         if (!phone) throw new HttpError(403, 'Só o celular responde aqui.');
         waiting.get(body.id)?.(String(body.texto ?? '').slice(0, String(body.texto).startsWith(MARK) ? 12000 : 400));
         return json(res, 200, { ok: true });
+      }
+      // O aplicativo fala direto com a TV e pede a vez: o computador a solta, ou diz que está terminando um pedido
+      if (url.pathname === '/api/tv-vez' && tvTurn) {
+        if (!phone) throw new HttpError(403, 'Só o celular pede a vez da TV.');
+        return json(res, 200, await (body.devolver === true ? tvTurn.back() : tvTurn.lend()));
       }
       // Toque da pessoa na imagem da tela: vale como o mouse dela, por isso só do celular pareado
       if (url.pathname === '/api/toque' && (tap || tv)) {
