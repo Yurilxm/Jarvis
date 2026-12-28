@@ -73,7 +73,7 @@ describe('a TV sem o computador, dentro do aplicativo', () => {
   /** O arquivo do aplicativo, ou o do computador que é copiado para lá na hora de gerar. */
   const find = (rel) => {
     if (fs.existsSync(path.join(own, rel))) return path.join(own, rel);
-    const copied = /^src\/(tv\/(?!discover)[\w-]+|voice\/intentMatcher|voice\/intents|voice\/vosk\/wakewords)\.js$/.test(rel);
+    const copied = /^src\/(tv\/(?!discover)[\w-]+|voice\/intentMatcher|voice\/intents|voice\/self-correct|voice\/vosk\/wakewords)\.js$/.test(rel);
     return copied && fs.existsSync(path.join(root, rel)) ? path.join(root, rel) : null;
   };
   test('tudo o que as regras importam existe no celular, com os mesmos nomes', () => {

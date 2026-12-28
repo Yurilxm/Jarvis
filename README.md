@@ -785,8 +785,13 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Hora de jogar", "bora jogar" | Abre WhatsApp, Steam e Discord, confere se a conta do Discord é a sua (se for a de outra pessoa, sai dela) e pergunta qual jogo abrir |
 | "Hora de trabalhar", "hora de estudar", "hora de descansar" | As mesmas rotinas, também no painel, em "Comandos", que mostra o que cada uma faz |
 | "Entra na minha conta da Steam" | Escolhe a sua conta na tela da Steam. Antes, uma vez: "minha conta da Steam é…" |
-| "Tô saindo de casa" | Desliga a TV e pergunta se desliga o computador ou só bloqueia. Sem resposta, bloqueia |
+| "Tô saindo de casa" | Desliga a TV e pergunta se desliga, suspende ou só bloqueia o computador. Sem resposta, bloqueia. Bloqueado, o computador continua ligado e o monitor é desligado de verdade |
+| "Hora de dormir" | Desliga a TV e faz a mesma pergunta. Sem resposta em 40 segundos, só bloqueia: nunca desliga o computador sozinho |
+| "Modo dormir", "vou dormir", "suspende o computador" | Só o computador: pergunta e suspende, com os programas como estão |
+| "Desliga tudo" | Pergunta se desliga, suspende ou bloqueia o computador. Não mexe na TV |
+| "Desliga o monitor", "liga o monitor" | Desliga e liga o monitor (DDC/CI). Mexer no mouse ou no teclado também liga. Se o monitor não aceita, a tela só descansa |
 | "Cheguei em casa", "modo cinema" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
+| "Deixe ligar o monitor" | É "desligar" mal ouvido: ele desliga. Vale também para TV, computador, luz e lanterna |
 | "Como eu conecto a TV?", "procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
 | "Coloca Naruto temporada 2 episódio 5 no minuto 10 na TV", "coloca o filme Creed 2 na TV" | Vai direto ao ponto pedido. Sem o minuto, começa do início |
 | "Em qual episódio eu parei em Black Clover?", "onde eu parei em Creed 2 na TV?" | Diz o episódio e o minuto, e avisa se ele já acabou. Só olha, sem pôr para tocar |
@@ -815,6 +820,8 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 Para ligar a agenda, no computador: Google Agenda → Configurações → sua agenda → **Endereço secreto no formato iCal** → copiar. Depois diga "liga a minha agenda". Quem tem esse endereço lê a agenda: ele fica só em `~/.jarvis-dev/agenda.json`. Os compromissos não vão para a IA.
 
 O ditado não aperta Enter, não vai para a IA e para sozinho após 90 segundos em silêncio (`dictationIdleMs` em `voice.json`, de 10000 a 600000). Ele só escreve na janela em que começou: com outra na frente, guarda e escreve quando você voltar. No modo rascunho, a IA lê o que você fala e o texto do rascunho, menos o que parece senha ou documento. Ele fica só na memória e, ao colar, volta para a janela em que começou; para outra, clique nela e diga "cola aqui". Passo de rotina que pede confirmação continua pedindo.
+
+**Como o monitor desliga.** Pelo cabo de vídeo (DDC/CI), com o comando de energia: `04` desliga e `01` liga. Desligado assim, ele não acorda sozinho; por isso um vigia fica esperando o primeiro toque no mouse ou no teclado para mandar o `01`, mesmo com o Jarvis fechado. Antes de desligar ou suspender o computador, o monitor fica só em descanso, para a tela de senha não aparecer preta depois. Se o Windows reiniciar sozinho com o monitor desligado, pode ser preciso apertar o botão dele.
 
 ### Base de contexto e projeto novo
 

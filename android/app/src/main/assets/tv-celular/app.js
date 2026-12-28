@@ -5,6 +5,7 @@ import { listTvs, saveTv } from './src/tv/store.js';
 globalThis.Buffer ??= { from: (texto) => ({ svg: String(texto) }) };
 const { runTv, tvRequest } = await import('./src/tv/requests.js');
 const { createTvScreen } = await import('./src/tv/screen.js');
+const { settle } = await import('./src/voice/self-correct.js');
 
 const $ = (id) => document.getElementById(id);
 const dizer = (texto, erro = false) => { $('aviso').textContent = texto; $('aviso').classList.toggle('erro', erro); };
@@ -135,6 +136,7 @@ for (const linha of TECLAS) {
 
 async function pedido(texto, falado) {
   if (!texto || ocupado) return;
+  texto = settle(texto); // "deixe ligar a TV" é "desligar a TV", como no computador
   // Aqui só há a TV: "pausa" e "abre a Globo" são com ela
   const r = tvRequest(texto) ?? tvRequest(`${texto.replace(/[.!?]+$/, '')} na TV`);
   if (!r) { dizer('Com o computador desligado, eu controlo a televisão. Por exemplo: coloca Naruto episódio 5, abre a Globo, pausa.', true); return; }

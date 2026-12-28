@@ -5,6 +5,7 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { findApp, launchApp, listApps } from './apps.js';
 import { driveChat } from './chat-window.js';
 import { isRiot, openRiot, riotSaid } from './games.js';
+import { monitorOn } from './monitor.js';
 import { lastOpened } from './requests.js';
 import { enterSteam, saveSteamAccount, steamSaid } from './steam.js';
 import { systemVolume } from './volume.js';
@@ -78,10 +79,11 @@ const readAccount = () => driveChat('discord', { op: 'conta' });
 const leaveAccount = () => driveChat('discord', { op: 'sair' });
 
 /** @returns {Promise<{ fala: string }>} */
-export async function runPlay(r, { speak = async () => {}, apps = listApps, launch = launchApp, account = readAccount, leave = leaveAccount, volume = systemVolume, riot = openRiot, steam = enterSteam, windows = process.platform === 'win32', now = Date.now } = {}) {
+export async function runPlay(r, { speak = async () => {}, apps = listApps, launch = launchApp, account = readAccount, leave = leaveAccount, volume = systemVolume, riot = openRiot, steam = enterSteam, screen = monitorOn, windows = process.platform === 'win32', now = Date.now } = {}) {
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
   const pending = waiting;
   waiting = null;
+  if (!pending) Promise.resolve().then(screen).catch(() => {}); // o monitor pode ter sido desligado por voz
   const list = await apps();
   const open = async (jogo) => {
     const [app] = findApp(jogo, list);
