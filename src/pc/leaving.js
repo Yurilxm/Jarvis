@@ -2,12 +2,15 @@ import { runTv } from '../tv/requests.js';
 import { listTvs } from '../tv/store.js';
 import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { lockScreen, power, powershell } from './apps.js';
+import { monitorOn } from './monitor.js';
 import { runSystem } from './system.js';
 
 /**
  * "Tô saindo de casa": desliga a TV e pergunta se é para desligar o computador
- * (vai demorar) ou só bloquear (volta logo). Sem resposta, faz o mais seguro:
- * bloqueia e apaga o monitor. Desligar tem um minuto para desistir.
+ * (vai demorar), suspender (para as ventoinhas e guarda tudo aberto) ou só
+ * bloquear (volta logo, e ele continua ligado). "Desliga tudo" faz a mesma
+ * pergunta, sem mexer na TV e sem agir se ninguém responder. Sem resposta, faz o mais seguro:
+ * bloqueia e desliga o monitor. Desligar tem um minuto para desistir.
  */
 const WAIT_MS = 40 * 1000;
 let waiting = null;
@@ -18,13 +21,17 @@ const HOME = /\b(?:casa|embora)\b/;
 const OFF = /\b(?:deslig\w*|demor\w*|muito tempo|o dia (?:todo|inteiro)|so volto|viaj\w*)\b/;
 const NOT_OFF = /\bnao (?:(?:precisa|vou|quero|e pra|e para) )*(?:deslig|demor)\w*/;
 const LOCK = /\b(?:bloque\w*|trav\w*|rapid\w*|ja volto|volto (?:ja|logo|rapid\w*)|ali|pouco tempo|pouquinho)\b/;
+const SLEEP = /\b(?:suspend\w*|suspensao|dormir|dorme|hibern\w*)\b/;
+const NOT_SLEEP = /\bnao (?:(?:precisa|vou|quero|e pra|e para) )*(?:suspend|dorm|hibern)\w*/;
+const ALL = /^(?:(?:pode|agora|entao) )*deslig(?:a|ar|ue) tudo(?: (?:(?:para|pra) mim|agora|ai|por favor|aqui))*$/;
 const NOTHING = /^(?:(?:nao|nada|cancela\w*|deixa|esquece|nenhum\w*|precisa|faz|por favor|assim|pra la|quieto) ?)+$/;
-/** Os dois na mesma frase, ou "não desliga": vale o que não perde trabalho aberto. */
-const choice = (t) => (LOCK.test(t) || NOT_OFF.test(t) ? 'bloquear' : OFF.test(t) ? 'desligar' : null);
+/** Mais de um na mesma frase, ou "não desliga": vale o que não perde trabalho aberto. */
+const choice = (t) => (SLEEP.test(t) && !NOT_SLEEP.test(t) ? 'suspender' : LOCK.test(t) || NOT_OFF.test(t) ? 'bloquear' : OFF.test(t) ? 'desligar' : null);
 
-/** @returns {{ acao: 'saindo'|'bloquear'|'desligar'|'nada', logo?: 'bloquear'|'desligar' }|null} */
+/** @returns {{ acao: 'saindo'|'tudo'|'bloquear'|'suspender'|'desligar'|'nada', logo?: 'bloquear'|'suspender'|'desligar' }|null} */
 export function leavingRequest(text, { now = Date.now() } = {}) {
   const t = normalize(stripWakeWord(String(text))).replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (ALL.test(t)) return { acao: 'tudo' };
   if (waiting && now - waiting.at < WAIT_MS && t.split(' ').length <= 12 && !/\b(tv|televisao|celular|telefone|musica|luz)\b/.test(t)) {
     if (NOTHING.test(t)) return { acao: 'nada' };
     const acao = choice(t);
@@ -39,27 +46,48 @@ export function leavingRequest(text, { now = Date.now() } = {}) {
 }
 
 const tvOff = async () => { if (listTvs().length) await runTv({ acao: 'tecla', tecla: 'desligar' }); };
-const screenOff = () => runSystem({ acao: 'apagar-tela' }, { run: powershell });
+const screenOff = () => runSystem({ acao: 'apagar-tela', bloqueado: true }, { run: powershell });
+/**
+ * O computador vai desligar: o monitor não pode ficar desligado por DDC/CI, senão a tela
+ * de senha viria preta depois (medido: a volta do sinal não o acorda). Vai só descansar.
+ */
+const screenRest = async () => { await monitorOn(); await runSystem({ acao: 'apagar-tela', sinal: true }, { run: powershell }); };
+
+const sleepNow = () => runSystem({ acao: 'suspender', despedida: true }, { confirmed: true });
 
 /** @returns {Promise<{ fala: string }>} */
-export async function runLeaving(r, { tv = tvOff, lock = lockScreen, off = screenOff, shutdown = () => power('desligar'), wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), now = Date.now, windows = process.platform === 'win32' } = {}) {
+export async function runLeaving(r, { tv = tvOff, lock = lockScreen, off = screenOff, rest = screenRest, suspend = sleepNow, shutdown = () => power('desligar'), wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), now = Date.now, windows = process.platform === 'win32' } = {}) {
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
   forgetLeaving();
   const locked = async () => {
     if (!(await lock())) return 'Não consegui bloquear o computador.';
     await wait(1500);
     await Promise.resolve(off()).catch(() => {});
-    return 'Bloqueei o computador e apaguei o monitor. Até já.';
+    return 'Bloqueei o computador e apaguei o monitor. O computador continua ligado. Até já.';
   };
-  const down = async () => ((await shutdown()) ? 'Vou desligar o computador em um minuto. Para desistir, diga: cancela o desligamento. Até mais.' : 'Não consegui desligar o computador.');
+  // Bloqueia antes: nem todo Windows pede senha ao voltar
+  const asleep = async () => {
+    if (!(await lock())) return 'Não consegui bloquear o computador, então não suspendi.';
+    Promise.resolve().then(suspend).catch(() => {}); // sem esperar: a fala vem primeiro
+    return 'Bloqueei e vou suspender o computador. Seus programas ficam como estão. Até já.';
+  };
+  const down = async () => {
+    if (!(await shutdown())) return 'Não consegui desligar o computador.';
+    Promise.resolve().then(rest).catch(() => {}); // sem esperar: a fala vem primeiro
+    return 'Vou desligar o computador em um minuto. Para desistir, diga: cancela o desligamento. Até mais.';
+  };
   if (r.acao === 'nada') return { fala: 'Tudo bem, deixo o computador como está.' };
-  if (r.acao === 'bloquear') return { fala: await locked() };
-  if (r.acao === 'desligar') return { fala: await down() };
+  const act = { bloquear: locked, suspender: asleep, desligar: down };
+  if (act[r.acao]) return { fala: await act[r.acao]() };
+  if (r.acao === 'tudo') {
+    waiting = { at: now() };
+    return { fala: 'Desligo, suspendo ou só bloqueio o computador? Sem resposta, não faço nada.' };
+  }
   // A TV Box pode já estar desligada: não é motivo para parar
   await Promise.resolve(tv()).catch(() => {});
-  if (r.logo) return { fala: await (r.logo === 'desligar' ? down() : locked()) };
+  if (r.logo) return { fala: await act[r.logo]() };
   const timer = setTimeout(() => { waiting = null; locked().catch(() => {}); }, WAIT_MS);
   timer.unref?.();
   waiting = { at: now(), timer };
-  return { fala: 'Vai demorar? Desligo o computador ou só bloqueio? Diga desliga ou bloqueia. Sem resposta, só bloqueio.' };
+  return { fala: 'Vai demorar? Desligo, suspendo ou só bloqueio o computador? Sem resposta, só bloqueio, e ele continua ligado.' };
 }

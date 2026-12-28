@@ -17,7 +17,7 @@ describe('saindo de casa', () => {
   const make = () => ({ tv: jest.fn(async () => { throw new Error('dormindo'); }), lock: jest.fn(async () => true), off: jest.fn(async () => {}), shutdown: jest.fn(async () => true), wait: async () => {}, windows: true });
   test('pergunta antes; a TV dormindo não atrapalha', async () => {
     const d = make();
-    expect((await runLeaving({ acao: 'saindo' }, d)).fala).toMatch(/Desligo o computador ou só bloqueio\?/);
+    expect((await runLeaving({ acao: 'saindo' }, d)).fala).toMatch(/Desligo, suspendo ou só bloqueio o computador\?/);
     expect(d.lock).not.toHaveBeenCalled();
     expect(d.shutdown).not.toHaveBeenCalled();
   });

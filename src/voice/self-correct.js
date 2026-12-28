@@ -30,10 +30,20 @@ function join(before, after, strict) {
 
 /** "Nessa aba. É... teste": o "é..." de quem está pensando não faz parte do texto. */
 const THINKING = /(^|[.!?,;:]\s+|\s)(?:[ée]+h?|a+h+|ã+h*|h[ãa]+n?|h?u+[hm]+|tipo)\s*(?:\.{2,}|…)[\s,.]*/giu;
+/**
+ * "Desligar o monitor", falado rápido, chega como "Deixe ligar o monitor": o contrário do
+ * pedido. Só no começo da frase e com um aparelho, para não pegar "deixa ligar para a Ana".
+ * "Deixa eu ligar a TV" pode ser verdade, então com "eu" só vale para a tela, que volta fácil.
+ */
+const THING = '(?:monitor|tela|tv|televis[ãa]o|computador|pc|luz|lanterna|som|bluetooth|wi-?fi|microfone|escuta)';
+const OF = '(?:(?:o|a|meu|minha|esse|essa)\\s+)*';
+const TURN_OFF = new RegExp(`^(\\s*(?:(?:jarvis|por favor|pode|agora|ent[ãa]o|e)[\\s,.]+)*)(?:(?:deixa|deixe|deixar|deixo|dez|des|desde|diz|de)(?:\\s+(?:de|e))?\\s+ligar(?=\\s+${OF}${THING}(?![\\p{L}\\d]))|deix[ae]\\s+eu\\s+ligar(?=\\s+${OF}(?:monitor|tela)(?!\\p{L})))`, 'iu');
+
 /** @param {string} text @returns {string} */
 export function settle(text) {
   let said = String(text ?? '').replace(THINKING, '$1');
   if (/["“”]/.test(said)) return said;
+  said = said.replace(TURN_OFF, '$1desligar');
   for (let i = 0; i < 3; i++) {
     const strong = said.match(MARK);
     const m = strong ?? said.match(IS);

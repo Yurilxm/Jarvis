@@ -46,7 +46,7 @@ Toque em **Ajustes** e ligue os avisos. Chegam lembretes e e-mails importantes, 
 
 ## Ligar e desligar o computador
 
-**Desligar ou dormir:** peça "desliga o computador" ou "coloca o computador para dormir". Ele pergunta antes.
+**Desligar ou dormir:** peça "desliga o computador", "suspende o computador" ou "hora de dormir". Ele pergunta antes.
 
 **Ligar:** com o computador desligado, abra o aplicativo e toque em **Ligar o computador**. O botão aparece depois da primeira conexão e usa o Wake-on-LAN:
 
@@ -54,6 +54,7 @@ Toque em **Ajustes** e ligue os avisos. Chegam lembretes e e-mails importantes, 
 - Acordar do modo dormir é o mais confiável, e o Jarvis volta na hora. Prefira dormir a desligar.
 - Para ligar do zero, ative na BIOS a opção de ligar pela rede (Wake on LAN, Power On By PCI-E ou parecido) e desative ErP. Se não funcionar, desligue a Inicialização Rápida do Windows.
 - Ligado do zero, o Jarvis só sobe depois que alguém entra no Windows.
+- Acordado do modo dormir, o Jarvis liga o monitor assim que o aplicativo se conecta.
 
 ## Perdeu o celular?
 

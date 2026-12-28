@@ -785,7 +785,10 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Hora de jogar", "bora jogar" | Abre WhatsApp, Steam e Discord, confere se a conta do Discord é a sua (se for a de outra pessoa, sai dela) e pergunta qual jogo abrir |
 | "Hora de trabalhar", "hora de estudar", "hora de descansar" | As mesmas rotinas, também no painel, em "Comandos", que mostra o que cada uma faz |
 | "Entra na minha conta da Steam" | Escolhe a sua conta na tela da Steam. Antes, uma vez: "minha conta da Steam é…" |
-| "Tô saindo de casa" | Desliga a TV e pergunta se desliga o computador ou só bloqueia. Sem resposta, bloqueia |
+| "Tô saindo de casa" | Desliga a TV e pergunta se desliga, suspende ou só bloqueia o computador. Sem resposta, bloqueia. Bloqueado, o computador continua ligado e o monitor é desligado de verdade |
+| "Hora de dormir", "modo dormir", "suspende o computador" | Pergunta e suspende: os programas ficam como estão |
+| "Desliga tudo" | Pergunta se desliga, suspende ou bloqueia o computador. Não mexe na TV |
+| "Desliga o monitor", "liga o monitor" | Desliga e liga o monitor (DDC/CI). Mexer no mouse ou no teclado também liga. Se o monitor não aceita, a tela só descansa |
 | "Cheguei em casa", "modo cinema" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
 | "Como eu conecto a TV?", "procura a TV na rede", "liga a TV", "abre a Netflix na TV" | Controla Android com depuração pela rede e Roku |
 | "Coloca Naruto temporada 2 episódio 5 no minuto 10 na TV", "coloca o filme Creed 2 na TV" | Vai direto ao ponto pedido. Sem o minuto, começa do início |

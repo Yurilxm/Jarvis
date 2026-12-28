@@ -32,6 +32,8 @@ import { createScreenFeed } from '../pc/screen-feed.js';
 import { createTvScreen } from '../tv/screen.js';
 import { createPointer } from '../pc/pointer.js';
 import { createKeepAwake } from '../pc/awake.js';
+import { createMonitorWake } from '../pc/monitor.js';
+import { runSystem } from '../pc/system.js';
 import { wakeInfo } from '../pc/network.js';
 import { APK, apkVersion } from './celular.js';
 import { spawn } from 'node:child_process';
@@ -170,6 +172,7 @@ export async function runPainel(args) {
   const hush = () => { notice?.cancel(); notice = null; };
   const hub = new PanelHub({ enterProject, show: async (what) => server.show(what), focus: async () => server.focus(), toPhone: (order) => server.toPhone(order), aloud: (t) => { hush(); notice = speakTextControllable(t); } });
   const awake = createKeepAwake();
+  let monitor = null; // só depois de o painel estar no ar
   const stamp = codeStamp();
   const pointer = process.platform === 'win32' ? createPointer() : null;
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
@@ -196,7 +199,7 @@ export async function runPainel(args) {
     },
     remoteHost: () => readVoiceConfig().celularHost ?? null,
     hear,
-    onPhones: (count) => awake.phones(count),
+    onPhones: (count) => { awake.phones(count); monitor?.phones(count); },
     saveText: addText,
     voices: {
       list: () => ({ instalada: neuralInstalled(), atual: voiceOf(readVoiceConfig()), emUso: readVoiceConfig().ttsEngine === 'natural', vozes: Object.entries(VOICES).map(([id, nome]) => ({ id, nome })) }),
@@ -227,6 +230,7 @@ export async function runPainel(args) {
     if (err.code === 'EADDRINUSE') throw new Error(`A porta ${port} está em uso. Tente: jarvis painel --porta ${port + 1}`);
     throw err;
   }
+  monitor = createMonitorWake({ light: () => runSystem({ acao: 'acender-tela' }) });
   writePanelLink({ ...link, avisos: Boolean(values.avisos) });
   try { refreshExtension(); } catch { /* o --status mostra o que falta */ }
   if (readVoiceConfig().fccAutoStart && usesFcc()) {
@@ -306,6 +310,7 @@ export async function runPainel(args) {
   clearInterval(notion);
   clearInterval(mailTimer);
   awake.stop();
+  monitor?.stop();
   pointer?.stop();
   inbox.stop();
   stopHearing();

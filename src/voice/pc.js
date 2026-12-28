@@ -5,9 +5,10 @@ import { runVolume, systemVolume } from '../pc/volume.js';
 import { isRiot, openRiot, riotSaid } from '../pc/games.js';
 import { siteTab } from '../pc/tabs.js';
 import { findBrowser, openWeb } from '../pc/web.js';
+import { monitorOn } from '../pc/monitor.js';
 
 /** Ações no computador, por voz, no painel ou pelo celular. */
-const DEFAULTS = { openRiot, siteTab, browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
+const DEFAULTS = { monitorOn, openRiot, siteTab, browserTabs, listApps, launchApp, findFolder, openFolder, closeApp, closeWindow, closeWindows, openWindows, terminalWindows, terminalTabs, pendingPower, frontWindow, mediaKey, volume: systemVolume, lockScreen, showDesktop, power, openUrl: openWeb, browser: findBrowser, windows: process.platform === 'win32' };
 
 const capital = (s) => s.replace(/^./, (c) => c.toUpperCase());
 
@@ -59,6 +60,8 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
     }
     case 'desligar': case 'reiniciar':
       if (!confirmed) return { action: 'confirm', question: `${r.acao === 'desligar' ? 'Desligo' : 'Reinicio'} o computador em um minuto? Salve o que estiver aberto.`, match: { argv: ['__pc__'], request: r, description: `${capital(r.acao)} o computador` } };
+      // Desligado por DDC/CI, o monitor não voltaria sozinho na próxima vez
+      Promise.resolve().then(d.monitorOn).catch(() => {});
       return (await d.power(r.acao)) ? say('Combinado: um minuto. Para desistir, diga: cancela o desligamento.') : say('Não consegui.', 'error');
     case 'fechar-frente': {
       if (confirmed && r.h) {

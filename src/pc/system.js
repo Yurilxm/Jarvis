@@ -5,6 +5,7 @@ import { normalize, stripWakeWord } from '../voice/intentMatcher.js';
 import { copyImage, findApp, launchApp, launchUri, listApps, powershell, screenshot } from './apps.js';
 import { lastShot, panelShot, saveShot } from './captures.js';
 import { PANEL_IMAGE } from './chat.js';
+import { monitorOff, monitorOn } from './monitor.js';
 
 /** Perguntas sobre o computador, telas de configuração e ajustes. Tudo de listas fixas. */
 
@@ -112,7 +113,9 @@ export function systemRequest(text) {
   if (/\b(suspend\w+|hibern\w+)\b/.test(t) && t.split(' ').length <= 10 && (MACHINE.test(t) || t.split(' ').length <= 2)) return { acao: 'suspender' };
   if (/\b(coloca|bota|poe|manda)\w* (o |meu |esse )*(computador|pc|notebook) (para|pra) dormir\b/.test(t)) return { acao: 'suspender' };
   const ends = t.replace(/( (por favor|agora|ai|de novo|(para|pra) mim))+$/, '');
-  if (/\b(liga|ligar|ligue|acende|acender|acenda|religa|volta) (a |o )?(meu |minha )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(ends)) return { acao: 'acender-tela' };
+  if (SLEEP.test(ends)) return { acao: 'suspender' };
+  // "Não deixe ligar o monitor": na dúvida, nunca liga
+  if (!/\bdeix\w* (\w+ )?lig\w+/.test(ends) && /\b(liga|ligar|ligue|acende|acender|acenda|religa|volta) (a |o )?(meu |minha )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(ends)) return { acao: 'acender-tela' };
   if (/\b(deslig|lig|desativ|ativ|relig|reativ)(a|ar|ue|e) (o )?(meu )?mouse$/.test(ends)) return { acao: 'mouse' };
   if (/\b(desliga|apaga|desligar|apagar|desligue|apague) (a |o )?(meu |minha )?(tela|monitor)( do (meu )?(computador|pc))?$/.test(ends)) return { acao: 'apagar-tela' };
   if (/\bbrilho\b/.test(t) && !/\bconfigurac/.test(t)) {
@@ -148,13 +151,17 @@ export function systemRequest(text) {
 const DEFAULTS = {
   copy: copyImage, panel: panelShot, save: saveShot, lastShot,
   openWhatsApp: async () => { const [app] = findApp('whatsapp', await listApps()); return app ? launchApp(app) : false; },
-  run: powershell, os, drives, now: () => new Date(), uri: launchUri, shot: screenshot, windows: process.platform === 'win32',
+  monitorOn, monitorOff, run: powershell, os, drives, now: () => new Date(), uri: launchUri, shot: screenshot, windows: process.platform === 'win32',
   online: () => fetch('https://www.google.com/generate_204', { signal: AbortSignal.timeout(4000) }).then((r) => r.status === 204, () => false),
 };
 
+/** Suspender, sem precisar dizer "o computador". A frase inteira: "que horas eu vou dormir" é conversa. */
+const PC = '(?:(?:o |meu |esse |este )*(?:computador|pc|notebook) )?';
+const SLEEP = new RegExp(`^(?:(?:ja |ta na |chegou a |e )*hora de dormir|(?:eu |ja |agora )*vou dormir|(?:voce )?(?:pode|vai) dormir|(?:(?:ativ|lig|entr|inici|coloc|bot|poe)\\w* ${PC}(?:o |em |no )?)?modo (?:de )?(?:dormir|suspensao|suspender)|(?:coloc|bot|poe|mand)\\w* ${PC}(?:(?:para|pra) dormir|em suspensao))$`);
+
 const ASK = {
   'esvaziar-lixeira': 'Esvazio a lixeira do Windows? O que está nela é apagado de vez, sem volta.',
-  suspender: 'Coloco o computador para dormir? Enquanto ele dorme, eu não respondo nem no celular. Para acordar, mexa no mouse ou no teclado, ou use Ligar o computador no aplicativo, em casa.',
+  suspender: 'Suspendo o computador? Seus programas ficam como estão, e eu paro de responder. Para voltar, mexa no mouse ou use Ligar o computador no celular, em casa.',
 };
 const THEME = (light) => `$p='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize'; Set-ItemProperty $p AppsUseLightTheme ${light}; Set-ItemProperty $p SystemUsesLightTheme ${light}`;
 
@@ -179,11 +186,22 @@ export async function runSystem(r, { confirmed = false, ...deps } = {}) {
       return { fala: (await d.openWhatsApp()) ? 'Copiei o print e abri o WhatsApp. Entre na sua conversa, aperte Control V e depois Enter. O envio fica com você, porque eu não mando mensagens.' : 'Copiei o print, mas não achei o WhatsApp neste computador. Abra a conversa e aperte Control V.' };
     }
     case 'esvaziar-lixeira': await d.run('Clear-RecycleBin -Force -ErrorAction SilentlyContinue'); return { fala: 'Esvaziei a lixeira do Windows.' };
-    case 'suspender': d.run('Start-Sleep 4; Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.Application]::SetSuspendState(\'Suspend\',$false,$false)').catch(() => {}); return { fala: 'Boa noite. Dormindo em alguns segundos.' };
-    // Um toque mínimo no mouse, ida e volta, é o que acorda o monitor
-    case 'acender-tela': await d.run("$k=Add-Type -PassThru -Name N -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,int x,int y,uint d,UIntPtr e); [DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'; [void]$k::SetThreadExecutionState(2); $k::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; $k::mouse_event(1,-1,0,0,[UIntPtr]::Zero)"); return { fala: 'Liguei o monitor.' };
+    // Desligado por DDC/CI, ele não voltaria com o sinal de vídeo: dorme ligado, e apaga sozinho
+    case 'suspender': await d.monitorOn(); d.run(`Start-Sleep ${r.despedida ? 10 : 4}; Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.Application]::SetSuspendState('Suspend',$false,$false)`).catch(() => {}); return { fala: 'Suspendendo em alguns segundos.' };
+    // Um toque mínimo no mouse, ida e volta, faz o Windows mandar imagem; o DDC/CI liga o monitor
+    case 'acender-tela': {
+      await d.run("$k=Add-Type -PassThru -Name N -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,int x,int y,uint d,UIntPtr e); [DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'; [void]$k::SetThreadExecutionState(2); $k::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; $k::mouse_event(1,-1,0,0,[UIntPtr]::Zero)").catch(() => {});
+      const lit = await d.monitorOn();
+      return { fala: lit === 'ok' ? 'Liguei o monitor.' : lit === 'nao-ligou' ? 'Mandei ligar, mas o monitor continua desligado. Aperte o botão dele.' : 'Acendi a tela. Se ela continuar apagada, aperte o botão do monitor.' };
+    }
     case 'mouse': return { fala: 'O mouse eu não consigo ligar nem desligar: isso é no botão dele. O monitor eu consigo.' };
-    case 'apagar-tela': await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null"); return { fala: 'Apaguei a tela. Para voltar, diga: liga o monitor. Mexer no mouse também acende.' };
+    // `sinal`: só o descanso do Windows, para quem vai desligar o computador. `bloqueado`: os dois, porque na tela de bloqueio há mais de um jeito de acordar
+    case 'apagar-tela': {
+      const off = !r.sinal && await d.monitorOff() === 'ok';
+      if (off && !r.bloqueado) return { fala: 'Desliguei o monitor. Para voltar, mexa no mouse ou diga: liga o monitor.' };
+      await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null");
+      return { fala: 'Apaguei a tela. Para voltar, diga: liga o monitor. Mexer no mouse também acende.' };
+    }
     case 'brilho': {
       const target = /^\d+$/.test(r.valor) ? r.valor : `([Math]::Max(5,[Math]::Min(100,(Get-CimInstance -Namespace root/wmi WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness ${r.valor === 'mais' ? '+' : '-'} 20)))`;
       try {
