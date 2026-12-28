@@ -8,8 +8,9 @@ import { runSystem } from './system.js';
 /**
  * "Tô saindo de casa": desliga a TV e pergunta se é para desligar o computador
  * (vai demorar), suspender (para as ventoinhas e guarda tudo aberto) ou só
- * bloquear (volta logo, e ele continua ligado). "Desliga tudo" faz a mesma
- * pergunta, sem mexer na TV e sem agir se ninguém responder. Sem resposta, faz o mais seguro:
+ * bloquear (volta logo, e ele continua ligado). "Hora de dormir"
+ * faz igual, com outra fala. "Desliga tudo" faz a mesma pergunta, sem mexer na
+ * TV e sem agir se ninguém responder. Sem resposta, faz o mais seguro:
  * bloqueia e desliga o monitor. Desligar tem um minuto para desistir.
  */
 const WAIT_MS = 40 * 1000;
@@ -24,18 +25,24 @@ const LOCK = /\b(?:bloque\w*|trav\w*|rapid\w*|ja volto|volto (?:ja|logo|rapid\w*
 const SLEEP = /\b(?:suspend\w*|suspensao|dormir|dorme|hibern\w*)\b/;
 const NOT_SLEEP = /\bnao (?:(?:precisa|vou|quero|e pra|e para) )*(?:suspend|dorm|hibern)\w*/;
 const ALL = /^(?:(?:pode|agora|entao) )*deslig(?:a|ar|ue) tudo(?: (?:(?:para|pra) mim|agora|ai|por favor|aqui))*$/;
+const NIGHT = /^(?:(?:ja|e|ta na|chegou a) )*hora de dormir(?: (?:(?:agora|por favor|jarvis)|(.+)))?$/;
+/** "Sim" não diz qual dos três. */
+const YES = /^(?:sim|pode|pode sim|isso|claro|quero|ok|ta bom|confirmo|pode fazer)$/;
 const NOTHING = /^(?:(?:nao|nada|cancela\w*|deixa|esquece|nenhum\w*|precisa|faz|por favor|assim|pra la|quieto) ?)+$/;
 /** Mais de um na mesma frase, ou "não desliga": vale o que não perde trabalho aberto. */
 const choice = (t) => (SLEEP.test(t) && !NOT_SLEEP.test(t) ? 'suspender' : LOCK.test(t) || NOT_OFF.test(t) ? 'bloquear' : OFF.test(t) ? 'desligar' : null);
 
-/** @returns {{ acao: 'saindo'|'tudo'|'bloquear'|'suspender'|'desligar'|'nada', logo?: 'bloquear'|'suspender'|'desligar' }|null} */
+/** @returns {{ acao: 'saindo'|'dormir'|'tudo'|'qual'|'bloquear'|'suspender'|'desligar'|'nada', logo?: 'bloquear'|'suspender'|'desligar' }|null} */
 export function leavingRequest(text, { now = Date.now() } = {}) {
   const t = normalize(stripWakeWord(String(text))).replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (ALL.test(t)) return { acao: 'tudo' };
+  const night = t.match(NIGHT);
+  if (night) { const logo = night[1] && choice(night[1]); return night[1] && !logo ? null : { acao: 'dormir', ...(logo ? { logo } : {}) }; }
   if (waiting && now - waiting.at < WAIT_MS && t.split(' ').length <= 12 && !/\b(tv|televisao|celular|telefone|musica|luz)\b/.test(t)) {
     if (NOTHING.test(t)) return { acao: 'nada' };
     const acao = choice(t);
     if (acao) return { acao };
+    if (YES.test(t)) return { acao: 'qual' };
   }
   const m = t.match(START);
   if (!m || t.split(' ').length > 14) return null;
@@ -58,6 +65,7 @@ const sleepNow = () => runSystem({ acao: 'suspender', despedida: true }, { confi
 /** @returns {Promise<{ fala: string }>} */
 export async function runLeaving(r, { tv = tvOff, lock = lockScreen, off = screenOff, rest = screenRest, suspend = sleepNow, shutdown = () => power('desligar'), wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), now = Date.now, windows = process.platform === 'win32' } = {}) {
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
+  if (r.acao === 'qual') return { fala: 'Qual dos três? Diga desliga, suspende ou bloqueia.' }; // o prazo continua correndo
   forgetLeaving();
   const locked = async () => {
     if (!(await lock())) return 'Não consegui bloquear o computador.';
@@ -89,5 +97,6 @@ export async function runLeaving(r, { tv = tvOff, lock = lockScreen, off = scree
   const timer = setTimeout(() => { waiting = null; locked().catch(() => {}); }, WAIT_MS);
   timer.unref?.();
   waiting = { at: now(), timer };
+  if (r.acao === 'dormir') return { fala: 'Boa noite! Desligo, suspendo ou só bloqueio o computador? Sem resposta, só bloqueio, e ele continua ligado.' };
   return { fala: 'Vai demorar? Desligo, suspendo ou só bloqueio o computador? Sem resposta, só bloqueio, e ele continua ligado.' };
 }

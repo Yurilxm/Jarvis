@@ -84,7 +84,7 @@ test('conjuntos do painel: cada um diz o que faz e roda pela frase que mostra', 
     if (!c.fixo) expect(routineRequest(c.frase)).toEqual({ acao: 'rodar', nome: c.nome });
   }
   expect(playRequest(all[0].frase)).toEqual({ acao: 'jogar' });
-  expect(all.filter((c) => c.cuidado).map((c) => c.titulo)).toEqual(['Saindo de casa']);
+  expect(all.filter((c) => c.cuidado).map((c) => c.titulo)).toEqual(['Saindo de casa', 'Hora de dormir']);
 });
 
 describe('painel na tela', () => {

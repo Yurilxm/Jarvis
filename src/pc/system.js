@@ -155,9 +155,9 @@ const DEFAULTS = {
   online: () => fetch('https://www.google.com/generate_204', { signal: AbortSignal.timeout(4000) }).then((r) => r.status === 204, () => false),
 };
 
-/** Suspender, sem precisar dizer "o computador". A frase inteira: "que horas eu vou dormir" é conversa. */
+/** Suspender, sem precisar dizer "o computador". A frase inteira: "que horas eu vou dormir" é conversa. "Hora de dormir" é o conjunto, em leaving.js. */
 const PC = '(?:(?:o |meu |esse |este )*(?:computador|pc|notebook) )?';
-const SLEEP = new RegExp(`^(?:(?:ja |ta na |chegou a |e )*hora de dormir|(?:eu |ja |agora )*vou dormir|(?:voce )?(?:pode|vai) dormir|(?:(?:ativ|lig|entr|inici|coloc|bot|poe)\\w* ${PC}(?:o |em |no )?)?modo (?:de )?(?:dormir|suspensao|suspender)|(?:coloc|bot|poe|mand)\\w* ${PC}(?:(?:para|pra) dormir|em suspensao))$`);
+const SLEEP = new RegExp(`^(?:(?:eu |ja |agora )*vou dormir|(?:voce )?(?:pode|vai) dormir|(?:(?:ativ|lig|entr|inici|coloc|bot|poe)\\w* ${PC}(?:o |em |no )?)?modo (?:de )?(?:dormir|suspensao|suspender)|(?:coloc|bot|poe|mand)\\w* ${PC}(?:(?:para|pra) dormir|em suspensao))$`);
 
 const ASK = {
   'esvaziar-lixeira': 'Esvazio a lixeira do Windows? O que está nela é apagado de vez, sem volta.',

@@ -2,6 +2,8 @@ import { jest } from '@jest/globals';
 import { forgetLeaving, leavingRequest, runLeaving } from '../src/pc/leaving.js';
 import { runSystem, systemRequest } from '../src/pc/system.js';
 import { handleText } from '../src/voice/handlers.js';
+import { routineCards } from '../src/voice/routines.js';
+import { PanelHub } from '../src/painel/hub.js';
 import { settle } from '../src/voice/self-correct.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -64,6 +66,39 @@ describe('saindo de casa: desliga, suspende ou bloqueia', () => {
     await tick();
     expect(d.suspend).toHaveBeenCalledTimes(1);
     expect(said).toHaveLength(2);
+  });
+  test('hora de dormir: desliga a TV, pergunta e nunca desliga o computador sozinha', async () => {
+    jest.useFakeTimers();
+    try {
+      const d = make();
+      expect((await runLeaving(leavingRequest('hora de dormir'), d)).fala).toMatch(/^Boa noite! Desligo, suspendo ou só bloqueio.*Sem resposta, só bloqueio/);
+      expect(d.tv).toHaveBeenCalledTimes(1);
+      // "Sim" não diz qual: pergunta de novo, e o prazo continua
+      expect(leavingRequest('sim')).toEqual({ acao: 'qual' });
+      expect((await runLeaving({ acao: 'qual' }, d)).fala).toMatch(/Qual dos três/);
+      await jest.advanceTimersByTimeAsync(41000);
+      expect([d.lock, d.off, d.suspend, d.shutdown].map((f) => f.mock.calls.length)).toEqual([1, 1, 0, 0]);
+    } finally { jest.useRealTimers(); }
+    expect(leavingRequest('sim')).toBeNull(); // sem pergunta aberta
+    expect(leavingRequest('hora de dormir, desliga o computador')).toEqual({ acao: 'dormir', logo: 'desligar' });
+    for (const f of ['que hora de dormir é boa?', 'hora de dormir do bebê', 'me lembra da hora de dormir']) expect(leavingRequest(f)).toBeNull();
+  });
+  test('"não" deixa o computador como está', async () => {
+    const d = make();
+    await runLeaving({ acao: 'dormir' }, d);
+    expect(leavingRequest('não')).toEqual({ acao: 'nada' });
+    await runLeaving({ acao: 'nada' }, d);
+    expect(d.lock).not.toHaveBeenCalled();
+  });
+  test('no painel e no celular, o botão e a resposta chegam ao mesmo lugar', async () => {
+    const d = make();
+    const hub = new PanelHub({ handle: (t, o) => handleText(t, { ...o, projects: [], focus: async () => null, interpret: async () => ({ answer: 'IA' }), local: { saindo: d } }) });
+    const say = async (t) => { hub.say(t, { fromPhone: true }); while (hub.busy) await new Promise((r) => setTimeout(r, 2)); return hub.messages.at(-1).texto; };
+    expect(await say(routineCards().find((c) => c.titulo === 'Hora de dormir').frase)).toMatch(/^Boa noite!/);
+    expect(await say('sim')).toMatch(/Qual dos três/);
+    expect(d.shutdown).not.toHaveBeenCalled();
+    expect(await say('desliga')).toMatch(/em um minuto/);
+    expect(d.shutdown).toHaveBeenCalledTimes(1);
   });
   test('já diz ao sair', () => { expect(leavingRequest('tô saindo de casa, suspende o computador')).toEqual({ acao: 'saindo', logo: 'suspender' }); });
   test('"desliga tudo" pergunta, não mexe na TV e, sem resposta, não faz nada', async () => {

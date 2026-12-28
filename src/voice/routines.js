@@ -36,6 +36,7 @@ const TITLES = { trabalho: ['Hora de trabalhar', 'hora de trabalhar'], estudo: [
 const BUILT_IN = [
   { titulo: 'Hora de jogar', resumo: 'Spotify, WhatsApp, Steam e Discord na sua conta, volume 70 e pergunta o jogo', frase: 'hora de jogar', passos: ['liga o monitor', 'abre o WhatsApp', 'abre o Spotify', 'abre a Steam e entra na sua conta', 'abre o Discord', 'confere se a conta do Discord é a sua; se for a de outra pessoa, sai dela', 'coloca o volume em 70', 'pergunta qual jogo abrir, e abre; no Valorant, aperta o Play'], fixo: true },
   { titulo: 'Saindo de casa', resumo: 'desliga a TV e pergunta se desliga, suspende ou só bloqueia o computador', frase: 'tô saindo de casa', passos: ['desliga a TV', 'pergunta: desligo, suspendo ou só bloqueio o computador?', 'bloquear: apaga o monitor, e o computador continua ligado', 'suspender: bloqueia e dorme, com os programas como estão', 'desligar: em um minuto, com tempo de cancelar', 'sem resposta em 40 segundos, só bloqueia'], fixo: true },
+  { titulo: 'Hora de dormir', resumo: 'desliga a TV e pergunta se desliga, suspende ou só bloqueia o computador', frase: 'hora de dormir', passos: ['desliga a TV', 'pergunta: desligo, suspendo ou só bloqueio o computador?', 'desligar: em um minuto, com tempo de cancelar', 'suspender: bloqueia e dorme, com os programas como estão', 'bloquear: apaga o monitor, e o computador continua ligado', 'sem resposta em 40 segundos, só bloqueia; nunca desliga sozinho'], fixo: true },
   { titulo: 'Abre tudo', resumo: 'painel, Thunderbird e servidor de IA', frase: 'abre tudo', passos: ['abre o painel', 'liga o Thunderbird, em segundo plano', 'liga o servidor de IA, em segundo plano'], fixo: true },
 ];
 /** Ainda por decidir com a pessoa (estudo), ou à espera de aparelhos que não ligam sozinhos: ficam embaixo. */
@@ -127,7 +128,7 @@ export function runRoutineRequest(r, { confirmed = false, known }) {
   const all = listRoutines();
   if (r.acao === 'listar') {
     const names = Object.entries(all);
-    return { fala: names.length ? `Suas rotinas: ${names.map(([n, s]) => `modo ${n}, que ${s.length === 1 ? 'faz' : 'faz em ordem'}: ${s.join(', ')}`).join('. ')}. E a hora de jogar, que abre Spotify, WhatsApp, Steam e Discord, confere a conta, põe o volume em 70 e pergunta o jogo. E saindo de casa, que desliga a TV e pergunta se desligo, suspendo ou bloqueio o computador.` : 'Você não tem rotinas. Diga, por exemplo: cria a rotina estudo com abre o Chrome e coloca o volume em 20.' };
+    return { fala: names.length ? `Suas rotinas: ${names.map(([n, s]) => `modo ${n}, que ${s.length === 1 ? 'faz' : 'faz em ordem'}: ${s.join(', ')}`).join('. ')}. E a hora de jogar, que abre Spotify, WhatsApp, Steam e Discord, confere a conta, põe o volume em 70 e pergunta o jogo. E saindo de casa e hora de dormir, que desligam a TV e perguntam se desligo, suspendo ou bloqueio o computador.` : 'Você não tem rotinas. Diga, por exemplo: cria a rotina estudo com abre o Chrome e coloca o volume em 20.' };
   }
   if (r.acao === 'rodar') return { fala: `Não tenho a rotina ${r.nome}. ${Object.keys(all).length ? `Tenho: ${Object.keys(all).join(', ')}.` : ''}` };
   if (r.acao === 'apagar') {
