@@ -568,8 +568,16 @@ A revisão leva as regras do projeto (`CLAUDE.md`, `AGENTS.md`), um roteiro do q
 | :--- | :--- |
 | `jarvis contexto` | Gera o CONTEXT.md da pasta atual |
 | `jarvis contexto https://github.com/dono/repo` | Clona em pasta temporária, analisa e apaga |
+| `jarvis contexto topx --pacote feature --objetivo "..." --copiar` | Monta um pacote para colar em qualquer IA |
 
 Opções: `--max-chars N` (20000), `--max-commits N` (50), `--out <arquivo>`, `--copiar`, `--sem-ia`, `--objetivo "texto"` (gera também PROMPT.md) e `--com-regras` (anexa `~/.jarvis-dev/ai-rules.md`). Sem `--out`, salva em `~/.jarvis-dev/contexts/<dono>__<repo>/`. Em projeto local ou privado, a IA só recebe o contexto se você confirmar.
+
+**Pacote para qualquer IA.** `--pacote` aceita `criar`, `feature` ou `auditoria`, e o projeto pode ser uma pasta ou o nome dele. Ele junta o objetivo, os seus textos (`nucleo.md` e `roteiros/<tipo>.md`), a ficha viva do projeto (branch, alterações, commits e testes, medidos na hora), o `CLAUDE.md` ou `AGENTS.md`, o guia Android se o projeto for de celular e os títulos dos seus padrões. Os textos ficam em `~/contexto-ia`, ou na pasta de `JARVIS_CONTEXTO_DIR`.
+
+- Nenhuma IA é chamada e nada é gravado no projeto. O pacote envia o texto só quando você o cola em algum lugar.
+- Cada parte tem um limite de tamanho. O que não coube é avisado na tela e no próprio texto.
+- `criar` sem indicar um projeto não leva nada da pasta atual.
+- Em projeto com só uma parte de celular, cite o aplicativo Android no objetivo para levar o guia.
 
 ### E-mail (Yahoo)
 
