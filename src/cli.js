@@ -448,7 +448,7 @@ function showHelpText() {
       ['jarvis email watch', 'Avisa quando chega e-mail importante'],
       ['jarvis auditoria --todos', 'Confere todos os projetos, sem rodar os testes'],
       ['jarvis auditoria [projeto] [--corrigir]', 'Testa tudo: saúde do Jarvis, frases que falharam, testes e segurança'],
-      ['jarvis checkup [--notificar]', 'O que merece atenção hoje: e-mail, Jira, Git e GitHub'],
+      ['jarvis checkup [--notificar]', 'O que merece atenção hoje: agenda, e-mail, Jira, Git, GitHub e mouse'],
       ['jarvis ia', 'Testa as IAs da voz, na ordem de uso'],
       ['jarvis ia servidor [iniciar|parar|abrir|automatico]', 'Estado e controle do fcc-server'],
       ['jarvis workspace', 'Projetos da sua pasta, com branch e alterações'],

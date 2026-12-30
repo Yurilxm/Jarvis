@@ -17,6 +17,8 @@ const NOT_APP = /\b(emails?|branch(es)?|commits?|prs?|pull|tasks?|tarefas?|issue
 const lead = (s) => { let t = s; for (let p = ''; p !== t;) { p = t; t = t.replace(/^(agora|ai|la|logo|tambem|entao|ja|so|por favor|(para|pra) mim|o|a|os|as|meu|minha)\s+(?=\S)/, ''); } return t; };
 /** Desligar só vale se a frase for só isso. "Desligar o PC. E aí eu ia tentar…" é alguém contando uma história. */
 const ALONE = '(?: (?:agora|ja|de vez|ai|mesmo|por favor|(?:para|pra) mim|em um minuto|daqui a um minuto))*$';
+/** "Vou dormir, desliga o computador", "desliga o PC que eu vou dormir": o motivo não muda o pedido. */
+const BYE = /^(?:(?:eu|ja|bom|entao) )*vou dormir(?: ja| agora)? (?:(?:entao|e|ai|pode) )*|(?: (?:que|porque|pois))?(?: (?:eu|ja))* vou dormir(?: ja| agora)?$/g;
 const OTHER_THING = /\b(tv|televisao|monitor|tela|luz|celular|telefone|microfone|servidor|bluetooth|mouse|som|escuta|jarvis)\b/;
 const ALL = /^(?:tudo|(?:todos )?(?:os )?(?:meus )?(?:programas|aplicativos|apps)|todas (?:as )?(?:minhas )?(?:janelas|telas))(?: (?:que )?(?:(?:esta|ta|estao|tao|estiver\w*) )?(?:abert[oa]s?)?(?: (?:no|do) (?:meu )?(?:pc|computador))?)?(?: (?:menos|exceto|tirando|so nao) (.+))?$/;
 
@@ -103,8 +105,9 @@ export function pcRequest(text) {
   if (new RegExp(`^(bloque\\w+|trav\\w+|tranc\\w+) ${COMPUTER}`).test(t)) return { acao: 'bloquear' };
   if (stops(plain)) return { acao: 'nao-desligar' };
   if (new RegExp(`\\b(vai|ira|esta|ta|va) (mesmo )?(deslig\\w+|reinici\\w+) ${COMPUTER}|\\b${COMPUTER} vai (mesmo )?(deslig|reinici)\\w+`).test(plain) && plain.split(' ').length <= 16) return { acao: 'vai-desligar' };
-  if (new RegExp(`^(desliga\\w*) ${COMPUTER}${ALONE}`).test(t)) return { acao: 'desligar' };
-  if (new RegExp(`^(reinicia\\w*) ${COMPUTER}${ALONE}`).test(t)) return { acao: 'reiniciar' };
+  const order = t.replace(/[.,!?;]+/g, ' ').replace(/\s+/g, ' ').trim().replace(BYE, '');
+  if (new RegExp(`^(desliga\\w*) ${COMPUTER}${ALONE}`).test(t) || new RegExp(`^(deslig(?:a|ar|ue)) ${COMPUTER}${ALONE}`).test(order) && order !== t) return { acao: 'desligar' };
+  if (new RegExp(`^(reinicia\\w*) ${COMPUTER}${ALONE}`).test(t) || new RegExp(`^(reinici(?:a|ar|e)) ${COMPUTER}${ALONE}`).test(order) && order !== t) return { acao: 'reiniciar' };
   if (/^(minimiza\w* (tudo|as janelas|todas)|mostra\w* a area de trabalho)/.test(t)) return { acao: 'minimizar' };
 
   if (/^((da|de|aperta|faz|usa|manda) )?(um |o )?alt ?(mais )?f ?(4|quatro)\b/.test(t) || /^(fech\w+|encerr\w+) (ess[ae]|est[ae]|a) (janela|programa|tela|aplicativo|jogo)( (aberta|aberto|que (esta|ta) (aberta|aberto|na frente)|da frente|atual))?$/.test(clean(t))) return { acao: 'fechar-frente' };

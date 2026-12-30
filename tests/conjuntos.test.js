@@ -41,7 +41,7 @@ describe('conta da Steam', () => {
 
 test('hora de jogar: pergunta curta, sem listar os jogos', async () => {
   forgetPlay();
-  const d = { apps: async () => ['Spotify', 'WhatsApp', 'Steam', 'Discord'].map((nome) => ({ nome })).concat({ nome: 'Terraria', jogo: true }), launch: async () => true, steam: async () => ({ estado: 'entrou' }), account: async () => ({ estado: 'sem-login' }), volume: async () => {}, windows: true };
+  const d = { apps: async () => ['Spotify', 'WhatsApp', 'Steam', 'Discord'].map((nome) => ({ nome })).concat({ nome: 'Terraria', jogo: true }), launch: async () => true, steam: async () => ({ estado: 'entrou' }), account: async () => ({ estado: 'sem-login' }), volume: async () => {}, mode: async () => ({ estado: 'ok' }), windows: true };
   expect((await runPlay({ acao: 'jogar' }, d)).fala).toBe('Abri tudo da hora do jogo. O Discord está sem conta: é só entrar com a sua. Qual jogo você quer abrir?');
 });
 

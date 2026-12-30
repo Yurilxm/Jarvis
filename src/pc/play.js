@@ -6,6 +6,7 @@ import { findApp, launchApp, listApps } from './apps.js';
 import { driveChat } from './chat-window.js';
 import { isRiot, openRiot, riotSaid } from './games.js';
 import { monitorOn } from './monitor.js';
+import { setMonitorMode } from './monitor-mode.js';
 import { lastOpened } from './requests.js';
 import { enterSteam, saveSteamAccount, steamSaid } from './steam.js';
 import { systemVolume } from './volume.js';
@@ -79,11 +80,11 @@ const readAccount = () => driveChat('discord', { op: 'conta' });
 const leaveAccount = () => driveChat('discord', { op: 'sair' });
 
 /** @returns {Promise<{ fala: string }>} */
-export async function runPlay(r, { speak = async () => {}, apps = listApps, launch = launchApp, account = readAccount, leave = leaveAccount, volume = systemVolume, riot = openRiot, steam = enterSteam, screen = monitorOn, windows = process.platform === 'win32', now = Date.now } = {}) {
+export async function runPlay(r, { speak = async () => {}, apps = listApps, launch = launchApp, account = readAccount, leave = leaveAccount, volume = systemVolume, riot = openRiot, steam = enterSteam, screen = monitorOn, mode = setMonitorMode, windows = process.platform === 'win32', now = Date.now } = {}) {
   if (!windows) return { fala: 'Isso só funciona no Windows.' };
   const pending = waiting;
   waiting = null;
-  if (!pending) Promise.resolve().then(screen).catch(() => {}); // o monitor pode ter sido desligado por voz
+  const lit = pending ? null : Promise.resolve().then(screen).catch(() => {}); // o monitor pode ter sido desligado por voz
   const list = await apps();
   const open = async (jogo) => {
     const [app] = findApp(jogo, list);
@@ -133,6 +134,7 @@ export async function runPlay(r, { speak = async () => {}, apps = listApps, laun
   }
 
   await speak('Hora de jogar! Estou abrindo tudo.', { bargeIn: false });
+  const picture = lit.then(() => mode('fps')).catch(() => ({ estado: 'erro' })); // junto com os programas, sem atrasar
   const missing = [];
   for (const name of PROGRAMS) {
     const app = list.find((a) => normalize(a.nome) === normalize(name));
@@ -144,6 +146,8 @@ export async function runPlay(r, { speak = async () => {}, apps = listApps, laun
     const { estado } = await Promise.resolve(steam()).catch(() => ({ estado: 'nada' }));
     said = `${said} ${steamSaid(estado)}`.trim();
   }
+  const { estado: fps } = await picture;
+  if (fps !== 'ok') said += fps === 'nao-sei' ? ' Falta me ensinar o modo FPS: escolha FPS no menu do monitor e diga, guarda o modo do monitor como FPS.' : ' O monitor não foi para o modo FPS.';
   if (!missing.includes('Discord')) {
     const seen = await Promise.resolve(account()).catch(() => ({ estado: 'erro' }));
     const { minhas, outras } = readAccounts();

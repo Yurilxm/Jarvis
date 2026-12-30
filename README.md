@@ -790,13 +790,18 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | :--- | :--- |
 | "O que eu tenho amanhã?", "Qual é meu próximo compromisso?" | Lê o Google Agenda e os lembretes do Jarvis |
 | "Modo trabalho" | Faz os passos da rotina, em ordem |
-| "Hora de jogar", "bora jogar" | Abre WhatsApp, Steam e Discord, confere se a conta do Discord é a sua (se for a de outra pessoa, sai dela) e pergunta qual jogo abrir |
+| "Hora de jogar", "bora jogar" | Abre Spotify, WhatsApp, Steam e Discord, confere se a conta do Discord é a sua (se for a de outra pessoa, sai dela) e pergunta qual jogo abrir |
 | "Hora de trabalhar", "hora de estudar", "hora de descansar" | As mesmas rotinas, também no painel, em "Comandos", que mostra o que cada uma faz |
 | "Entra na minha conta da Steam" | Escolhe a sua conta na tela da Steam. Antes, uma vez: "minha conta da Steam é…" |
-| "Tô saindo de casa" | Desliga a TV e pergunta se desliga, suspende ou só bloqueia o computador. Sem resposta, bloqueia. Bloqueado, o computador continua ligado e o monitor é desligado de verdade |
-| "Hora de dormir" | Desliga a TV e faz a mesma pergunta. Sem resposta em 40 segundos, só bloqueia: nunca desliga o computador sozinho |
+| "Tô saindo de casa" | Desliga a TV e pergunta se desliga ou suspende o computador ("reinicia" também vale). Sem resposta, não faz nada |
+| "Hora de dormir" | Desliga a TV e faz a mesma pergunta. Nunca desliga sozinho |
 | "Modo dormir", "vou dormir", "suspende o computador" | Só o computador: pergunta e suspende, com os programas como estão |
-| "Desliga tudo" | Pergunta se desliga, suspende ou bloqueia o computador. Não mexe na TV |
+| "Desliga tudo" | Pergunta se desliga ou suspende o computador. Não mexe na TV |
+| "Bloqueia o computador", "suspende o computador", "desliga o computador", "reinicia o computador" | As quatro opções do menu do Windows. Bloquear é na hora; as outras perguntam antes |
+| "Coloca o monitor no modo FPS", "coloca o monitor no modo economia" | Troca o modo de imagem do monitor, depois de você ensinar qual é cada um |
+| "Quero uma feature nova no topx", "quero uma auditoria no nick site" | Pergunta e abre o agente no projeto, planejando com o roteiro certo. Dá para já dizer o que quer: "... para mostrar o ranking" |
+| "Copia o pacote do topx", "copia o pacote de auditoria do nick site" | Copia o pacote de contexto, para colar em qualquer IA |
+| "Quanto de bateria tem o mouse?" | Diz a carga do mouse sem fio (só Logitech com receptor) |
 | "Desliga o monitor", "liga o monitor" | Desliga e liga o monitor (DDC/CI). Mexer no mouse ou no teclado também liga. Se o monitor não aceita, a tela só descansa |
 | "Cheguei em casa", "modo cinema" | Rotinas de casa prontas. Para trocar os passos: "cria a rotina cinema com…" |
 | "Deixe ligar o monitor" | É "desligar" mal ouvido: ele desliga. Vale também para TV, computador, luz e lanterna |
@@ -813,7 +818,7 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "Muda a reunião de amanhã para segunda às 15 horas" | Cria no horário novo e só depois apaga o antigo, com pergunta |
 | "Coloca pagar a luz até sexta no Notion com prioridade alta" | Usa as colunas de data e de prioridade, se a tabela tiver |
 | "Cancela (ou muda) a mensagem agendada para a Ana" | Mexe só na mensagem dessa pessoa |
-| "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 8 passos |
+| "Cria a rotina estudo com abre o Chrome e coloca o volume em 20" | Guarda uma rotina de até 16 passos |
 | "Modo ditado" … "fim do ditado" | Escreve o que você fala onde o cursor estiver |
 | "Digita: bom dia, tudo bem?" | Escreve só essa frase |
 | "Modo rascunho" … "pode colar" | Guarda o que você fala e só escreve quando você pedir. Entende "pensando bem, tira essa parte", "apaga a última frase", "troca quinta por sexta", "deixa mais formal" e "desfaz" |
@@ -825,9 +830,13 @@ Para interromper, **fale por cima**: a fala para e o começo da sua frase é apr
 | "O que está ocupando mais espaço no disco?" | Mede as pastas maiores; nada é apagado |
 | "Abre a Kick no canal do TCK" | Procura o canal na Kick e abre |
 
-Para ligar a agenda, no computador: Google Agenda → Configurações → sua agenda → **Endereço secreto no formato iCal** → copiar. Depois diga "liga a minha agenda". Quem tem esse endereço lê a agenda: ele fica só em `~/.jarvis-dev/agenda.json`. Os compromissos não vão para a IA.
+Para ligar a agenda, no computador: Google Agenda → Configurações → sua agenda → **Endereço secreto no formato iCal** → copiar. Depois diga "liga a minha agenda". Usa mais de uma conta do Google? Repita em cada uma: um compromisso só aparece no endereço da conta em que foi criado. O cartão "Hoje" mostra os de hoje e dos próximos três dias, e "desconecta a minha agenda" esquece todas. Quem tem esse endereço lê a agenda: ele fica só em `~/.jarvis-dev/agenda.json`. Os compromissos não vão para a IA.
 
 O ditado não aperta Enter, não vai para a IA e para sozinho após 90 segundos em silêncio (`dictationIdleMs` em `voice.json`, de 10000 a 600000). Ele só escreve na janela em que começou: com outra na frente, guarda e escreve quando você voltar. No modo rascunho, a IA lê o que você fala e o texto do rascunho, menos o que parece senha ou documento. Ele fica só na memória e, ao colar, volta para a janela em que começou; para outra, clique nela e diga "cola aqui". Passo de rotina que pede confirmação continua pedindo.
+
+**Bateria do mouse.** O Windows não informa a carga de mouse sem fio com receptor. O Jarvis pergunta ao próprio mouse, pelo canal que o G HUB usa, sem mudar nada nele. Funciona nos Logitech que informam a tensão da bateria (medido no G703), e a porcentagem é uma estimativa. Aparece no cartão "Hoje", e o painel avisa uma vez quando chega a 20%. Para outro limite, ponha `"mouseAviso": 30` em `~/.jarvis-dev/voice.json`; `0` desliga o aviso. No cabo ou dormindo, não há porcentagem, e o cartão diz isso.
+
+**Modos de imagem do monitor (FPS, Economia).** O 27M2N3200L obedece à troca pelo cabo de vídeo, mas informa só o número do modo, nunca o nome. Por isso você ensina uma vez: escolha FPS no menu do monitor e diga "guarda o modo do monitor como FPS"; faça o mesmo com Economia. Depois, a hora de jogar usa volume 70 e FPS, e os outros conjuntos usam volume 40 e Economia. As rotinas que você criou ficam como você disse. Depois do jogo, o FPS continua até outro conjunto ou pedido.
 
 **Como o monitor desliga.** Pelo cabo de vídeo (DDC/CI), com o comando de energia: `04` desliga e `01` liga. Desligado assim, ele não acorda sozinho; por isso um vigia fica esperando o primeiro toque no mouse ou no teclado para mandar o `01`, mesmo com o Jarvis fechado. Antes de desligar ou suspender o computador, o monitor fica só em descanso, para a tela de senha não aparecer preta depois. Se o Windows reiniciar sozinho com o monitor desligado, pode ser preciso apertar o botão dele.
 
@@ -858,6 +867,8 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 | `jarvis projeto <nome> detalhes` | README resumido, branches e últimos commits |
 | `jarvis projeto <nome> situacao` | Branch e arquivos alterados |
 | `jarvis projeto <nome> contexto` | Gera o `CONTEXT.md` e copia, sem IA |
+| `jarvis projeto <nome> pacote` | Copia o pacote para IA, com o roteiro de funcionalidade nova |
+| `jarvis projeto <nome> pacote-auditoria` | O mesmo, com o roteiro de auditoria |
 | `jarvis projeto <nome> checagem` | Procura segredos e dependências vulneráveis (só `package.json`), sem IA |
 | `jarvis projeto <nome> auditoria` | Abre o agente em modo de planejamento com um pedido de auditoria |
 | `jarvis agente` | Pergunta projeto, objetivo, escopo e modo, e abre o `fcc-claude` |

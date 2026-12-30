@@ -117,7 +117,8 @@ describe('rotinas de casa', () => {
     const said = [];
     rot.saveRoutine('cheguei em casa', ['liga a TV', 'coloca o volume em 30'], () => true);
     await handleText('cheguei em casa', { execute: true, hasTerminal: false, projects: [], focus: async () => null, speak: async (t) => { said.push(t); }, pc });
-    expect(said[1]).toMatch(/Ainda não tenho uma TV/);
+    expect(said.join('\n')).toMatch(/Ainda não tenho uma TV/);
+    expect(said.join('\n').match(/modo Economia/g)).toHaveLength(1); // ainda sem aprender, diz uma vez como ensinar
     expect(pc.volume).toHaveBeenCalled();
   });
 });

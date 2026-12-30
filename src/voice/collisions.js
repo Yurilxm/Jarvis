@@ -10,7 +10,7 @@ import { looksSecret } from './context-hints.js';
  * sem a frase quando ela pode ter recado, nome, compromisso ou anotação.
  */
 const MAX = 60;
-const PRIVATE = /^(conversa|ditado|notas|email|notion|agenda|lembrete|celular|base|tela|arquivo|chatgpt|rotina|projeto-novo|tarefas)$/;
+const PRIVATE = /^(conversa|ditado|notas|email|notion|agenda|lembrete|celular|base|tela|arquivo|chatgpt|rotina|projeto-novo|projeto-tarefa|tarefas)$/;
 const file = () => dataPath('regras-em-disputa.json');
 
 /** @returns {{ venceu: string, tambem: string[], vezes: number, em: number, frase?: string }[]} da mais comum para a menos */

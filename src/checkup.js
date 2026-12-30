@@ -12,6 +12,11 @@ import { isGitRepo, getGitStatus } from './git/status.js';
 import { getCurrentBranch } from './git/branch.js';
 import { getRepoInfo, listPullRequests } from './github/pr.js';
 import { fetchMyActiveIssues } from './jira/mine.js';
+import { hasCalendar, readEvents } from './pc/calendar-read.js';
+import { withOwn } from './pc/calendar-watch.js';
+import { lowLimit, mouseBattery, mouseItem } from './pc/mouse-battery.js';
+import { handsOff } from './utils/hands-off.js';
+import { readVoiceConfig } from './voice/config.js';
 
 /**
  * Check-up diário: o que merece atenção hoje. Núcleo do `jarvis checkup` e do
@@ -70,11 +75,40 @@ async function checkGitHub(now) {
   return out;
 }
 
+const AHEAD_DAYS = 3;
+const MAX_EVENTS = 8;
+/** Hoje e os próximos três dias. O de hoje pede atenção; o que já terminou sai. */
+export async function checkAgenda(now, { linked = hasCalendar, events = readEvents } = {}) {
+  if (!linked()) return [];
+  const day = (n) => { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+  const found = await events(day(0), day(AHEAD_DAYS + 1));
+  const list = withOwn(found ?? [], day(0), day(AHEAD_DAYS + 1), now).filter((e) => e.fim > now).sort((a, b) => a.inicio - b.inicio);
+  const label = (e) => {
+    if (e.inicio < day(1)) return 'Hoje';
+    if (e.inicio < day(2)) return 'Amanhã';
+    const name = new Date(e.inicio).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' });
+    return name[0].toUpperCase() + name.slice(1);
+  };
+  const out = list.slice(0, MAX_EVENTS).map((e) => item(e.inicio < day(1) ? 'atencao' : 'info', `${label(e)}: ${safeText(e.titulo, 90)}`, e.diaTodo ? 'Agenda · dia todo' : `Agenda · às ${new Date(e.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`));
+  if (list.length > MAX_EVENTS) out.push(item('info', `E mais ${list.length - MAX_EVENTS} na agenda`, 'Pergunte: o que eu tenho essa semana?'));
+  if (found?.falhou) out.push(item('atencao', 'Uma das suas agendas não respondeu', safeText(found.falhou, 160)));
+  else if (!list.length) out.push(item('ok', 'Nada na agenda', `Hoje e nos próximos ${AHEAD_DAYS} dias`));
+  return out;
+}
+
+export async function checkMouse() {
+  if (handsOff()) return [];
+  const found = mouseItem(await mouseBattery(), lowLimit(readVoiceConfig()));
+  return found ? [found] : [];
+}
+
 const CHECKS = [
+  ['Agenda', checkAgenda],
   ['E-mail', checkEmail],
   ['Jira', checkJira],
   ['Repositório', checkRepo],
   ['GitHub', checkGitHub],
+  ['Mouse', checkMouse],
 ];
 
 const ORDER = { atencao: 0, info: 1, ok: 2 };

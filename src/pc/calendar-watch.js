@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
-import { calendarUids, hasCalendar, readEvents } from './calendar-read.js';
+import { calendarLinks, calendarUids, hasCalendar, readEvents } from './calendar-read.js';
 
 /**
  * Avisa dos compromissos: 30 e 5 minutos antes, os do dia inteiro às 8h, e
@@ -84,7 +84,8 @@ export async function dueEvents({ now = Date.now(), events = (a, b) => readEvent
   }
   // Novos na agenda: a primeira leitura só anota os que já existem
   const now_ = (await uids()) ?? null;
-  let vistos = s.vistos;
+  const contas = hash(calendarLinks().join('|')); // ligou outra conta: os dela não são novos
+  let vistos = s.contas === contas ? s.vistos : undefined;
   if (now_) {
     if (vistos) {
       const known = new Set(vistos);
@@ -97,7 +98,7 @@ export async function dueEvents({ now = Date.now(), events = (a, b) => readEvent
     }
     vistos = now_.map(hash);
   }
-  const next = { criados: s.criados.filter((c) => c.inicio > now - DAY), avisados: Object.fromEntries(Object.entries(done).filter(([, at]) => at > now - 2 * DAY)), apagados: young(s.apagados, now), horas: young(s.horas, now), ...(vistos ? { vistos } : {}) };
+  const next = { criados: s.criados.filter((c) => c.inicio > now - DAY), avisados: Object.fromEntries(Object.entries(done).filter(([, at]) => at > now - 2 * DAY)), apagados: young(s.apagados, now), horas: young(s.horas, now), ...(vistos ? { vistos, contas } : {}) };
   if (JSON.stringify(next) !== JSON.stringify(s)) save(next);
   return out;
 }

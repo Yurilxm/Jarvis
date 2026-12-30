@@ -240,7 +240,7 @@ export async function runCalendar(r, { confirmed = false, linked = hasCalendar, 
   if (r.acao === 'desligar') return disconnectCalendar() ? 'Pronto, não leio mais a sua agenda e apaguei o endereço deste computador.' : 'Eu já não estava lendo a sua agenda.';
   if (r.acao === 'ligar') {
     if (await connect()) return 'Agenda ligada. Pergunte, por exemplo: o que eu tenho amanhã?';
-    if (linked()) return 'A sua agenda já está ligada, não precisa de código. Pergunte: o que eu tenho amanhã? Ou diga: coloca reunião na agenda amanhã às 15 horas.';
+    if (linked()) return 'A sua agenda já está ligada. Se falta a de outra conta do Google, copie o endereço secreto dela e diga de novo: liga a minha agenda. Pergunte: o que eu tenho amanhã? Ou diga: coloca reunião na agenda amanhã às 15 horas.';
     await open(SETTINGS);
     return `Abri as configurações do Google Agenda. ${HOW_TO}`;
   }

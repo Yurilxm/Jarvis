@@ -1,10 +1,13 @@
-import { jest } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeEach, jest } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 import { forgetLeaving, runLeaving } from '../src/pc/leaving.js';
-import { createMonitorWake, monitorOff, monitorOn } from '../src/pc/monitor.js';
+import { createMonitorWake, monitorOff, monitorOn, monitorPreset } from '../src/pc/monitor.js';
 import { runPlay } from '../src/pc/play.js';
-import { runSystem } from '../src/pc/system.js';
+import { runSystem, systemRequest } from '../src/pc/system.js';
 import { pcAction } from '../src/voice/pc.js';
+import { knownModes, learnMonitorMode, setMonitorMode } from '../src/pc/monitor-mode.js';
 import { listRoutines, routineCards, routineSteps, saveRoutine } from '../src/voice/routines.js';
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -60,14 +63,6 @@ describe('"desliga o monitor" e "liga o monitor"', () => {
     expect((await runSystem({ acao: 'acender-tela' }, make('ok', 'nao-ligou'))).fala).toMatch(/botão dele/);
     expect((await runSystem({ acao: 'acender-tela' }, { ...make('ok', 'sem-ddc'), run: async () => { throw new Error('x'); } })).fala).toMatch(/botão do monitor/);
   });
-  test('bloqueado usa os dois jeitos; antes de desligar o computador, nunca o DDC/CI', async () => {
-    const both = make('ok');
-    await runSystem({ acao: 'apagar-tela', bloqueado: true }, both);
-    expect([both.monitorOff.mock.calls.length, both.run.mock.calls.length]).toEqual([1, 1]);
-    const rest = make('ok');
-    await runSystem({ acao: 'apagar-tela', sinal: true }, rest);
-    expect([rest.monitorOff.mock.calls.length, rest.run.mock.calls.length]).toEqual([0, 1]);
-  });
   test('dormir e desligar deixam o monitor ligado: a volta do sinal não o acorda', async () => {
     const d = make('ok');
     await runSystem({ acao: 'suspender' }, { ...d, confirmed: true });
@@ -81,21 +76,18 @@ describe('"desliga o monitor" e "liga o monitor"', () => {
 
 describe('saindo de casa', () => {
   afterEach(forgetLeaving);
-  const make = () => ({ tv: async () => {}, lock: async () => true, off: jest.fn(async () => {}), rest: jest.fn(async () => {}), shutdown: jest.fn(async () => true), wait: async () => {}, windows: true });
-  test('bloquear desliga o monitor; desligar só o deixa descansar', async () => {
-    const lock = make();
-    expect((await runLeaving({ acao: 'bloquear' }, lock)).fala).toMatch(/apaguei o monitor/);
-    expect([lock.off.mock.calls.length, lock.rest.mock.calls.length]).toEqual([1, 0]);
+  const make = () => ({ tv: async () => {}, screen: jest.fn(async () => {}), turn: jest.fn(async () => true), windows: true });
+  test('desligar deixa a tela acesa até o fim: apagada, parecia suspensão', async () => {
     const down = make();
-    await runLeaving({ acao: 'desligar' }, down);
+    expect((await runLeaving({ acao: 'desligar' }, down)).fala).toMatch(/A tela fica acesa/);
     await settle();
-    expect([down.off.mock.calls.length, down.rest.mock.calls.length]).toEqual([0, 1]);
+    expect(down.screen).toHaveBeenCalledTimes(1);
   });
   test('não desligou: a tela fica como está', async () => {
-    const d = { ...make(), shutdown: async () => false };
+    const d = { ...make(), turn: async () => false };
     expect((await runLeaving({ acao: 'desligar' }, d)).fala).toMatch(/Não consegui/);
     await settle();
-    expect(d.rest).not.toHaveBeenCalled();
+    expect(d.screen).not.toHaveBeenCalled();
   });
 });
 
@@ -103,7 +95,11 @@ describe('conjuntos', () => {
   test('o que usa a tela do computador liga o monitor antes; o cinema, que é na TV, não', () => {
     for (const nome of ['trabalho', 'descanso', 'cheguei em casa']) expect(routineSteps(nome)[0]).toBe('liga o monitor');
     expect(routineSteps('cinema')).not.toContain('liga o monitor');
-    expect(routineCards().find((c) => c.nome === 'descanso').resumo).not.toMatch(/monitor/);
+    for (const nome of ['trabalho', 'descanso', 'estudo', 'cheguei em casa', 'cinema'].filter((n) => listRoutines()[n])) {
+      expect(routineSteps(nome)).toContain('coloca o monitor no modo economia');
+      expect(routineSteps(nome).filter((p) => /volume/.test(p))).toEqual([expect.stringMatching(/em 40$/)]);
+    }
+    expect(routineCards().find((c) => c.nome === 'descanso').resumo).not.toMatch(/liga o monitor/);
   });
   test('o passo não é gravado, e quem já fala do monitor decide', () => {
     saveRoutine('leitura', ['abre o Chrome', 'desliga o monitor'], () => true);
@@ -146,5 +142,34 @@ describe('o computador acordou', () => {
     wake.phones(1); await settle();
     expect(d.light).toHaveBeenCalledTimes(1);
     wake.stop();
+  });
+});
+
+describe('modo de imagem do monitor', () => {
+  beforeEach(() => fs.rmSync(path.join(process.env.JARVIS_DEV_DIR, 'monitor-modos.json'), { force: true }));
+  test.each([
+    ['coloca o monitor no modo economia', { acao: 'modo-monitor', valor: 'economia' }], ['bota o monitor em FPS', { acao: 'modo-monitor', valor: 'fps' }],
+    ['guarda o modo do monitor como FPS', { acao: 'guardar-modo', valor: 'fps' }], ['esse é o modo economia do monitor', { acao: 'guardar-modo', valor: 'economia' }],
+    ['liga o monitor', { acao: 'acender-tela' }], ['quantos FPS o meu monitor aguenta?', null], ['não coloca o monitor em FPS', null],
+  ])('%s', (f, r) => { if (r) expect(systemRequest(f)).toEqual(r); else expect(String(systemRequest(f)?.acao)).not.toMatch(/modo/); });
+
+  test('sem ter aprendido, não adivinha nem mexe no monitor', async () => {
+    const preset = jest.fn();
+    expect(await setMonitorMode('fps', { preset })).toEqual({ estado: 'nao-sei', fala: expect.stringMatching(/guarda o modo do monitor como FPS/) });
+    expect(preset).not.toHaveBeenCalled();
+  });
+  test('aprende o que está na tela, troca e confere se mudou', async () => {
+    await learnMonitorMode('fps', { preset: async () => 5 });
+    expect((await learnMonitorMode('economia', { preset: async () => 5 })).fala).toMatch(/mesmo modo que guardei como FPS/);
+    expect((await learnMonitorMode('economia', { preset: async () => 'desligado' })).fala).toMatch(/Não guardei/);
+    expect(knownModes()).toEqual({ fps: 5 });
+    await learnMonitorMode('economia', { preset: async () => 11 });
+    const preset = jest.fn(async (n) => n);
+    expect((await setMonitorMode('economia', { preset })).estado).toBe('ok');
+    expect(preset).toHaveBeenCalledWith(11);
+    expect((await setMonitorMode('fps', { preset: async () => 1 })).estado).toBe('nao-mudou');
+  });
+  test('resposta estranha do Windows não vira número', async () => {
+    for (const [out, wanted] of [['5', 5], ['desligado', 'desligado'], ['', 'sem-ddc'], ['erro 5', 'sem-ddc']]) expect(await monitorPreset(5, { run: async () => out, windows: true })).toBe(wanted);
   });
 });

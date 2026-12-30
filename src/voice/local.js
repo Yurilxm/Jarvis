@@ -32,6 +32,7 @@ import { countRequest, runCount } from '../workspace/count.js';
 import { contextRequest, runContextRequest } from '../workspace/personal-context.js';
 import { findAnywhere } from '../workspace/mention.js';
 import { newProjectRequest, runNewProject } from '../workspace/new-project.js';
+import { runTaskRequest, taskRequest } from '../workspace/task-request.js';
 import { editDistance, matchIntent, normalize, stripPoliteness, stripWakeWord } from './intentMatcher.js';
 import { mailTopic } from './mail.js';
 import { mailRequest } from '../email/requests.js';
@@ -87,6 +88,7 @@ const RULES = [
   ['favorito', 'Abre um favorito do Chrome', (said, { project }) => favoriteRequest(said, { project })],
   ['contagem', 'Conta os projetos da pasta', (said) => countRequest(said)],
   ['projeto-novo', 'Cria um projeto e abre o agente', (said) => newProjectRequest(said)],
+  ['projeto-tarefa', 'Leva um pedido do projeto ao agente, ou copia o pacote para IA', (said, { projects }) => taskRequest(said, { projects })],
   ['base', 'Sua base de contexto', (said) => contextRequest(said)],
   ['ditado', 'Digita o que você falar', (said) => dictationRequest(said)],
   ['rotina', 'Suas rotinas', (said) => routineRequest(said)],
@@ -208,7 +210,12 @@ export async function localAction({ tipo, pedido, descricao }, { speak, confirme
     onOutput?.('Espaço em disco', linhas);
     await speak(fala, { maxChars: 900 });
   } else if (tipo === 'janelas') await speak(await runWindows(pedido, deps.janelas));
-  else if (tipo === 'sistema' || tipo === 'projeto-novo') {
+  else if (tipo === 'projeto-tarefa') {
+    const { fala, pergunta, pedido: novo, linhas } = await runTaskRequest(pedido, { confirmed, openWindow, ...deps.tarefa });
+    if (pergunta) return ask(pergunta, novo);
+    if (linhas) onOutput?.('Pacote para IA', linhas);
+    await speak(fala, { maxChars: 700 });
+  } else if (tipo === 'sistema' || tipo === 'projeto-novo') {
     const { fala, pergunta, pedido: novo } = tipo === 'sistema' ? await runSystem(pedido, { confirmed, ...deps.sistema }) : await runNewProject(pedido, { confirmed, openWindow, ...deps.projeto });
     if (pergunta) return ask(pergunta, novo);
     await speak(fala, { maxChars: 700 });
@@ -287,8 +294,9 @@ export function splitSteps(text, opts) {
   const said = whole.replace(PHONE_FIRST, '');
   const onPhone = said !== whole;
   if (notepadRequest(said)?.acao === 'escrever' || chatGptRequest(said) || gameRequest(said) || favoriteRequest(said)) return [];
+  if (leavingRequest(said) || /^(desligar|reiniciar)$/.test(pcRequest(said)?.acao ?? '')) return []; // "vou dormir, desliga o computador"
   if (volumeRequest(said)?.acao === 'volume-atual') return []; // "aumenta, me fala quanto tá"
-  if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
+  if (/\b(agente|e-?mails?|commit|mensagem)\b/i.test(said) || newProjectRequest(said) || taskRequest(said, opts) || contextRequest(said) || dictationRequest(said) || routineRequest(said) || windowsRequest(said) || calendarRequest(said) || reminderRequest(said) || webRequest(said)?.acao === 'pesquisar') return [];
   const parts = said.split(JOIN).map((p) => p.replace(/^(depois|também|tambem)\s+/i, '').replace(/[\s.,;!?]+$/, '')).filter(Boolean);
   if (onPhone) for (let i = 0; i < parts.length && !HERE.test(parts[i]); i++) parts[i] += ' no celular';
   return (parts.length > 1 || onPhone) && parts.length <= MAX_STEPS && parts.every((p) => isKnown(p, opts)) ? parts : [];

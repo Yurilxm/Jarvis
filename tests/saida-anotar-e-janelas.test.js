@@ -14,29 +14,29 @@ import { handleText } from '../src/voice/handlers.js';
 
 describe('saindo de casa', () => {
   beforeEach(() => forgetLeaving());
-  const make = () => ({ tv: jest.fn(async () => { throw new Error('dormindo'); }), lock: jest.fn(async () => true), off: jest.fn(async () => {}), shutdown: jest.fn(async () => true), wait: async () => {}, windows: true });
+  const make = () => ({ tv: jest.fn(async () => { throw new Error('dormindo'); }), lock: jest.fn(async () => true), screen: jest.fn(async () => {}), turn: jest.fn(async () => true), windows: true });
   test('pergunta antes; a TV dormindo não atrapalha', async () => {
     const d = make();
-    expect((await runLeaving({ acao: 'saindo' }, d)).fala).toMatch(/Desligo, suspendo ou só bloqueio o computador\?/);
+    expect((await runLeaving({ acao: 'saindo' }, d)).fala).toMatch(/Desligo ou suspendo o computador\?/);
     expect(d.lock).not.toHaveBeenCalled();
-    expect(d.shutdown).not.toHaveBeenCalled();
+    expect(d.turn).not.toHaveBeenCalled();
   });
-  test.each([['desliga', 'desligar'], ['pode desligar, vou demorar', 'desligar'], ['só bloqueia', 'bloquear'], ['não vou demorar', 'bloquear'], ['não desliga, só bloqueia', 'bloquear'], ['vou ali e já volto', 'bloquear'], ['não, deixa', 'nada']])('%s → %s', async (f, acao) => {
+  test.each([['desliga', 'desligar'], ['pode desligar, vou demorar', 'desligar'], ['só bloqueia', 'qual'], ['não vou demorar', 'qual'], ['não desliga, só bloqueia', 'qual'], ['vou ali e já volto', 'qual'], ['não, deixa', 'nada']])('%s → %s', async (f, acao) => {
     await runLeaving({ acao: 'saindo' }, make());
     expect(leavingRequest(f)).toEqual({ acao });
   });
   test('sem a pergunta aberta, "desliga" não é com ele, e conversa não dispara', () => {
     for (const f of ['desliga', 'vou ali e já volto', 'tô saindo do grupo', 'ele tá saindo de casa agora', 'tô saindo']) expect(leavingRequest(f)).toBeNull();
-    expect(leavingRequest('tô saindo de casa rapidinho')).toEqual({ acao: 'saindo', logo: 'bloquear' });
+    expect(leavingRequest('tô saindo de casa rapidinho')).toEqual({ acao: 'saindo' });
   });
-  test('sem resposta, só bloqueia', async () => {
+  test('sem resposta, não faz nada', async () => {
     jest.useFakeTimers();
     const d = make();
     await runLeaving({ acao: 'saindo' }, d);
     await jest.advanceTimersByTimeAsync(41000);
     jest.useRealTimers();
-    expect(d.lock).toHaveBeenCalledTimes(1);
-    expect(d.shutdown).not.toHaveBeenCalled();
+    expect(d.lock).not.toHaveBeenCalled();
+    expect(d.turn).not.toHaveBeenCalled();
   });
   test('na conversa, "desliga" responde à pergunta em vez de encerrar', async () => {
     const d = make();
@@ -44,7 +44,7 @@ describe('saindo de casa', () => {
     const opts = { execute: true, projects: [], focus: async () => null, interpret: async () => ({ answer: 'IA' }), speak: async (t) => { said.push(t); }, local: { saindo: d } };
     await handleText('tô saindo de casa', opts);
     await handleText('Desliga.', opts);
-    expect(d.shutdown).toHaveBeenCalledTimes(1);
+    expect(d.turn).toHaveBeenCalledTimes(1);
     expect((await handleText('Desliga.', opts)).action).toBe('cancel');
   });
 });
@@ -60,6 +60,13 @@ describe('hora de jogar', () => {
     expect(readAccounts()).toEqual({ minhas: ['euzinho'], outras: ['dele'] });
     expect((await runPlay(playRequest('Valorant'), d)).fala).toMatch(/Abrindo VALORANT/);
     expect(d.riot).toHaveBeenCalledTimes(1);
+  });
+  test('monitor em FPS; sem ter aprendido qual é, diz como ensinar', async () => {
+    const mode = jest.fn(async () => ({ estado: 'ok' }));
+    expect((await runPlay({ acao: 'jogar' }, make({ mode }))).fala).not.toMatch(/FPS/);
+    expect(mode).toHaveBeenCalledWith('fps');
+    forgetPlay();
+    expect((await runPlay({ acao: 'jogar' }, make())).fala).toMatch(/Falta me ensinar o modo FPS/);
   });
   test('"essa conta não é minha": só com o Discord em assunto, e nunca sai da conta da pessoa', async () => {
     const f = 'Essa conta não é minha. Tem como você sair? Essa daí é do meu irmão.';
