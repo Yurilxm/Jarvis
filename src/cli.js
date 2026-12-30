@@ -467,6 +467,7 @@ function showHelpText() {
       ['jarvis base [adicionar <arquivo>|colar [nome]|anotar "texto"|abrir]', 'Seus textos sobre você, que vão junto para o agente'],
       ['jarvis contexto [url|pasta]', 'Gera CONTEXT.md para colar em uma IA (alias: ctx)'],
       ['jarvis contexto --objetivo "..."', 'Gera também PROMPT.md (--com-regras, --copiar, --sem-ia)'],
+      ['jarvis contexto <projeto> --pacote feature', 'Pacote para qualquer IA: criar, feature ou auditoria (--objetivo, --copiar)'],
       ['jarvis transcrever <img>', 'OCR híbrido (RapidOCR local + Gemini Vision)'],
       ['jarvis transcrever <img> --local', 'Força OCR local (sem IA)'],
       ['jarvis transcrever <img> --ia', 'Força transcrição via Gemini Vision'],

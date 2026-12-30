@@ -85,7 +85,7 @@ export function analyzeDirectory(root, opts) {
 }
 
 /** Dono e nome a partir do remote origin, se for do GitHub. */
-function identifyLocal(root) {
+export function identifyLocal(root) {
   try {
     const { owner, repo } = parseGithubUrl(safeGit(root, ['remote', 'get-url', 'origin']) || '');
     return { owner, repo };

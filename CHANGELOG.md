@@ -10,6 +10,7 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- `jarvis contexto <projeto> --pacote criar|feature|auditoria`: junta os seus textos de `~/contexto-ia`, a ficha viva e as regras do projeto em um pacote para colar em qualquer IA.
 - "Quantos projetos eu tenho e quantos têm README?" responde com números, em vez de abrir um README.
 - WhatsApp: contato com status novo não é mais confundido com os recados da busca ("há mais de uma conversa").
 - "Meia-noite e onze" e "desejando feliz natal e fala…" são entendidos. "Não, pode apagar" vale como sim quando dá para desfazer.

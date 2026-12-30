@@ -9,6 +9,8 @@ import path from 'node:path';
 process.env.JARVIS_DEV_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-teste-'));
 const pasta = process.env.JARVIS_DEV_DIR;
 process.once('exit', () => fs.rmSync(pasta, { recursive: true, force: true }));
+// A pasta de contexto da pessoa também não entra nos testes
+process.env.JARVIS_CONTEXTO_DIR = path.join(pasta, 'contexto-ia');
 // Nenhum teste abre janela, digita ou fecha programa de quem está usando o computador
 process.env.JARVIS_SEM_JANELAS = '1';
 // Favoritos de mentira: os do Chrome de quem roda o teste mudariam o resultado
