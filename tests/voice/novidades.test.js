@@ -162,12 +162,12 @@ describe('janelas e disco', () => {
 });
 
 describe('base de contexto em todo projeto', () => {
-  test('projeto novo e existente levam a base, e ninguém consegue tirá-la', () => {
+  test('projeto novo e existente levam a base, e ninguém consegue tirá-la', async () => {
     base.addText('Prefiro TypeScript e textos em português.', 'preferencias');
     expect(base.personalContext('qualquer coisa', home)).toMatch(/Prefiro TypeScript/);
-    const { brief } = agent.prepareTask({ project: { name: 'x', path: home }, goal: 'fazer login', about: '', mode: 'planejar' });
+    const { brief } = await agent.prepareTask({ project: { name: 'x', path: home }, goal: 'fazer login', context: '', mode: 'planejar' });
     const task = fs.readFileSync(brief, 'utf-8');
-    expect(task).toMatch(/Leia inteira antes de propor/);
+    expect(task).toMatch(/Leia inteiro antes de propor/);
     expect(task).toMatch(/Prefiro TypeScript/);
   });
 

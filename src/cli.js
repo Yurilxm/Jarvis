@@ -459,6 +459,7 @@ function showHelpText() {
       ['jarvis rotina [listar|<nome>|criar|apagar]', 'Vários pedidos com um nome: "modo trabalho"'],
       ['jarvis disco', 'Mostra o que mais ocupa o disco, sem apagar nada'],
       ['jarvis agente ["tarefa"]', 'Abre o fcc-claude em um projeto: planeja por padrão, --editar pergunta antes'],
+      ['jarvis agente "tarefa" --projeto x --simular', 'Mostra o contexto que iria (--roteiro criar, feature ou auditoria)'],
       ['jarvis atalho', 'Cria o ícone do Jarvis na área de trabalho e no menu Iniciar'],
       ['jarvis painel --encerrar', 'Encerra de vez, sem ficar em segundo plano para o celular'],
       ['jarvis painel --abrir', 'Abre o painel como aplicativo, sem prender o terminal'],

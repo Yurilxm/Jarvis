@@ -46,5 +46,5 @@ export async function runAuditoria(args) {
   if (!issues.length) return undefined;
   if (!values.corrigir) return dim(`  Para o agente criar os testes e corrigir, com a sua aprovação: jarvis auditoria ${project.path === JARVIS ? '' : `${path.basename(project.path)} `}--corrigir`);
   const { runAgente } = await import('./agente.js');
-  return runAgente(['--pedido', saveRequest({ projeto: project.name, pasta: project.path, objetivo: GOAL, dados: sanitizeDiff(issues.join('\n')) })]);
+  return runAgente(['--pedido', saveRequest({ projeto: project.name, pasta: project.path, tipo: 'auditoria', objetivo: GOAL, dados: sanitizeDiff(issues.join('\n')) })]);
 }

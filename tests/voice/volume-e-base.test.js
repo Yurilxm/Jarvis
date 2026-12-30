@@ -144,18 +144,18 @@ describe('calendário', () => {
 });
 
 describe('base de contexto', () => {
-  test('entra na tarefa do agente, sem segredos; a de mobile só em projeto de celular', () => {
+  test('entra na tarefa do agente, sem segredos; a de mobile só em projeto de celular', async () => {
     const from = path.join(home, 'origem'); fs.mkdirSync(from);
     fs.writeFileSync(path.join(from, 'contexto.md'), `Uso Next.js. Chave ${'ghp_'}abcdefghijklmnopqrstuvwxyz0123456789`);
     fs.writeFileSync(path.join(from, 'contexto-mobile.md'), 'Uso Expo.');
     expect(base.addContext(path.join(from, 'contexto.md'))).toEqual({ nome: 'contexto.md', trocado: false });
     base.addContext(path.join(from, 'contexto-mobile.md'));
     base.addNote('prefiro TypeScript');
-    const brief = (goal) => { const t = agent.prepareTask({ project: { name: 'x', path: home }, goal, mode: 'planejar' }); expect(t.args.join(' ')).not.toContain('Next.js'); return fs.readFileSync(t.brief, 'utf-8'); };
-    const web = brief('Criar um site de bolos');
+    const brief = async (goal) => { const t = await agent.prepareTask({ project: { name: 'x', path: home }, goal, mode: 'planejar' }); expect(t.args.join(' ')).not.toContain('Next.js'); return fs.readFileSync(t.brief, 'utf-8'); };
+    const web = await brief('Criar um site de bolos');
     expect(web).toMatch(/Base de contexto[\s\S]*- Prefiro TypeScript[\s\S]*Uso Next\.js/);
     expect(web).not.toMatch(/ghp_abc|Expo/);
-    expect(brief('Criar um aplicativo de treino')).toContain('Uso Expo.');
+    expect(await brief('Criar um aplicativo de treino')).toContain('Uso Expo.');
   });
 
   test('recusa o que não é texto e guarda a versão anterior ao trocar', () => {
