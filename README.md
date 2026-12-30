@@ -1,6 +1,12 @@
 # 🤖 Jarvis Dev
 
-Assistente de desenvolvimento por linha de comando — commits inteligentes, gestão de branches, Pull Requests do GitHub, integração com Jira, revisão de código com IA, geração de documentação, OCR híbrido e wake word local por voz.
+Assistente pessoal e de desenvolvimento, por voz, painel, terminal e aplicativo Android.
+
+- **Para programar:** commits com IA, branches, Pull Requests, Jira, revisão de código, documentação, auditoria e um agente que já abre com o contexto do projeto.
+- **Para o dia a dia:** programas, janelas, mensagens, agenda, e-mail, lembretes e TV, falando com ele.
+- **Privacidade:** a escuta, a transcrição e a voz funcionam offline. Enviar mensagem, excluir ou desligar pede confirmação.
+
+O controle do computador, o painel em segundo plano e a voz natural foram feitos para o Windows. Os comandos de desenvolvimento também rodam no Linux.
 
 **Versão:** 2.2.0
 
@@ -85,6 +91,7 @@ Assistente de desenvolvimento por linha de comando — commits inteligentes, ges
 
 ### Contexto para IA
 - `jarvis contexto [url|pasta]` gera um CONTEXT.md compacto (stack, estrutura, testes, CI, commits, README) sem executar nada do projeto
+- `jarvis contexto <projeto> --pacote criar|feature|auditoria --copiar` junta seu modo de trabalho, o roteiro da tarefa, as regras e o estado atual do projeto, pronto para colar em qualquer IA
 
 ### E-mail do Yahoo
 - No painel, marque vários e-mails e exclua todos com uma pergunta só. Vão para a lixeira da conta, nunca são apagados de vez
