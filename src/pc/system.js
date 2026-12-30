@@ -1,3 +1,5 @@
+import { learnMonitorMode, modeRequest, setMonitorMode } from './monitor-mode.js';
+import { mouseBattery, mouseSaid } from './mouse-battery.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,6 +58,7 @@ const INFO = {
     const b = await json(d.run, "$b=Get-CimInstance Win32_Battery | Select-Object -First 1; @{ c=$b.EstimatedChargeRemaining; s=$b.BatteryStatus }");
     return b.c == null ? 'Este computador não tem bateria.' : `A bateria está em ${b.c} por cento${b.s === 2 ? ', na tomada' : ''}.`;
   },
+  mouse: async (d) => mouseSaid(await mouseBattery({ run: d.run })),
   ligado: async (d) => {
     const min = Math.round(d.os.uptime() / 60);
     const [days, hours] = [Math.floor(min / 1440), Math.floor((min % 1440) / 60)];
@@ -98,7 +101,9 @@ const PROJECT = /\b(projetos?|repositorio|branch(es)?|jarvis|codigo|commits?|ema
 /** @returns {{ acao: string, assunto?: string, valor?: string }|null} */
 export function systemRequest(text) {
   const t = normalize(stripWakeWord(text));
-  if (/\bnao (quero|precisa|abr|mex|desl|tir|apag)/.test(t)) return null;
+  if (/\bnao (quero|precisa|abr|mex|desl|tir|apag|suspend|hibern|e (pra|para) suspend)/.test(t)) return null;
+  const mode = modeRequest(t);
+  if (mode) return mode;
   const about = !PROJECT.test(t);
   const asks = /\b(qual|quais|quanto|quanta|quantos|como|diz|dizer|diga|fala|falar|fale|me ve|ver|ve|mostra|sabe|saber|ta|esta|tem|tenho|que|sobr\w+)\b/.test(t);
   const info = (assunto) => ({ acao: 'info', assunto });
@@ -141,6 +146,8 @@ export function systemRequest(text) {
   if (/\b(memoria|ram)\b/.test(t) && (MACHINE.test(t) || /\b(uso|usando|livre|quanto|quanta)\b/.test(t)) && !/\b(o que e|serve|voce tem|sua)\b/.test(t)) return info('memoria');
   if (/\b(processador|cpu)\b/.test(t) && !/\b(o que e|serve|melhor|preco)\b/.test(t)) return info('processador');
   if (/\b(programas?|janelas?|aplicativos?|o que)\b.*\babert[oa]s?\b/.test(t) && !/\bpr\b/.test(t)) return info('abertos');
+  if (/\bmouse\b/.test(t) && /\b(bateria|carga|carregad\w)\b/.test(t)) return info('mouse');
+  if (/\bdpi\b/.test(t) && /\b(qual|quais|quantos?|que|como|ver|mostr\w+|diz|fala)\b/.test(t) && !/\b(monitor|tela|imagem|foto|celular|melhor|ideal|significa|e dpi)\b/.test(t)) return info('mouse');
   if (/\bbateria\b/.test(t) && !/\bbateria nao\b/.test(t)) return info('bateria');
   if (/\b(quanto tempo|desde quando)\b.*\bligad\w\b/.test(t)) return info('ligado');
   if (/\b(internet|wi-? ?fi|rede)\b.*\b(funciona\w*|caiu|conectad\w|normal|ligad\w|boa)\b|\b(meu|o) ip\b/.test(t)) return info('rede');
@@ -195,10 +202,10 @@ export async function runSystem(r, { confirmed = false, ...deps } = {}) {
       return { fala: lit === 'ok' ? 'Liguei o monitor.' : lit === 'nao-ligou' ? 'Mandei ligar, mas o monitor continua desligado. Aperte o botão dele.' : 'Acendi a tela. Se ela continuar apagada, aperte o botão do monitor.' };
     }
     case 'mouse': return { fala: 'O mouse eu não consigo ligar nem desligar: isso é no botão dele. O monitor eu consigo.' };
-    // `sinal`: só o descanso do Windows, para quem vai desligar o computador. `bloqueado`: os dois, porque na tela de bloqueio há mais de um jeito de acordar
+    case 'modo-monitor': return { fala: (await setMonitorMode(r.valor, d.modo)).fala };
+    case 'guardar-modo': return learnMonitorMode(r.valor, d.modo);
     case 'apagar-tela': {
-      const off = !r.sinal && await d.monitorOff() === 'ok';
-      if (off && !r.bloqueado) return { fala: 'Desliguei o monitor. Para voltar, mexa no mouse ou diga: liga o monitor.' };
+      if (await d.monitorOff() === 'ok') return { fala: 'Desliguei o monitor. Para voltar, mexa no mouse ou diga: liga o monitor.' };
       await d.run("(Add-Type -PassThru -Name M -Namespace J -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);')::PostMessage([IntPtr]0xffff,0x112,[IntPtr]0xf170,[IntPtr]2) | Out-Null");
       return { fala: 'Apaguei a tela. Para voltar, diga: liga o monitor. Mexer no mouse também acende.' };
     }

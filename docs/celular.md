@@ -101,7 +101,7 @@ Janelas abertas como administrador não aceitam toque nem teclado de fora: é um
 
 Em **Comandos**, no alto, ficam os conjuntos: hora de jogar, trabalhar, descansar, dormir, cinema e saindo de casa. **Fazer agora** faz tudo; os que desligam ou bloqueiam algo pedem dois toques.
 
-**Hora de dormir** e **Saindo de casa** desligam a TV Box e perguntam se é para desligar, suspender ou só bloquear o computador. Responda no próprio aplicativo, falando ou escrevendo. Sem resposta em 40 segundos, ele só bloqueia e apaga o monitor. Se escolher desligar, há um minuto para dizer "cancela o desligamento".
+**Hora de dormir** e **Saindo de casa** desligam a TV Box e perguntam se é para desligar ou suspender o computador. Responda no próprio aplicativo, falando ou escrevendo. Sem resposta em 40 segundos, ele não faz nada. Se escolher desligar, há um minuto para dizer "cancela o desligamento".
 
 ## Atualizar pelo próprio celular
 

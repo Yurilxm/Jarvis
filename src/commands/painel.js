@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { createDpiWatch, createMouseWatcher, lowLimit } from '../pc/mouse-battery.js';
 import { claimDailyCheckup, runChecks, summarizeCheckup } from '../checkup.js';
 import { refreshExtension } from '../email/extension-setup.js';
 import { createMailWatcher, describeNew } from '../email/watch.js';
@@ -19,7 +20,7 @@ import { codeStamp } from '../painel/version.js';
 import { addText } from '../workspace/personal-context.js';
 import { listWorkspace } from '../workspace/projects.js';
 import { createMessagesCard } from '../painel/messages.js';
-import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard } from '../painel/cards.js';
+import { cached, createMailPulse, emailCard, jiraCard, openEmail, projectsCard, systemsCard, todayCard } from '../painel/cards.js';
 import { PanelHub } from '../painel/hub.js';
 import { openTogether, togetherSaid } from '../painel/together.js';
 import { createMailKeeper } from '../email/keep-open.js';
@@ -74,6 +75,7 @@ function enterProject() {
  */
 function startRoutine(hub, notifySystem, cards) {
   const checkMail = createMailWatcher();
+  const checkMouse = createMouseWatcher({ limit: () => lowLimit(readVoiceConfig()) });
   const tell = async (title, text, toPhone = false) => {
     hub.add('jarvis', `${title}: ${text}`);
     if (toPhone) hub.notice(title, text);
@@ -88,6 +90,8 @@ function startRoutine(hub, notifySystem, cards) {
         if (isPhoneboxEnabled()) await pushMailAlert(fresh.length).catch(() => {});
       }
     } catch { /* o cartão de e-mail já mostra o motivo */ }
+    const mouse = await checkMouse().catch(() => null); // sem leitura, o cartão "Hoje" diz o motivo
+    if (mouse) await tell('Bateria do mouse', mouse, true);
     if (isPhoneboxEnabled()) {
       const [email, jira, hoje] = await Promise.all([cards.email, cards.jira, cards.hoje].map((c) => c(false).catch(() => null)));
       await pushSummary({ email, jira, hoje }).catch(() => {}); // celular fora do ar não atrapalha o painel
@@ -178,7 +182,8 @@ export async function runPainel(args) {
   // Desligou o microfone no botão: continua desligado até ligar de novo ou entrar no Windows
   const voice = new VoiceLink({ remember: (on) => updateVoiceConfig({ escuta: on }) });
   const inbox = createMessagesCard({ toPhone: (order) => server.toPhone(order) });
-  const cards = { conjuntos: cached(async () => ({ conjuntos: routineCards() }), 1000), mensagens: inbox, email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: cached(runChecks, 5 * 60000), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
+  let todaySeen = 0; // o painel à mostra pede este cartão a cada 2 minutos
+  const cards = { conjuntos: cached(async () => ({ conjuntos: routineCards() }), 1000), mensagens: inbox, email: cached(emailCard, 60000), jira: cached(jiraCard, 60000), hoje: todayCard(cached(runChecks, 5 * 60000), { looked: () => { todaySeen = Date.now(); } }), projetos: cached(projectsCard, 2 * 60000), sistemas: cached(() => systemsCard({ providers: voiceProviders }), 5000) };
   let requestStop = () => {};
   const server = createPanelServer({
     onQuit: () => requestStop(),
@@ -247,6 +252,7 @@ export async function runPainel(args) {
   };
   mail();
   const keepTimer = setInterval(mail, KEEP_MAIL_MS);
+  const dpi = createDpiWatch({ watched: () => Date.now() - todaySeen < 150000, changed: () => hub.emit('cartao', { dados: 'hoje' }) });
   const routine = startRoutine(hub, Boolean(values.avisos), cards);
   // Tirou e pôs o cabo: a ligação volta sozinha
   const cable = () => { if (readVoiceConfig().celularCabo) linkCable(link.port).catch(() => {}); };
@@ -255,7 +261,7 @@ export async function runPainel(args) {
   // Ninguém mexe na TV há um minuto: solta, para o celular entrar direto
   const tvTimer = setInterval(() => dropIdleTv().catch(() => {}), 30 * 1000);
   voice.on('status', ({ voz }) => { if (voz === 'escutando' || voz === 'transcrevendo') hush(); });
-  hub.on('cartao', () => inbox.soon());
+  hub.on('cartao', ({ dados }) => { if (dados === 'mensagens') inbox.soon(); });
   hub.on('mensagem', (m) => { if (m.de === 'voce') hush(); });
   const tellNow = (titulo, texto, inteiro = texto) => {
     hub.add('jarvis', inteiro, { aviso: true });
@@ -312,6 +318,7 @@ export async function runPainel(args) {
   awake.stop();
   monitor?.stop();
   pointer?.stop();
+  dpi.stop();
   inbox.stop();
   stopHearing();
   stopNeural();

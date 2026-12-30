@@ -10,6 +10,15 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- Painel: ações "Copiar pacote para IA" e "Copiar pacote de auditoria" em cada projeto.
+- Voz e conversa: "quero uma feature nova no topx", "quero uma auditoria no nick site" e "copia o pacote do topx".
+- Bateria do mouse sem fio (Logitech com receptor) no cartão "Hoje" e por voz, com aviso quando está baixa. Antes, a pergunta sobre o mouse respondia sobre o computador.
+- Modos de imagem do monitor (FPS, Economia), ensinados uma vez: hora de jogar usa FPS, e os outros conjuntos, volume 40 e Economia.
+- Saindo de casa e hora de dormir só desligam ou suspendem (ou reiniciam, se pedir). Bloquear é só com "bloqueia o computador", e sem resposta nada acontece.
+- Corrigido: "pode desligar, vou dormir" suspendia; "não suspende" perguntava se era para suspender; e a tela apagava no minuto antes de desligar, parecendo suspensão.
+- Agenda de mais de uma conta do Google, e os compromissos de hoje e dos próximos três dias no cartão "Hoje". Antes, só uma conta era lida, e o que estava em outra nunca avisava.
+- O cartão "Hoje" mostra o DPI do mouse, atualizado em poucos segundos. Também por voz: "qual o DPI do mouse?".
+- Hora de trabalhar abre o WhatsApp, e uma rotina aceita até 12 passos.
 - `jarvis agente` leva o mesmo pacote de contexto, com o roteiro da tarefa (`--roteiro` troca), e mostra o que foi enviado e o que faltou.
 - `jarvis contexto <projeto> --pacote criar|feature|auditoria`: junta os seus textos de `~/contexto-ia`, a ficha viva e as regras do projeto em um pacote para colar em qualquer IA.
 - "Quantos projetos eu tenho e quantos têm README?" responde com números, em vez de abrir um README.

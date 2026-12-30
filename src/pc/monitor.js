@@ -31,19 +31,26 @@ public static class JarvisMonitor {
   static Notice keep; static bool dark; static volatile bool lit;
 
   // Os identificadores valem para uma vez só: o monitor pode sumir e voltar
-  static List<int> Visit(int send) {
+  static List<int> Visit(int send, byte code = 0xD6) {
     var found = new List<int>(); var screens = new List<IntPtr>();
     EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, a, b, c) => { screens.Add(m); return true; }, IntPtr.Zero);
     foreach (var m in screens) {
       uint n; if (!GetNumberOfPhysicalMonitorsFromHMONITOR(m, out n) || n == 0) continue;
       var list = new PM[n]; if (!GetPhysicalMonitorsFromHMONITOR(m, n, list)) continue;
       foreach (var p in list) {
-        if (send >= 0) found.Add(SetVCPFeature(p.h, 0xD6, (uint)send) ? 1 : 0);
-        else { uint v, max; found.Add(GetVCPFeatureAndVCPFeatureReply(p.h, 0xD6, IntPtr.Zero, out v, out max) ? (int)v : -1); }
+        if (send >= 0) found.Add(SetVCPFeature(p.h, code, (uint)send) ? 1 : 0);
+        else { uint v, max; found.Add(GetVCPFeatureAndVCPFeatureReply(p.h, code, IntPtr.Zero, out v, out max) ? (int)v : -1); }
         DestroyPhysicalMonitor(p.h);
       }
     }
     return found;
+  }
+  // Modo de imagem (0xDC): só com o monitor ligado, e relendo depois de mudar
+  public static string Mode(int want) {
+    for (int i = 0; !Visit(-1).Contains(1); i++) { if (i == 2) return "desligado"; Thread.Sleep(900); }
+    if (want >= 0) { if (!Visit(want, 0xDC).Contains(1)) return "sem-ddc"; Thread.Sleep(900); }
+    var now = Visit(-1, 0xDC); now.RemoveAll(v => v < 0);
+    return now.Count == 0 ? "sem-ddc" : now[0].ToString();
   }
   public static string State() { return string.Join(",", Visit(-1)); }
   public static string On(int tries) {
@@ -107,6 +114,13 @@ export async function monitorOn({ run = powershell, windows = process.platform =
   if (!windows) return 'sem-ddc';
   const out = await Promise.resolve(run(`${LOAD} [JarvisMonitor]::On([int]$env:JARVIS_TENTATIVAS)`, { JARVIS_TENTATIVAS: String(tries) }, 30000)).catch(() => '');
   return ['ok', 'nao-ligou'].find((s) => s === String(out).trim()) ?? 'sem-ddc';
+}
+
+/** Lê ou muda o modo de imagem. @param {number} [want] sem ele, só lê @returns {Promise<number|'desligado'|'sem-ddc'>} */
+export async function monitorPreset(want = -1, { run = powershell, windows = process.platform === 'win32' } = {}) {
+  if (!windows) return 'sem-ddc';
+  const out = String(await Promise.resolve(run(`${LOAD} [JarvisMonitor]::Mode([int]$env:JARVIS_MODO)`, { JARVIS_MODO: String(want) }, 30000)).catch(() => '')).trim();
+  return /^\d+$/.test(out) ? Number(out) : out === 'desligado' ? out : 'sem-ddc';
 }
 
 const TICK_MS = 10 * 1000;

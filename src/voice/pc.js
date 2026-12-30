@@ -62,7 +62,7 @@ export async function pcAction(r, { speak, projects = [], pc = {}, confirmed = f
       if (!confirmed) return { action: 'confirm', question: `${r.acao === 'desligar' ? 'Desligo' : 'Reinicio'} o computador em um minuto? Salve o que estiver aberto.`, match: { argv: ['__pc__'], request: r, description: `${capital(r.acao)} o computador` } };
       // Desligado por DDC/CI, o monitor não voltaria sozinho na próxima vez
       Promise.resolve().then(d.monitorOn).catch(() => {});
-      return (await d.power(r.acao)) ? say('Combinado: um minuto. Para desistir, diga: cancela o desligamento.') : say('Não consegui.', 'error');
+      return (await d.power(r.acao)) ? say(`Vou ${r.acao} o computador em um minuto. Para desistir, diga: cancela o desligamento.`) : say('Não consegui.', 'error');
     case 'fechar-frente': {
       if (confirmed && r.h) {
         const n = await d.closeWindow(r.h);

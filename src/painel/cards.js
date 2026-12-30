@@ -1,3 +1,4 @@
+import { checkMouse } from '../checkup.js';
 import { extractBody } from '../email/body.js';
 import { findInbox, readMessage, readUnread } from '../email/thunderbird.js';
 import { classify, classifyAll, groupRepeated } from '../email/classify.js';
@@ -147,3 +148,12 @@ export function cached(load, ttlMs) {
     return entry.value;
   };
 }
+
+/** O cartão "Hoje": as verificações são guardadas por minutos, mas o mouse é o de agora. */
+export const todayCard = (checks, { looked = () => {}, mouse = checkMouse } = {}) => async (force) => {
+  looked();
+  const d = await checks(force);
+  if (!d.itens.some((i) => i.id === 'mouse')) return d;
+  const [now] = await mouse().catch(() => []);
+  return now ? { ...d, itens: d.itens.map((i) => (i.id === 'mouse' ? now : i)) } : d;
+};

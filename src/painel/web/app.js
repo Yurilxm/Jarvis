@@ -304,7 +304,7 @@
   });
   // Entrou, saiu ou foi lido algum e-mail: o servidor já desconta os que acabaram de sair
   eventos.addEventListener('saindo', (e) => { const { uids, fim } = JSON.parse(e.data); acompanharExclusao(uids, fim); });
-  eventos.addEventListener('cartao', (e) => { const { dados } = JSON.parse(e.data); if (dados === 'mensagens') recarregar?.('mensagens'); });
+  eventos.addEventListener('cartao', (e) => { const { dados } = JSON.parse(e.data); if (dados === 'mensagens' || dados === 'hoje') recarregar?.(dados); });
   eventos.addEventListener('emails', (e) => {
     recarregar?.('email', true);
     if (JSON.parse(e.data).hoje) recarregar?.('hoje');
