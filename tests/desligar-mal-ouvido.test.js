@@ -115,7 +115,7 @@ describe('saindo de casa: desliga ou suspende', () => {
     for (const c of routineCards().filter((x) => /dormir|Saindo/.test(x.titulo))) expect(JSON.stringify(c)).not.toMatch(/bloque/);
   });
   test.each([['vou dormir, desliga o computador', 'Desligo'], ['desliga o computador que eu vou dormir', 'Desligo'], ['vou dormir, reinicia o PC', 'Reinicio'], ['vou dormir', 'Suspendo']])('fora da pergunta, "%s" pergunta certo', async (f, verbo) => {
-    const r = await handleText(f, { execute: true, projects: [], focus: async () => null, speak: async () => {} });
+    const r = await handleText(f, { execute: true, projects: [], focus: async () => null, speak: async () => {}, pc: { windows: true }, local: { sistema: { windows: true } } });
     expect([r.action, r.question?.split(' ')[0]]).toEqual(['confirm', verbo]);
   });
   test('"não suspende" não suspende', () => { for (const f of ['não suspende', 'não suspende o computador', 'não é pra suspender o PC']) expect(systemRequest(f)).toBeNull(); });
