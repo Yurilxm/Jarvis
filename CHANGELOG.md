@@ -16,6 +16,9 @@
 - Modos de imagem do monitor (FPS, Economia), ensinados uma vez: hora de jogar usa FPS, e os outros conjuntos, volume 40 e Economia.
 - Saindo de casa e hora de dormir só desligam ou suspendem (ou reiniciam, se pedir). Bloquear é só com "bloqueia o computador", e sem resposta nada acontece.
 - Corrigido: "pode desligar, vou dormir" suspendia; "não suspende" perguntava se era para suspender; e a tela apagava no minuto antes de desligar, parecendo suspensão.
+- Corrigido: depois de uma atualização, o passo "abre o painel" trocava o painel e fechava a escuta no meio da rotina.
+- Corrigido: um passo com erro parava a rotina inteira, às vezes sem dizer nada. Agora o resto continua, e o fim diz o que faltou.
+- Corrigido: pedir o modo Economia tirava o monitor dele. O Jarvis agora confere antes e não grava um modo que o monitor já recusou.
 - Agenda de mais de uma conta do Google, e os compromissos de hoje e dos próximos três dias no cartão "Hoje". Antes, só uma conta era lida, e o que estava em outra nunca avisava.
 - O cartão "Hoje" mostra o DPI do mouse, atualizado em poucos segundos. Também por voz: "qual o DPI do mouse?".
 - Hora de trabalhar abre o WhatsApp, e uma rotina aceita até 12 passos.

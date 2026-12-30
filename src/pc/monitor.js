@@ -48,7 +48,7 @@ public static class JarvisMonitor {
   // Modo de imagem (0xDC): só com o monitor ligado, e relendo depois de mudar
   public static string Mode(int want) {
     for (int i = 0; !Visit(-1).Contains(1); i++) { if (i == 2) return "desligado"; Thread.Sleep(900); }
-    if (want >= 0) { if (!Visit(want, 0xDC).Contains(1)) return "sem-ddc"; Thread.Sleep(900); }
+    if (want >= 0 && !Visit(-1, 0xDC).Contains(want)) { if (!Visit(want, 0xDC).Contains(1)) return "sem-ddc"; Thread.Sleep(900); }
     var now = Visit(-1, 0xDC); now.RemoveAll(v => v < 0);
     return now.Count == 0 ? "sem-ddc" : now[0].ToString();
   }
@@ -116,7 +116,7 @@ export async function monitorOn({ run = powershell, windows = process.platform =
   return ['ok', 'nao-ligou'].find((s) => s === String(out).trim()) ?? 'sem-ddc';
 }
 
-/** Lê ou muda o modo de imagem. @param {number} [want] sem ele, só lê @returns {Promise<number|'desligado'|'sem-ddc'>} */
+/** Lê ou muda o modo de imagem; se já está nele, não grava nada. @param {number} [want] sem ele, só lê @returns {Promise<number|'desligado'|'sem-ddc'>} */
 export async function monitorPreset(want = -1, { run = powershell, windows = process.platform === 'win32' } = {}) {
   if (!windows) return 'sem-ddc';
   const out = String(await Promise.resolve(run(`${LOAD} [JarvisMonitor]::Mode([int]$env:JARVIS_MODO)`, { JARVIS_MODO: String(want) }, 30000)).catch(() => '')).trim();
