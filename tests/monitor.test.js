@@ -6,6 +6,7 @@ import { forgetLeaving, runLeaving } from '../src/pc/leaving.js';
 import { createMonitorWake, monitorOff, monitorOn, monitorPreset } from '../src/pc/monitor.js';
 import { runPlay } from '../src/pc/play.js';
 import { runSystem, systemRequest } from '../src/pc/system.js';
+import { handleText } from '../src/voice/handlers.js';
 import { pcAction } from '../src/voice/pc.js';
 import { knownModes, learnMonitorMode, setMonitorMode } from '../src/pc/monitor-mode.js';
 import { listRoutines, routineCards, routineSteps, saveRoutine } from '../src/voice/routines.js';
@@ -168,6 +169,23 @@ describe('modo de imagem do monitor', () => {
     expect((await setMonitorMode('economia', { preset })).estado).toBe('ok');
     expect(preset).toHaveBeenCalledWith(11);
     expect((await setMonitorMode('fps', { preset: async () => 1 })).estado).toBe('nao-mudou');
+    // Gravar um modo recusado tira o monitor do modo em que ele está: depois da primeira vez, só lê
+    const only = jest.fn(async () => 0);
+    expect(await setMonitorMode('fps', { preset: only })).toEqual({ estado: 'so-no-menu', fala: expect.stringMatching(/só aceita pelo menu/) });
+    expect(only.mock.calls).toEqual([[]]);
+    expect((await setMonitorMode('fps', { preset: async () => 5 })).estado).toBe('ok'); // a pessoa já o escolheu no menu
+    expect(knownModes()).toEqual({ fps: 5, economia: 11 });
+  });
+  test('na rotina, um passo que falha não para os outros, e o fim diz o que faltou', async () => {
+    saveRoutine('teste', ['coloca o monitor no modo economia', 'abre o Spotify', 'coloca o volume em 40'], () => true);
+    const said = [];
+    const volume = jest.fn(async () => ({ antes: 1, agora: 40, mudo: false }));
+    const pc = { windows: true, volume, listApps: async () => { throw new Error('sem lista'); }, apps: async () => { throw new Error('sem lista'); } };
+    await learnMonitorMode('economia', { preset: async () => 8 });
+    const r = await handleText('rotina teste', { execute: true, hasTerminal: false, projects: [], focus: async () => null, speak: async (t) => { said.push(t); return true; }, pc, local: { sistema: { windows: true, modo: { preset: async () => 0 } } } });
+    expect(said.join(' ')).toMatch(/não aceitou o modo Economia.*Fiz 2 de 3 partes\. Faltou: “abre o Spotify”/);
+    expect(volume).toHaveBeenCalled();
+    expect(r.action).toBe('error');
   });
   test('resposta estranha do Windows não vira número', async () => {
     for (const [out, wanted] of [['5', 5], ['desligado', 'desligado'], ['', 'sem-ddc'], ['erro 5', 'sem-ddc']]) expect(await monitorPreset(5, { run: async () => out, windows: true })).toBe(wanted);

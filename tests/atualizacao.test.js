@@ -35,7 +35,7 @@ describe('painel', () => {
     const open = jest.fn(async () => ({}));
     const deps = { find: async () => link, outdated: () => true, closeWindows: jest.fn(), open, openWindow: 'janela' };
     expect(await updatePanel({ ...deps, count: async () => 1 })).toBe(true);
-    expect(open.mock.calls[0][0]).toEqual({ flags: ['--porta', '4747'], openWindow: 'janela' });
+    expect(open.mock.calls[0][0]).toEqual({ keepOld: false, flags: ['--porta', '4747'], openWindow: 'janela' });
     await updatePanel({ ...deps, count: async () => 0 });
     expect(open.mock.calls[1][0].openWindow).not.toBe('janela');
     expect(await updatePanel({ ...deps, outdated: () => false })).toBe(false);

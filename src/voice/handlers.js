@@ -745,7 +745,8 @@ async function route(text, opts) {
     if (planned) {
       const say = opts.speak || speakAndWait;
       if (planned.length > 1) await say(`${routineTitle(routine.nome)}! Já estou fazendo.`, { bargeIn: false });
-      const result = await runSteps(planned, { ...opts, brief: planned.length > 1 });
+      // Os passos não dependem um do outro: o que falha é contado no fim, e o resto continua
+      const result = await runSteps(planned, { ...opts, brief: planned.length > 1, cada: true });
       if (planned.length > 1 && result.action === "done") await say(routineEnd(planned));
       return { ...result, intent: result.intent ?? "rotina" };
     }

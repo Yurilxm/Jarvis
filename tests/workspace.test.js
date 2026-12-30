@@ -159,6 +159,20 @@ describe('abrir o painel', () => {
     await expect(launch.openPanel({ find: async () => oldLink, run, openWindow, close: async () => false })).rejects.toThrow('versão antiga');
   });
 
+  test('pedido por voz ou em uma rotina: nunca fecha o painel que está atendendo', async () => {
+    const oldLink = { url: 'http://127.0.0.1:1/?chave=x', pid: 1 };
+    const [run, close] = [jest.fn(), jest.fn()];
+    process.env.JARVIS_VOZ = '1';
+    try {
+      expect(await launch.openPanel({ find: async () => oldLink, run, close, openWindow: async () => true })).toMatchObject({ started: false, updated: false, opened: true });
+    } finally { delete process.env.JARVIS_VOZ; }
+    expect(close).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    const open = jest.fn();
+    await launch.updatePanel({ find: async () => oldLink, outdated: () => true, count: async () => 0, open });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ keepOld: false })); // "atualiza o painel" continua trocando
+  });
+
   test('sem Edge nem Chrome usa o navegador padrão', async () => {
     const fallback = jest.fn(async () => true);
     await launch.openAppWindow('http://127.0.0.1:1/', { env: { ProgramFiles: '/x' }, exists: () => false, fallback });
