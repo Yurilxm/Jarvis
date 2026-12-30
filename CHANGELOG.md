@@ -10,6 +10,7 @@
 - Dependências vulneráveis atualizadas.
 
 ### Adicionado nesta rodada
+- `jarvis agente` leva o mesmo pacote de contexto, com o roteiro da tarefa (`--roteiro` troca), e mostra o que foi enviado e o que faltou.
 - `jarvis contexto <projeto> --pacote criar|feature|auditoria`: junta os seus textos de `~/contexto-ia`, a ficha viva e as regras do projeto em um pacote para colar em qualquer IA.
 - "Quantos projetos eu tenho e quantos têm README?" responde com números, em vez de abrir um README.
 - WhatsApp: contato com status novo não é mais confundido com os recados da busca ("há mais de uma conversa").

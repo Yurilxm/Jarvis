@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { input, search, select } from '@inquirer/prompts';
 import { describeStop, fccStatus, startFcc } from '../ai/fcc.js';
 import { takeRequest } from '../workspace/agent-request.js';
-import { listContext } from '../workspace/personal-context.js';
+import { TASKS } from '../contexto/pacote.js';
 import { MODES, prepareTask, runAgent } from '../workspace/agent.js';
 import { findProject, listWorkspace, projectState } from '../workspace/projects.js';
 import { printBanner, printBox, info, warn, dim, blank, chalk } from '../ui.js';
@@ -21,7 +21,7 @@ async function chooseProject(text, projects) {
 }
 
 /**
- * jarvis agente ["objetivo"] [--projeto nome] [--escopo "..."] [--editar] [--simular]
+ * jarvis agente ["objetivo"] [--projeto nome] [--escopo "..."] [--roteiro criar|feature|auditoria] [--editar] [--simular]
  * @param {string[]} args
  */
 export async function runAgente(args) {
@@ -29,16 +29,17 @@ export async function runAgente(args) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { projeto: { type: 'string' }, escopo: { type: 'string' }, editar: { type: 'boolean' }, simular: { type: 'boolean' }, pedido: { type: 'string' }, 'no-sync': { type: 'boolean' } },
+    options: { projeto: { type: 'string' }, escopo: { type: 'string' }, roteiro: { type: 'string' }, editar: { type: 'boolean' }, simular: { type: 'boolean' }, pedido: { type: 'string' }, 'no-sync': { type: 'boolean' } },
   });
   if (!process.stdin.isTTY && !values.simular) throw new Error('O agente precisa de um terminal, porque pergunta antes de alterar algo.');
+  if (values.roteiro !== undefined && !TASKS.includes(values.roteiro)) throw new Error(`--roteiro precisa ser ${TASKS.join(', ')}.`);
   // Pedido já aceito por voz ou no painel: abre direto, só no modo que planeja
   if (values.pedido) {
-    const { projeto, pasta, objetivo, dados } = takeRequest(values.pedido);
+    const { projeto, pasta, objetivo, dados, tipo } = takeRequest(values.pedido);
     const project = listWorkspace().find((p) => (pasta ? p.path === pasta : p.name === projeto)) ?? (pasta === process.cwd() ? { name: projeto, path: pasta } : null);
     if (!project) throw new Error('Não encontrei o projeto desse pedido.');
     printBox(`${chalk.bold('Projeto')}   ${project.name}\n${chalk.bold('Objetivo')}  ${objetivo}\n${chalk.bold('Modo')}      planejar: nada muda sem você aprovar o plano`, { title: 'tarefa para o agente' });
-    return launch({ project, goal: objetivo, mode: 'planejar', data: dados });
+    return launch({ project, goal: objetivo, mode: 'planejar', data: dados, tipo });
   }
   if (values.simular && (!values.projeto || !positionals.length)) throw new Error('--simular precisa do objetivo e de --projeto.');
 
@@ -63,7 +64,12 @@ export async function runAgente(args) {
     `${chalk.bold('Bloqueado')} push, merge, reset, apagar pastas e ler credenciais`,
   ].join('\n'), { title: 'tarefa para o agente' });
   dim('  O código que o agente ler será enviado ao provedor de IA configurado no seu proxy.');
-  if (values.simular) return info('Simulação: o agente não foi aberto.');
+  if (values.simular) {
+    const task = await prepareTask({ project, goal, scope, mode, tipo: values.roteiro });
+    showContext(task);
+    info(`Simulação: o agente não foi aberto. Leia a tarefa em ${task.brief}`);
+    return blank();
+  }
 
   if (mode === 'editar') {
     if (state?.changes) warn('Há alterações sem commit. Se algo der errado, será mais difícil separar o que era seu.');
@@ -72,7 +78,15 @@ export async function runAgente(args) {
   } else if (!(await select({ message: 'Abrir o agente?', choices: [{ name: 'Sim', value: true }, { name: 'Não', value: false }] }))) {
     return info('Agente não aberto.');
   }
-  return launch({ project, goal, scope, mode });
+  return launch({ project, goal, scope, mode, tipo: values.roteiro });
+}
+
+/** O que foi mesmo para o agente, com o que ficou de fora. */
+function showContext({ context: { tipo, parts, notes } }) {
+  info(`Contexto enviado, roteiro ${tipo}:`);
+  for (const p of parts) dim(`  ${p.titulo}: ${p.tamanho.toLocaleString('pt-BR')} caracteres`);
+  for (const p of parts) if (p.cortado.length) warn(`${p.titulo} foi cortado. Faltou: ${p.cortado.join('; ')}`);
+  for (const n of notes) (n.startsWith('Não achei') ? warn : info)(n);
 }
 
 async function launch(request) {
@@ -82,10 +96,8 @@ async function launch(request) {
     await startFcc();
   }
 
-  const task = prepareTask(request);
-  const base = listContext();
-  if (base.length) info(`Base de contexto lida: ${base.map((f) => f.nome).join(', ')}`);
-  else warn('A sua base de contexto está vazia. Guarde nela os seus textos: jarvis base colar');
+  const task = await prepareTask(request);
+  showContext(task);
   info(`Permissões: modo ${MODES[request.mode]}. Tarefa registrada em ${task.brief}`);
   blank();
   process.exitCode = await runAgent(task);

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataPath } from '../config/paths.js';
+import { projectParts } from '../audit/stack.js';
+import { wantsMobile } from '../contexto/pacote.js';
 import { sanitizeText } from '../contexto/sanitize.js';
 import { readClipboard } from '../transcribe/clipboard.js';
 import { normalize } from '../voice/intentMatcher.js';
@@ -76,12 +78,12 @@ export const nameFor = (text, name) => {
   return /^(anotacoes|con|prn|aux|nul|com\d|lpt\d)$/.test(wanted) ? `texto-${wanted}` : wanted;
 };
 
-/** Projeto de celular pelo que há na pasta: "corrige o login" não diz isso. */
-const isMobileProject = (dir) => Boolean(dir) && ['android', 'ios', 'pubspec.yaml', 'app.json', 'capacitor.config.json', 'capacitor.config.ts', 'AndroidManifest.xml', 'settings.gradle', 'settings.gradle.kts'].some((f) => fs.existsSync(path.join(dir, f)));
+/** Vale o que há na pasta: "cara de aplicativo" em uma loja Django não é celular. Só projeto ainda vazio vai pelas palavras. */
+const isMobile = (goal, dir) => (dir && projectParts(dir).length ? wantsMobile(goal, dir) : MOBILE.test(normalize(goal)) || /\b(app|aplicativo)\b/.test(normalize(goal)));
 
 /** O texto que vai na tarefa, sem segredos. @param {string} goal @param {string} [dir] pasta do projeto @returns {string} vazio se a base está vazia */
 export function personalContext(goal = '', dir) {
-  const mobile = MOBILE.test(normalize(goal)) || /\b(app|aplicativo)\b/.test(normalize(goal)) || isMobileProject(dir);
+  const mobile = isMobile(goal, dir);
   let left = MAX_TOTAL;
   const parts = [];
   for (const f of listContext()) {

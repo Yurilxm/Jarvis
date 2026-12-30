@@ -846,7 +846,8 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 | "Anota na minha base que eu uso Next.js" | Acrescenta uma linha às anotações |
 | "Quero criar um projeto que controla os meus gastos" | Com o seu "sim", cria a pasta com Git e abre o agente planejando |
 
-- Arquivo com "mobile", "android" ou "ios" no nome só entra em projeto de celular ou aplicativo.
+- Arquivo com "mobile", "android" ou "ios" no nome só entra em projeto de celular. Vale o que há na pasta; em projeto ainda vazio, o que você pediu.
+- Como você trabalha e os roteiros ficam em `~/contexto-ia` e também vão. A base é para anotações.
 - O texto vai para o provedor de IA do seu proxy quando o agente abre. Senhas e chaves conhecidas são removidas antes, mas não coloque dados sensíveis na base.
 
 ### Projetos e agente de código
@@ -862,8 +863,10 @@ A base guarda textos seus (quem você é, o que já fez, as tecnologias que usa)
 | `jarvis agente` | Pergunta projeto, objetivo, escopo e modo, e abre o `fcc-claude` |
 | `jarvis agente "tarefa" --projeto nome` | Direto, em modo de planejamento |
 | `jarvis agente "tarefa" --projeto nome --editar` | Permite edições, uma pergunta de cada vez |
-| `jarvis agente "tarefa" --projeto nome --simular` | Mostra a tarefa sem abrir o agente |
+| `jarvis agente "tarefa" --projeto nome --simular` | Grava a tarefa e mostra o que iria no contexto, sem abrir o agente |
 
+- **Contexto:** toda tarefa leva o mesmo pacote do `jarvis contexto --pacote`: os textos de `~/contexto-ia`, o roteiro, a ficha viva e as anotações da base. O `CLAUDE.md` ou `AGENTS.md` o agente lê por inteiro, direto do projeto.
+- **Roteiro:** pasta vazia usa `criar`; pedido que começa com auditar, avaliar, revisar ou melhorar usa `auditoria`; o resto, `feature`. `--roteiro` escolhe outro.
 - **Planejar** é o padrão: o agente lê e propõe, sem alterar nada.
 - **Editar** exige digitar o nome do projeto, e o agente ainda pergunta antes de cada alteração.
 - Push, merge, reset, remoção de pastas e leitura de credenciais ficam bloqueados nos dois modos. É uma proteção por nome de comando, não um isolamento: leia o que o agente pedir antes de aceitar.

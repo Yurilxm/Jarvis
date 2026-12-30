@@ -5,6 +5,7 @@ import { stripHead } from '../pc/requests.js';
 import { saveRequest } from './agent-request.js';
 import { runGit } from './git-info.js';
 import { cloneProject, sameOrigin } from './clone-project.js';
+import { hasCore } from '../contexto/pacote.js';
 import { listContext } from './personal-context.js';
 import { parseGithubUrl } from '../contexto/url.js';
 import { readClipboard } from '../transcribe/clipboard.js';
@@ -56,10 +57,9 @@ const freeName = (root, name) => {
   throw new Error('Já existem muitas pastas com esse nome. Diga outro.');
 };
 
-/** A base vai em toda tarefa do agente: aqui a pessoa fica sabendo com o que ele começa. */
+/** Os textos de contexto vão em toda tarefa do agente: aqui a pessoa fica sabendo com o que ele começa. */
 function baseNote(what) {
-  const list = listContext();
-  return list.length ? `O agente lê antes a sua base de contexto (${list.map((f) => f.nome).join(', ')}). Ela e ${what} vão para a IA dele.` : `A sua base de contexto está vazia, então ele começa sem saber as suas preferências. Para a IA dele vai ${what}.`;
+  return hasCore() || listContext().length ? `O agente lê antes os seus textos de contexto. Eles e ${what} vão para a IA dele.` : `Você ainda não tem textos de contexto, então ele começa sem saber as suas preferências. Para a IA dele vai ${what}.`;
 }
 
 async function runClone(r, { confirmed, openWindow, root, git, clone, clipboard }) {
@@ -77,7 +77,7 @@ async function runClone(r, { confirmed, openWindow, root, git, clone, clipboard 
     return { pergunta: `${what}${r.objetivo ? ` Objetivo: ${r.objetivo}.` : ''} ${baseNote('o código que ele ler')}`, pedido };
   }
   if (!existing) await clone(repo, dir);
-  const id = saveRequest({ projeto: name, pasta: dir, objetivo: r.objetivo ?? 'Conhecer este projeto. Leia o código e a base de contexto, resuma em poucas linhas o que ele é e em que estado está (se estiver vazio, diga) e pergunte o que a pessoa quer fazer' });
+  const id = saveRequest({ projeto: name, pasta: dir, objetivo: r.objetivo ?? 'Conhecer este projeto. Leia o código e o pacote de contexto, resuma em poucas linhas o que ele é e em que estado está (se estiver vazio, diga) e pergunte o que a pessoa quer fazer' });
   const { ok } = openWindow(['agente', '--pedido', id, '--no-sync'], dir, 'new-window');
   return { fala: `${existing ? 'Ele já estava aqui' : `Baixei para a pasta ${name}`}${ok ? ' e abri o agente. Ele mostra um plano antes de escrever qualquer coisa.' : ', mas não consegui abrir a janela do agente.'}` };
 }
@@ -93,7 +93,7 @@ export async function runNewProject(r, { confirmed = false, openWindow, root = w
   const dir = path.join(root, name);
   fs.mkdirSync(dir);
   await git(dir, ['init', '-b', 'main']);
-  const id = saveRequest({ projeto: name, pasta: dir, objetivo: `${r.objetivo}. O projeto é novo e a pasta está vazia: proponha as tecnologias, a estrutura e as etapas, e pergunte o que faltar.` });
+  const id = saveRequest({ projeto: name, pasta: dir, tipo: 'criar', objetivo: `${r.objetivo}. O projeto é novo e a pasta está vazia: proponha as tecnologias, a estrutura e as etapas, e pergunte o que faltar.` });
   const { ok } = openWindow(['agente', '--pedido', id, '--no-sync'], dir, 'new-window');
   return { fala: ok ? `Criei o ${name} e abri o agente. Ele mostra um plano antes de escrever qualquer coisa.` : `Criei a pasta ${name}, mas não consegui abrir a janela do agente.` };
 }

@@ -11,7 +11,7 @@ const TTL_MS = 10 * 60 * 1000;
 const ID = /^[0-9a-f]{16}$/;
 const dir = () => dataPath('agente', 'pedidos');
 
-/** @param {{ projeto: string, objetivo: string, dados?: string }} request @returns {string} id */
+/** @param {{ projeto: string, objetivo: string, dados?: string, tipo?: string }} request @returns {string} id */
 export function saveRequest(request, now = Date.now()) {
   const id = randomBytes(8).toString('hex');
   fs.mkdirSync(dir(), { recursive: true });
@@ -19,7 +19,7 @@ export function saveRequest(request, now = Date.now()) {
   return id;
 }
 
-/** Lê e apaga. @returns {{ projeto: string, objetivo: string, dados?: string }} */
+/** Lê e apaga. @returns {{ projeto: string, objetivo: string, dados?: string, tipo?: string }} */
 export function takeRequest(id, now = Date.now()) {
   if (!ID.test(id)) throw new Error('Pedido inválido.');
   const file = path.join(dir(), `${id}.json`);

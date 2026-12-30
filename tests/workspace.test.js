@@ -25,12 +25,13 @@ afterAll(() => {
   if (old === undefined) delete process.env.JARVIS_DEV_DIR; else process.env.JARVIS_DEV_DIR = old;
   fs.rmSync(home, { recursive: true, force: true });
 });
-const project = { name: 'loja', path: os.tmpdir() };
+const project = { name: 'loja', path: '' };
+beforeAll(() => { project.path = path.join(home, 'loja'); fs.mkdirSync(project.path); fs.writeFileSync(path.join(project.path, 'manage.py'), ''); });
 
 describe('agente', () => {
-  test('planejar é somente leitura e o objetivo não passa pela linha de comando', () => {
+  test('planejar é somente leitura e o objetivo não passa pela linha de comando', async () => {
     const goal = 'corrigir "x" & del /q * | calc %PATH%';
-    const { args, brief, cwd } = agent.prepareTask({ project, goal, mode: 'planejar' }, { model: 'a/b:free' });
+    const { args, brief, cwd } = await agent.prepareTask({ project, goal, mode: 'planejar' }, { model: 'a/b:free' });
     expect(args.join(' ')).not.toMatch(/calc|PATH|corrigir/);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('plan');
     expect(args.slice(-2)).toEqual(['--model', 'a/b:free']);
@@ -38,15 +39,15 @@ describe('agente', () => {
     expect(cwd).toBe(project.path);
   });
 
-  test('editar continua perguntando; não existe modo sem perguntas', () => {
-    const { args } = agent.prepareTask({ project, goal: 'x', mode: 'editar' });
+  test('editar continua perguntando; não existe modo sem perguntas', async () => {
+    const { args } = await agent.prepareTask({ project, goal: 'x', mode: 'editar' });
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('default');
     expect(args.join(' ')).not.toMatch(/bypass|dangerously|acceptEdits/);
     const { permissions } = JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf-8'));
     expect(permissions.disableBypassPermissionsMode).toBe('disable');
     expect(permissions.deny).toEqual(expect.arrayContaining(['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(rm -rf:*)', 'Read(**/.env)', 'Read(~/.jarvis-dev/**)']));
-    expect(() => agent.prepareTask({ project, goal: 'x', mode: 'livre' })).toThrow('Modo');
-    expect(() => agent.prepareTask({ project, goal: 'x', mode: 'planejar' }, { model: 'a & calc' })).toThrow('caracteres');
+    await expect(agent.prepareTask({ project, goal: 'x', mode: 'livre' })).rejects.toThrow('Modo');
+    await expect(agent.prepareTask({ project, goal: 'x', mode: 'planejar' }, { model: 'a & calc' })).rejects.toThrow('caracteres');
   });
 });
 
